@@ -257,28 +257,20 @@ command(set_spatial,R) -> ba_calibration:request({place,R});
 command(calibration_results,_) -> ba_calibration:request(results);
 command(session_report,R) -> ba_session_report:collect(R);
 command(inspect,#{<<"device">> := Device,<<"streams_before">> := B}) ->
-    inspect_history(Device,#{<<"read">> => <<"streams">>,<<"before">> => B});
+    ba_inspection:ask(Device,#{<<"read">> => <<"streams">>,<<"before">> => B});
 command(inspect,#{<<"device">> := Device,<<"joins_before">> := B}=R) ->
-    inspect_history(Device,maps:merge(#{<<"read">> => <<"joins">>,<<"before">> => B},
-                                     maps:with([<<"after_seq">>,<<"history_id">>],R)));
+    ba_inspection:ask(Device,(maps:with([<<"after_seq">>,<<"history_id">>],R))#{<<"read">> => <<"joins">>,<<"before">> => B});
 command(inspect,#{<<"device">> := Device,<<"from_ms">> := F,<<"to_ms">> := T}) ->
-    inspect_history(Device,#{<<"read">> => <<"levels">>,<<"from_ms">> => F,<<"to_ms">> => T});
+    ba_inspection:ask(Device,#{<<"read">> => <<"levels">>,<<"from_ms">> => F,<<"to_ms">> => T});
 command(inspect,R) when is_map_key(<<"from_ms">>,R);is_map_key(<<"to_ms">>,R) -> {error,invalid_request};
-command(inspect,#{<<"device">> := Device}=R) ->
-    {Pub,_}=ba_authentication:identity(),Local=Device=:=binary:encode_hex(Pub),
-    case maps:find(<<"log">>,R) of
-        {ok,Log} ->
-            Query=#{<<"log">> => Log,<<"offset">> => maps:get(<<"offset">>,R,0),<<"length">> => maps:get(<<"length">>,R,ba_inspection:chunk_size())},
-            Request=maps:merge(Query,maps:with([<<"version">>],R)),
-            ok=ba_inspection:validate_request(Request),
-            case Local of true -> ba_inspection:read(Request,<<"local">>);false -> ba_reads:read(Device,Request#{<<"read">> => <<"inspect">>},8000) end;
-        error when is_map_key(<<"state">>,R),map_get(<<"state">>,R)=:=true ->
-            case Local of true -> ba_inspection:state(<<"local">>);false -> ba_reads:read(Device,#{<<"read">> => <<"state">>},8000) end;
-        error -> case Local of
-            true -> ba_inspection:capabilities(true,<<"local">>);
-            false -> ba_reads:read(Device,#{<<"read">> => <<"capabilities">>,<<"metrics">> => true},8000)
-        end
-    end;
+command(inspect,#{<<"device">> := Device,<<"log">> := _}=R) ->
+    Whole=#{<<"offset">> => 0,<<"length">> => ba_inspection:chunk_size()},
+    Asked=maps:with([<<"log">>,<<"offset">>,<<"length">>,<<"version">>],R),
+    ba_inspection:ask(Device,(maps:merge(Whole,Asked))#{<<"read">> => <<"inspect">>});
+command(inspect,#{<<"device">> := Device,<<"state">> := true}) ->
+    ba_inspection:ask(Device,#{<<"read">> => <<"state">>});
+command(inspect,#{<<"device">> := Device}) ->
+    ba_inspection:ask(Device,#{<<"read">> => <<"capabilities">>,<<"metrics">> => true});
 %% The window's own state (which page is open) is a Device setting like the rest.
 command(ui_get,_) -> {ok,ba_settings:get(ui,#{})};
 
@@ -535,11 +527,3 @@ flowing(_,_) -> false.
 
 readiness(S,Previous) ->
     View=readiness(S),View#{'audio-flowing' => flowing(View,Previous)}.
-
-inspect_history(Device,Read) ->
-    ok=ba_inspection:valid_read(Read),
-    {Pub,_}=ba_authentication:identity(),
-    case Device=:=binary:encode_hex(Pub) of
-        true -> ba_inspection:answer_read(Read,<<"local">>);
-        false -> ba_reads:read(Device,Read,8000)
-    end.

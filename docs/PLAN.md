@@ -1,5 +1,7 @@
 # Current plan
 
+Next architecture review — [shared network service](PROTOCOL-ARCHITECTURE.md#shared-network-service). Trace one multi-hop request and reply, then check the caller contract against 20 left-surround speakers. Agree on the boundary before moving code or adopting libraries.
+
 Rebuild the Mac and iOS core before AVOIN packaging. Verify Mac sandbox startup, audio helpers and the Apple upload checks.
 
 Install the Android tester APK on a phone and verify joining, speaker output and microphone.

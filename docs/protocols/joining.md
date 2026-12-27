@@ -51,7 +51,23 @@ own join certificate, and every record it writes carries it.
 
 - A Device accepts at most twice its target, so a small Session can still
   grow after everyone's first search.
-- A neighbour that leaves sends `neighbour` with `here=false` and closes the
+- A neighbour that leaves sends `here=false` to its neighbours and closes the
   path. A path that fails is closed too; repair searches again.
 - Banned and excluded Devices are never probed or accepted.
 - Joining announces nothing Session-wide: presence is only between neighbours.
+
+## Signed neighbour records
+
+[neighbour.cddl](neighbour.cddl) describes the current sender's untagged COSE_Sign1
+for neighbour requests, replies and orderly departure. It excludes the outer
+sealed frame, discovery and ICE setup. The outer `join` is the 64-byte join
+certificate. The nested `value.join` is a 32-character uppercase hexadecimal
+search ID echoed in the reply. The subject must differ from the author.
+Departure has no subject field and carries `here=false`.
+
+Verify the signature over the original payload with external AAD formed by
+concatenating `beamaudio-gossip-record/v4:` and the Session ID in its existing
+hexadecimal text form. Check the join certificate, link context and revision
+separately. Revisions are positive UTC milliseconds with at most five minutes
+of future skew. Neighbour records expire after eight seconds and departure
+after ten. Schema validation alone does not establish validity.

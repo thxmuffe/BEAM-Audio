@@ -85,7 +85,7 @@ standalone snapshots continue to use their explicit owner/event channel.
 
 Sources: `src/audio/engine/ba_audio_engine.erl:init/1`,
 `src/base/ba_published_state.erl:open/1`,
-`src/base/ba_local_graph.erl` (the report built from those sections: `src/streams/ba_connection_map.erl:snapshot/0`).
+`src/base/ba_local_graph.erl` (the report built from those sections: `src/streams/ba_device_report.erl:snapshot/0`).
 
 ### Fixed: process groups and their consumers recover together
 

@@ -64,8 +64,8 @@ strict_diagnostics_test() ->
         ok=ba_device_config:preset(strict,#{}),
         %% No observer in this fixture. The request reached it without a prompt.
         ?assertEqual({error,unavailable},ba_inspection:answer_read(Q,<<"CLI">>)),
-        ?assertEqual({error,waiting_for_approval},ba_inspection:read(
-            #{<<"log">> => <<"runtime.log">>,<<"offset">> => 0,<<"length">> => 32},<<"CLI">>)),
+        ?assertEqual({error,waiting_for_approval},ba_inspection:answer_read(
+            #{<<"read">> => <<"inspect">>,<<"log">> => <<"runtime.log">>,<<"offset">> => 0,<<"length">> => 32},<<"CLI">>)),
         ok=ba_device_config:policy(inspect,no,#{}),
         ?assertEqual({error,refused},ba_inspection:answer_read(Q,<<"CLI">>))
     end).

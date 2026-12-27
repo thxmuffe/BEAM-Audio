@@ -35,21 +35,13 @@ collect(R) ->
                         Asked when Only=:= <<>>;length(Asked)=:=1 ->
                             From=To-Minutes*60000,
                             Read=#{<<"read">> => <<"summary">>,<<"from_ms">> => From,<<"to_ms">> => To},
-                            {Self,_}=ba_authentication:identity(),
-                            Ask=fun(Id) -> ask(Id,binary:encode_hex(Self),Read,Deadline) end,
+                            Ask=fun(Id) -> ba_inspection:ask(Id,Read,Deadline-erlang:monotonic_time(millisecond)) end,
                             {ok,(merge([{D,A} || {D,A} <- parallel(Ask,Asked)],length(Known),From,To))#{session => Session}};
                         _ -> {error,unknown_device}
                     end;
                 Error -> Error
             end;
         _ -> {error,invalid_request}
-    end.
-
-ask(Self,Self,Read,_) -> ba_inspection:answer_read(Read,<<"local">>);
-ask(Id,_,Read,Deadline) ->
-    case Deadline-erlang:monotonic_time(millisecond) of
-        Left when Left>0 -> ba_reads:read(Id,Read,min(Left,8000));
-        _ -> {error,timeout}
     end.
 
 parallel(Ask,Devices) -> parallel(Ask,Devices,#{},[]).

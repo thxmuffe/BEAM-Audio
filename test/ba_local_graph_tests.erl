@@ -43,15 +43,15 @@ snapshot_is_ready_without_owner_calls_and_removed_on_owner_death_test() ->
             receive stop -> ok end
         end),
         receive ready -> ok after 1000 -> error(no_snapshot) end,
-        {ok,First}=ba_connection_map:snapshot(),
+        {ok,First}=ba_device_report:snapshot(),
         ?assertMatch(#{<<"session">> := Session,<<"neighbours">> := [Peer]},First),
         %% Reading the ready graph neither samples nor asks its publisher.
-        ?assertEqual({ok,First},ba_connection_map:snapshot()),
+        ?assertEqual({ok,First},ba_device_report:snapshot()),
         ?assertEqual({messages,[]},process_info(Owner,messages)),
         %% No sampler, and unrelated attributes do not rebuild this copy.
         _=ba_published_state:open(ba_test_section),
         ok=ba_published_state:publish(ba_test_section,unrelated),
-        ?assertEqual({ok,First},ba_connection_map:snapshot()),
+        ?assertEqual({ok,First},ba_device_report:snapshot()),
         Owner ! stop,
         receive {'DOWN',Ref,process,Owner,normal} -> ok after 1000 -> error(publisher_alive) end,
         await_removed(Graph,50),
@@ -65,16 +65,16 @@ changed_section_updates_only_its_fields_test() -> with_graph(fun(_) ->
     ok=ba_published_state:publish(ba_membership_state,#{status => Status}),
     ok=ba_published_state:open(ba_direct_path_state),
     ok=ba_published_state:publish(ba_direct_path_state,#{Peer => #{state => connected,neighbour => true}}),
-    {ok,First}=ba_connection_map:snapshot(),
+    {ok,First}=ba_device_report:snapshot(),
     ?assertEqual([Peer],maps:get(<<"direct">>,First)),
     ok=ba_published_state:open(ba_clock_graph_state),
     Clock=#{<<"synchronized">> => true,<<"ntp_readings">> => 2},
     ok=ba_published_state:publish(ba_clock_graph_state,#{clock => Clock}),
-    {ok,Next}=ba_connection_map:snapshot(),
+    {ok,Next}=ba_device_report:snapshot(),
     ?assertEqual(Clock,maps:get(<<"clock">>,Next)),
     ?assertEqual(maps:without([<<"clock">>,<<"at_us">>],First),maps:without([<<"clock">>,<<"at_us">>],Next)),
     ok=ba_published_state:publish(ba_membership_state,#{status => Status#{neighbours := []}}),
-    {ok,Removed}=ba_connection_map:snapshot(),
+    {ok,Removed}=ba_device_report:snapshot(),
     ?assertEqual([],maps:get(<<"neighbours">>,Removed)),
     ?assertEqual(Clock,maps:get(<<"clock">>,Removed))
 end).
@@ -83,7 +83,7 @@ end).
 await_removed(_,0) -> error(stale_snapshot);
 await_removed(Graph,N) ->
     _=sys:get_state(Graph),
-    case ba_connection_map:snapshot() of
+    case ba_device_report:snapshot() of
         {error,no_authorized_membership} -> ok;
         _ -> receive after 10 -> await_removed(Graph,N-1) end
     end.

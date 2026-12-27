@@ -2,19 +2,19 @@
 -include_lib("eunit/include/eunit.hrl").
 
 negative_monotonic_readings_advance_graph_time_test() ->
-    First=ba_connection_map:changed_at_us([-25,-30]),
+    First=ba_device_report:changed_at_us([-25,-30]),
     ?assertEqual((erlang:time_offset(millisecond)-25)*1000,First),
-    ?assertEqual(First+5000,ba_connection_map:changed_at_us([-20,-30])).
+    ?assertEqual(First+5000,ba_device_report:changed_at_us([-20,-30])).
 
 stream_source_key_survives_graph_collection_test() ->
     Peer=binary:copy(<<"B">>,64),Device=binary:copy(<<"A">>,64),Attempt=binary:copy(<<"C">>,32),
     Endpoint=(endpoint(<<"provider">>,Device,Attempt,false,1))#{<<"source_key">> => <<"microphone">>},
     Snap=(snapshot(Peer,[Device],[Endpoint]))#{<<"relayed">> => []},
-    Report=ba_connection_map:report(Snap),
-    {ok,Decoded}=ba_connection_map:decode_report(ba_connection_map:encode_report(Report),Peer,<<"session">>),
+    Report=ba_device_report:report(Snap),
+    {ok,Decoded}=ba_device_report:decode(ba_device_report:encode(Report),Peer,<<"session">>),
     {ok,#{stream_graph := #{edges := [Edge]}}}=ba_connection_map:merge([Decoded]),
     ?assertMatch(#{provider_endpoint := #{<<"source_key">> := <<"microphone">>}},Edge),
-    [?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(
+    [?assertEqual(error,ba_device_report:decode(ba_device_report:encode(
         Snap#{<<"media">> := [Endpoint#{<<"source_key">> := Bad}]}),Peer,<<"session">>))
      || Bad <- [<<>>,123,binary:copy(<<"x">>,129)]].
 
@@ -28,14 +28,14 @@ native_diagnostic_fields_do_not_make_graph_reports_invalid_test() ->
             audio => #{callbacks => 40,speakers => [#{ssrc => 7,packets => 90,rate => 48000,
                 delay_ms => 200,incidents => #{}}],captures => [#{ssrc => 8,sent => 12,
                 rate => 48000,frames => 1920,incidents => #{}}]},on_air => true}),
-        #{<<"audio">> := Audio}=ba_connection_map:changed_fields(ba_audio_handler_state),
+        #{<<"audio">> := Audio}=ba_device_report:changed_fields(ba_audio_handler_state),
         ?assertEqual(true,maps:get(<<"on_air">>,Audio)),
         ?assertEqual([],maps:get(<<"heard_on_air">>,Audio)),
         ?assertEqual([#{<<"ssrc">> => 7,<<"packets">> => 90}],maps:get(<<"speakers">>,Audio)),
         ?assertEqual([#{<<"ssrc">> => 8,<<"sent">> => 12}],maps:get(<<"captures">>,Audio)),
         Peer=binary:copy(<<"B">>,64),
         Remote=(snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"audio">> => Audio},
-        ?assertMatch({ok,_},ba_connection_map:decode_report(ba_connection_map:encode_report(Remote),Peer,<<"session">>))
+        ?assertMatch({ok,_},ba_device_report:decode(ba_device_report:encode(Remote),Peer,<<"session">>))
     after unregister(ba_audio_engine),gen_server:stop(Graph),gen_server:stop(PubSub) end.
 
 graph_carries_validated_gossip_transport_counts_test() ->
@@ -43,17 +43,17 @@ graph_carries_validated_gossip_transport_counts_test() ->
     Counts=#{<<"sent">> => 10,<<"received">> => 12,<<"sent_bytes">> => 1000,
              <<"received_bytes">> => 1200,<<"send_errors">> => 0,<<"started_at_ms">> => 1},
     Snap=(snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"gossip_transport">> => Counts},
-    {ok,Decoded}=ba_connection_map:decode_report(ba_connection_map:encode_report(Snap),Peer,<<"session">>),
+    {ok,Decoded}=ba_device_report:decode(ba_device_report:encode(Snap),Peer,<<"session">>),
     {ok,#{devices := #{Peer := #{<<"gossip_transport">> := Counts}},
           stats := #{gossip_reporting_devices := 1,gossip_sent := 10,gossip_received := 12}}}=
         ba_connection_map:merge([Decoded]),
     Invalid=Snap#{<<"gossip_transport">> := Counts#{<<"sent">> := -1}},
-    ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Invalid),Peer,<<"session">>)).
+    ?assertEqual(error,ba_device_report:decode(ba_device_report:encode(Invalid),Peer,<<"session">>)).
 
 graph_sums_gossip_kinds_across_devices_test() ->
     One=binary:copy(<<"B">>,64),Two=binary:copy(<<"C">>,64),
     Report=fun(Peer,Kinds) ->
-        {ok,D}=ba_connection_map:decode_report(ba_connection_map:encode_report(
+        {ok,D}=ba_device_report:decode(ba_device_report:encode(
             (snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"gossip_kinds">> => Kinds}),Peer,<<"session">>),D end,
     A=#{<<"playback">> => #{<<"published">> => [2,200],<<"duplicate">> => [5,500]},<<"repair">> => #{<<"want">> => [1,60]}},
     B=#{<<"playback">> => #{<<"published">> => [3,300],<<"received">> => [7,700]}},
@@ -61,12 +61,12 @@ graph_sums_gossip_kinds_across_devices_test() ->
     ?assertEqual(#{<<"playback">> => #{<<"published">> => [5,500],<<"duplicate">> => [5,500],<<"received">> => [7,700]},
                   <<"repair">> => #{<<"want">> => [1,60]}},Sum),
     Bad=(snapshot(One,[],[]))#{<<"relayed">> => [],<<"gossip_kinds">> => #{<<"playback">> => #{<<"published">> => [-1,0]}}},
-    ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Bad),One,<<"session">>)).
+    ?assertEqual(error,ba_device_report:decode(ba_device_report:encode(Bad),One,<<"session">>)).
 
 graph_counts_how_many_devices_rate_each_way_test() ->
     One=binary:copy(<<"B">>,64),Two=binary:copy(<<"C">>,64),Three=binary:copy(<<"D">>,64),
     Report=fun(Peer,Rating) ->
-        {ok,D}=ba_connection_map:decode_report(ba_connection_map:encode_report(
+        {ok,D}=ba_device_report:decode(ba_device_report:encode(
             (snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"rating">> => Rating}),Peer,<<"session">>),D end,
     {ok,#{stats := #{ratings := Sum}}}=ba_connection_map:merge([
         Report(One,#{<<"delay">> => 2,<<"availability">> => 0}),
@@ -75,25 +75,25 @@ graph_counts_how_many_devices_rate_each_way_test() ->
     ?assertEqual(#{<<"delay">> => #{<<"slow">> => 1,<<"quick">> => 1},
                    <<"availability">> => #{<<"free">> => 2,<<"working">> => 1}},Sum),
     Bad=(snapshot(One,[],[]))#{<<"relayed">> => [],<<"rating">> => #{<<"delay">> => 9,<<"availability">> => 0}},
-    ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Bad),One,<<"session">>)).
+    ?assertEqual(error,ba_device_report:decode(ba_device_report:encode(Bad),One,<<"session">>)).
 
 compressed_graph_report_roundtrip_and_limit_test() ->
     Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Attempt=binary:copy(<<"C">>,32),
     Remote=(snapshot(Peer,[Device],[endpoint(<<"provider">>,Device,Attempt,false,1)]))#{<<"relayed">> => []},
-    Encoded=ba_connection_map:encode_report(Remote),
+    Encoded=ba_device_report:encode(Remote),
     ?assertMatch(<<0,_/binary>>,Encoded),
-    ?assertEqual({ok,Remote},ba_connection_map:decode_report(Encoded,Peer,<<"session">>)),
+    ?assertEqual({ok,Remote},ba_device_report:decode(Encoded,Peer,<<"session">>)),
     Legacy=ba_cose:encode(maps:without([<<"device">>,<<"session">>],Remote)),
-    ?assertEqual({ok,Remote},ba_connection_map:decode_report(Legacy,Peer,<<"session">>)),
+    ?assertEqual({ok,Remote},ba_device_report:decode(Legacy,Peer,<<"session">>)),
     Bomb=zlib:compress(binary:copy(<<0>>,131073)),
-    ?assertEqual(error,ba_connection_map:decode_report(<<0,Bomb/binary>>,Peer,<<"session">>)),
-    ?assertEqual(error,ba_connection_map:decode_report(<<0,1,2>>,Peer,<<"session">>)).
+    ?assertEqual(error,ba_device_report:decode(<<0,Bomb/binary>>,Peer,<<"session">>)),
+    ?assertEqual(error,ba_device_report:decode(<<0,1,2>>,Peer,<<"session">>)).
 
 graph_nodes_carry_audio_measurements_test() ->
     Peer=binary:copy(<<"B">>,64),
     History=[#{<<"at_ms">> => 2,<<"value">> => 640},#{<<"at_ms">> => 1,<<"value">> => 910}],
     Remote=(snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"audio_measurements">> => #{<<"speaker_start_ms">> => History}},
-    {ok,Decoded}=ba_connection_map:decode_report(ba_connection_map:encode_report(Remote),Peer,<<"session">>),
+    {ok,Decoded}=ba_device_report:decode(ba_device_report:encode(Remote),Peer,<<"session">>),
     {ok,#{devices := #{Peer := #{<<"audio_measurements">> := #{<<"speaker_start_ms">> := History}}}}}=
         ba_connection_map:merge([Decoded]),
     Audio=#{<<"callbacks">> => 40,<<"speakers">> => [#{<<"ssrc">> => 7,<<"packets">> => 90,<<"late">> => 0,
@@ -101,18 +101,18 @@ graph_nodes_carry_audio_measurements_test() ->
         <<"recovered">> => 0,<<"standby_recovered">> => 0}],<<"captures">> => [],
         <<"levels">> => #{<<"speaker">> => #{<<"peak_db">> => -12.5,<<"rms_db">> => -20.0,<<"meter_age_ms">> => 40}}},
     WithAudio=Remote#{<<"audio">> => Audio},
-    {ok,DecodedAudio}=ba_connection_map:decode_report(ba_connection_map:encode_report(WithAudio),Peer,<<"session">>),
+    {ok,DecodedAudio}=ba_device_report:decode(ba_device_report:encode(WithAudio),Peer,<<"session">>),
     {ok,#{devices := #{Peer := #{<<"audio">> := Audio}}}}=ba_connection_map:merge([DecodedAudio]),
     Unknown=WithAudio#{<<"audio">> := Audio#{<<"speakers">> := [#{<<"secret">> => 1}]}},
     ?assertMatch({ok,#{<<"audio">> := #{<<"speakers">> := [None]}}} when None=:=#{},
-        ba_connection_map:decode_report(ba_connection_map:encode_report(Unknown),Peer,<<"session">>)),
+        ba_device_report:decode(ba_device_report:encode(Unknown),Peer,<<"session">>)),
     TooLong=Remote#{<<"audio_measurements">> := #{<<"speaker_start_ms">> => lists:duplicate(17,hd(History))}},
-    ?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(TooLong),Peer,<<"session">>)).
+    ?assertEqual(error,ba_device_report:decode(ba_device_report:encode(TooLong),Peer,<<"session">>)).
 
 %% A newer Device measures more: what this build does not know is left out, the rest stays.
 newer_reports_keep_their_known_part_test() ->
     Peer=binary:copy(<<"B">>,64),
-    Decode=fun(R) -> ba_connection_map:decode_report(ba_connection_map:encode_report(R),Peer,<<"session">>) end,
+    Decode=fun(R) -> ba_device_report:decode(ba_device_report:encode(R),Peer,<<"session">>) end,
     Meter=#{<<"peak_db">> => -12.5},
     Audio=#{<<"callbacks">> => 4,<<"speakers">> => [#{<<"ssrc">> => 7}],<<"captures">> => [],<<"levels">> => #{<<"speaker">> => Meter}},
     Clock=#{<<"synchronized">> => true,<<"ntp_readings">> => 3},
@@ -125,13 +125,22 @@ newer_reports_keep_their_known_part_test() ->
     {ok,Expected}=Decode(Known),
     ?assertEqual({ok,Expected},Decode(Newer)).
 
+%% A known field that is wrong refuses the report; it is never taken for a new one.
+wrong_known_fields_refuse_the_report_test() ->
+    Peer=binary:copy(<<"B">>,64),
+    Report=(snapshot(Peer,[],[]))#{<<"relayed">> => []},
+    [?assertEqual({Field,error},{Field,ba_device_report:decode(ba_device_report:encode(Report#{Field => <<"wrong">>}),Peer,<<"session">>)})
+     || Field <- [<<"at_us">>,<<"direct">>,<<"neighbours">>,<<"relayed">>,<<"media">>,<<"errors">>,<<"audio">>,
+        <<"audio_measurements">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"gossip_scheduling">>,
+        <<"gossip_synchronization">>,<<"rating">>,<<"addresses">>,<<"build">>]].
+
 %% LAN addresses travel with the node for the graph header; only IPv4 text passes.
 graph_nodes_carry_lan_addresses_test() ->
     Peer=binary:copy(<<"B">>,64),
     Remote=(snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"addresses">> => [<<"192.168.1.20">>]},
-    {ok,Decoded}=ba_connection_map:decode_report(ba_connection_map:encode_report(Remote),Peer,<<"session">>),
+    {ok,Decoded}=ba_device_report:decode(ba_device_report:encode(Remote),Peer,<<"session">>),
     {ok,#{devices := #{Peer := #{<<"addresses">> := [<<"192.168.1.20">>]}}}}=ba_connection_map:merge([Decoded]),
-    [?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Remote#{<<"addresses">> := Bad}),Peer,<<"session">>))
+    [?assertEqual(error,ba_device_report:decode(ba_device_report:encode(Remote#{<<"addresses">> := Bad}),Peer,<<"session">>))
      || Bad <- [[<<"fe80::1">>],[<<"<b>">>],lists:duplicate(5,<<"10.0.0.1">>),<<"10.0.0.1">>]].
 
 %% The build and start time travel with the node; an older Device sends none.
@@ -139,7 +148,7 @@ graph_nodes_carry_the_build_test() ->
     Peer=binary:copy(<<"B">>,64),
     Build=#{<<"version">> => <<"dc070bd+ 2026-12-22 19:15">>,<<"started_s">> => 1798000000},
     Remote=(snapshot(Peer,[],[]))#{<<"relayed">> => []},
-    Decode=fun(R) -> ba_connection_map:decode_report(ba_connection_map:encode_report(R),Peer,<<"session">>) end,
+    Decode=fun(R) -> ba_device_report:decode(ba_device_report:encode(R),Peer,<<"session">>) end,
     {ok,Decoded}=Decode(Remote#{<<"build">> => Build}),
     {ok,#{devices := #{Peer := #{<<"build">> := Build}}}}=ba_connection_map:merge([Decoded]),
     ?assertMatch({ok,_},Decode(Remote)),
@@ -152,10 +161,10 @@ graph_nodes_carry_the_clock_test() ->
     Remote=(snapshot(Peer,[],[]))#{<<"relayed">> => []},
     Clock=#{<<"synchronized">> => true,<<"ntp_readings">> => 3,<<"error">> => <<"timeout">>},
     WithClock=Remote#{<<"clock">> => Clock},
-    {ok,Decoded}=ba_connection_map:decode_report(ba_connection_map:encode_report(WithClock),Peer,<<"session">>),
+    {ok,Decoded}=ba_device_report:decode(ba_device_report:encode(WithClock),Peer,<<"session">>),
     {ok,#{devices := #{Peer := #{<<"clock">> := Clock}}}}=ba_connection_map:merge([Decoded]),
-    ?assertMatch({ok,_},ba_connection_map:decode_report(ba_connection_map:encode_report(Remote),Peer,<<"session">>)),
-    [?assertEqual(error,ba_connection_map:decode_report(ba_connection_map:encode_report(Remote#{<<"clock">> => Bad}),Peer,<<"session">>))
+    ?assertMatch({ok,_},ba_device_report:decode(ba_device_report:encode(Remote),Peer,<<"session">>)),
+    [?assertEqual(error,ba_device_report:decode(ba_device_report:encode(Remote#{<<"clock">> => Bad}),Peer,<<"session">>))
         || Bad <- [Clock#{<<"ntp_readings">> := -1},Clock#{<<"error">> := binary:copy(<<"x">>,65)},
                    maps:remove(<<"synchronized">>,Clock)]].
 

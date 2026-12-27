@@ -1,6 +1,8 @@
 -module(ba_inspection_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+read(Q,Peer) -> ba_inspection:answer_read(Q#{<<"read">> => <<"inspect">>},Peer).
+
 logs_require_inspect_for_every_chunk_test() ->
     ba_test_consent:with(#{inspect => false},fun() ->
         Old=os:getenv("BA_STATE_DIR"),
@@ -11,32 +13,32 @@ logs_require_inspect_for_every_chunk_test() ->
         Q=#{<<"log">> => <<"runtime.log">>,<<"offset">> => 0,<<"length">> => 8192},
         try
             ok=ba_device_config:policy(inspect,no,#{}),
-            ?assertEqual({error,refused},ba_inspection:read(Q,<<"CLI">>)),
-            ?assertEqual({error,refused},ba_inspection:capabilities(true,<<"CLI">>)),
-            ?assertEqual({error,refused},ba_inspection:state(<<"CLI">>)),
+            ?assertEqual({error,refused},read(Q,<<"CLI">>)),
+            ?assertEqual({error,refused},ba_inspection:answer_read(#{<<"read">> => <<"capabilities">>,<<"metrics">> => true},<<"CLI">>)),
+            ?assertEqual({error,refused},ba_inspection:answer_read(#{<<"read">> => <<"state">>},<<"CLI">>)),
             ok=ba_device_config:policy(inspect,ask,#{}),
-            ?assertEqual({error,waiting_for_approval},ba_inspection:read(Q,<<"CLI">>)),
-            ?assertEqual({error,waiting_for_approval},ba_inspection:capabilities(true,<<"CLI">>)),
+            ?assertEqual({error,waiting_for_approval},read(Q,<<"CLI">>)),
+            ?assertEqual({error,waiting_for_approval},ba_inspection:answer_read(#{<<"read">> => <<"capabilities">>,<<"metrics">> => true},<<"CLI">>)),
             ?assertMatch([#{key := inspect,from := <<"CLI">>}],maps:get(requests,ba_device_config:snapshot())),
             ok=ba_device_config:answer(inspect,false,#{}),
-            ?assertEqual({error,declined},ba_inspection:read(Q,<<"CLI">>)),
-            ?assertEqual({error,declined},ba_inspection:capabilities(true,<<"CLI">>)),
+            ?assertEqual({error,declined},read(Q,<<"CLI">>)),
+            ?assertEqual({error,declined},ba_inspection:answer_read(#{<<"read">> => <<"capabilities">>,<<"metrics">> => true},<<"CLI">>)),
             ok=ba_device_config:policy(inspect,ask,#{}),
-            ?assertEqual({error,waiting_for_approval},ba_inspection:read(Q,<<"CLI">>)),
+            ?assertEqual({error,waiting_for_approval},read(Q,<<"CLI">>)),
             ok=ba_device_config:answer(inspect,true,#{}),
-            {ok,First}=ba_inspection:read(Q,<<"CLI">>),
+            {ok,First}=read(Q,<<"CLI">>),
             ?assertEqual(ok,ba_inspection:validate_reply(First)),
             ?assertEqual(binary:part(Data,0,8192),base64:decode(maps:get(<<"data">>,First))),
             Next=Q#{<<"offset">> := 8192,<<"version">> => maps:get(<<"version">>,First)},
             ok=ba_device_config:policy(inspect,no,#{}),
-            ?assertEqual({error,refused},ba_inspection:read(Next,<<"CLI">>)),
+            ?assertEqual({error,refused},read(Next,<<"CLI">>)),
             ok=ba_device_config:policy(inspect,always,#{}),
-            {ok,Last}=ba_inspection:read(Next,<<"CLI">>),
+            {ok,Last}=read(Next,<<"CLI">>),
             ?assert(maps:get(<<"eof">>,Last)),
             ?assertEqual(Data,<<(base64:decode(maps:get(<<"data">>,First)))/binary,
                                 (base64:decode(maps:get(<<"data">>,Last)))/binary>>),
             ok=file:rename(Path,Path++".0"),ok=file:write_file(Path,<<"replacement log\n">>),
-            ?assertEqual({error,log_rotated},ba_inspection:read(Next,<<"CLI">>))
+            ?assertEqual({error,log_rotated},read(Next,<<"CLI">>))
         after file:del_dir_r(Dir),case Old of false -> os:unsetenv("BA_STATE_DIR");_ -> os:putenv("BA_STATE_DIR",Old) end end
     end).
 
@@ -54,3 +56,16 @@ state_reply_is_bounded_and_excludes_saved_credentials_test() ->
     ?assertException(error,_,ba_inspection:validate_state(V#{<<"contacts">> => #{}})),
     ?assertException(error,_,ba_inspection:validate_state(V#{<<"device_name">> := binary:copy(<<"a">>,32769)})),
     ?assertException(error,_,ba_inspection:validate_state(V#{<<"devices">> := lists:duplicate(129,#{})})).
+
+%% This Device answers itself; only another one is asked, while time is left.
+own_reads_stay_here_test() ->
+    Old=os:getenv("BA_IDENTITY_SEED"),
+    os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$1)),
+    try ba_test_consent:with(#{inspect => false},fun() ->
+        {Public,_}=ba_authentication:identity(),
+        Read=#{<<"read">> => <<"levels">>,<<"from_ms">> => 0,<<"to_ms">> => 10},
+        ok=ba_device_config:policy(inspect,no,#{}),
+        ?assertEqual({error,refused},ba_inspection:ask(binary:encode_hex(Public),Read,0)),
+        ?assertEqual({error,timeout},ba_inspection:ask(binary:copy(<<"A">>,64),Read,0)),
+        ?assertException(error,_,ba_inspection:ask(binary:encode_hex(Public),Read#{<<"to_ms">> := -1}))
+    end) after case Old of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",Old) end end.

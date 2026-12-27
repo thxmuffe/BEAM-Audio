@@ -2,42 +2,44 @@
 %% Only named diagnostic files; never arbitrary paths, identity or settings files.
 -module(ba_inspection).
 -include_lib("kernel/include/file.hrl").
--export([capabilities/2,read/2,chunk_size/0,validate_request/1,validate_reply/1,error/1,state/1,validate_state/1]).
+-export([ask/2,ask/3,chunk_size/0,validate_request/1,validate_reply/1,error/1,validate_state/1]).
 -export([valid_read/1,read_lane/1,answer_read/2,check_reply/2,valid_public_capabilities/1]).
 -define(MAX,8192).
+-define(ASK_MS,8000).
 chunk_size() -> ?MAX.
-%% Local and remote inspection share one approval decision; public capabilities
-%% remain available without Inspect consent.
-capabilities(false,_) -> {ok,ba_session_device_handler:capabilities(false)};
-capabilities(true,Requester) ->
-    case diagnostic_access(Requester) of
-        ok when Requester=:=<<"local">> -> {ok,ba_session_device_handler:capabilities(true)};
-        ok ->
-            Caps=ba_session_device_handler:capabilities(true),
-            case maps:find(<<"audio">>,Caps) of
-                {ok,Rows} -> {ok,Caps#{<<"audio">> := maps:map(fun(_,Row) ->
-                    maps:without([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>,<<"meter_stage">>],Row)
-                end,Rows)}};
-                error -> {ok,Caps}
-            end;
-        Error -> Error
+%% Read a Device, this one or another. Both go through answer_read/2, here or there.
+ask(Device,Read) -> ask(Device,Read,?ASK_MS).
+ask(Device,Read,Timeout) ->
+    ok=valid_read(Read),
+    {Self,_}=ba_authentication:identity(),
+    case binary:encode_hex(Self) of
+        Device -> answer_read(Read,<<"local">>);
+        _ when Timeout>0 -> ba_reads:read(Device,Read,Timeout);
+        _ -> {error,timeout}
+    end.
+
+%% Another Device sees meters only in collected graph reports.
+capabilities(<<"local">>) -> ba_session_device_handler:capabilities(true);
+capabilities(_) ->
+    Caps=ba_session_device_handler:capabilities(true),
+    case maps:find(<<"audio">>,Caps) of
+        {ok,Rows} -> Caps#{<<"audio">> := maps:map(fun(_,Row) ->
+            maps:without([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>,<<"meter_stage">>],Row)
+        end,Rows)};
+        error -> Caps
     end.
 %% A bounded, allowlisted view of this Device, not the requester's snapshot.
 %% Never include saved invitations, contacts, settings, credentials or workers.
-state(Requester) ->
-    case diagnostic_access(Requester) of
-        ok ->
-            S=ba_device_state:snapshot(),
-            View=#{device => maps:get(device,S),device_name => maps:get(device_name,S),
-              observed_at_ms => erlang:system_time(millisecond),
-              session => maps:with([state,session,neighbours,participants,neighbour_discovery,neighbour_search],maps:get(session,S,#{})),
-              devices => maps:get(devices,S,[]),direct => ba_direct_path:diagnostic_status(),
-              excluded => maps:get(excluded,S,[]),clock => maps:get(clock,S,#{}),
-              audio => ba_stream_host:published_snapshot()},
-            Wire=json:decode(iolist_to_binary(json:encode(View))),
-            try ok=validate_state(Wire),{ok,Wire} catch error:_ -> {error,unavailable} end;
-        Error -> Error
-    end.
+state() ->
+    S=ba_device_state:snapshot(),
+    View=#{device => maps:get(device,S),device_name => maps:get(device_name,S),
+      observed_at_ms => erlang:system_time(millisecond),
+      session => maps:with([state,session,neighbours,participants,neighbour_discovery,neighbour_search],maps:get(session,S,#{})),
+      devices => maps:get(devices,S,[]),direct => ba_direct_path:diagnostic_status(),
+      excluded => maps:get(excluded,S,[]),clock => maps:get(clock,S,#{}),
+      audio => ba_stream_host:published_snapshot()},
+    Wire=json:decode(iolist_to_binary(json:encode(View))),
+    try ok=validate_state(Wire),{ok,Wire} catch error:_ -> {error,unavailable} end.
 validate_state(V) ->
     ba_json:exact(V,[<<"device">>,<<"device_name">>,<<"observed_at_ms">>,<<"session">>,<<"devices">>,
                      <<"direct">>,<<"excluded">>,<<"clock">>,<<"audio">>]),
@@ -65,12 +67,6 @@ logs() -> [<<"runtime.log">>,<<"runtime.log.0">>,<<"runtime.log.1">>,<<"runtime.
            <<"audio-engine-crash.txt">>].
 error(R) -> lists:member(R,[<<"forbidden">>,<<"refused">>,<<"waiting_for_approval">>,<<"declined">>,
                           <<"unavailable">>,<<"log_rotated">>]).
-read(P,Requester) ->
-    ok=validate_request(P),
-    case ba_requests:approve(inspect,Requester) of
-        ok -> read_log(P);
-        Error -> Error
-    end.
 read_log(#{<<"log">> := Name}=P) ->
     case ba_settings:env("BA_STATE_DIR") of
         false -> {error,unavailable};
@@ -100,8 +96,11 @@ reply(Data,Offset,Size,Version) ->
     {ok,#{<<"data">> => base64:encode(Data),<<"next">> => Next,<<"size">> => Size,
           <<"version">> => Version,<<"eof">> => Next>=Size}}.
 
-%% Strict permits diagnostic reads. Log files still use the full Inspect gate.
-diagnostic_access(Requester) ->
+%% The one consent check of every read. Public capabilities need none, and log
+%% files always the full Inspect gate; Strict permits the other diagnostics.
+access(#{<<"read">> := <<"capabilities">>,<<"metrics">> := false},_) -> ok;
+access(#{<<"read">> := <<"inspect">>},Requester) -> ba_requests:approve(inspect,Requester);
+access(_,Requester) ->
     case ba_device_config:snapshot() of
         #{preset := strict} -> ok;
         _ -> ba_requests:approve(inspect,Requester)
@@ -123,36 +122,23 @@ valid_read(#{<<"read">> := <<"inspect">>}=R) -> validate_request(maps:remove(<<"
 read_lane(#{<<"read">> := Type}) when Type=:= <<"joins">>;Type=:= <<"streams">>;Type=:= <<"levels">>;Type=:= <<"summary">> -> ba_graph_lane;
 read_lane(_) -> ba_gossip.
 
-answer_read(#{<<"read">> := <<"streams">>,<<"before">> := Before}=Read,Peer) ->
+answer_read(Read,Peer) ->
     ok=valid_read(Read),
-    case diagnostic_access(Peer) of
-        ok -> ba_stream_history:page(Before);
+    case access(Read,Peer) of
+        ok -> value(Read,Peer);
         Error -> Error
-    end;
-answer_read(#{<<"read">> := <<"joins">>,<<"before">> := Before}=Read,Peer) ->
-    ok=valid_read(Read),
-    case diagnostic_access(Peer) of
-        ok ->
-            Scope=case Peer of <<"local">> -> all;_ -> ba_session_scope:current() end,
-            ba_join_history:page(Scope,Before,maps:get(<<"after_seq">>,Read,0),maps:get(<<"history_id">>,Read,undefined));
-        Error -> Error
-    end;
-answer_read(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T}=Read,Peer) ->
-    ok=valid_read(Read),
-    case diagnostic_access(Peer) of
-        ok ->
-            ba_audio_observer:level_history(F,T);
-        Error -> Error
-    end;
-answer_read(#{<<"read">> := <<"summary">>,<<"from_ms">> := F,<<"to_ms">> := T}=Read,Peer) ->
-    ok=valid_read(Read),
-    case diagnostic_access(Peer) of
-        ok -> {ok,ba_device_summary:own(F,T)};
-        Error -> Error
-    end;
-answer_read(#{<<"read">> := <<"state">>},Peer) -> state(Peer);
-answer_read(#{<<"read">> := <<"capabilities">>,<<"metrics">> := Metrics},Peer) -> capabilities(Metrics,Peer);
-answer_read(#{<<"read">> := <<"inspect">>}=Read,Peer) -> read(maps:remove(<<"read">>,Read),Peer).
+    end.
+
+value(#{<<"read">> := <<"streams">>,<<"before">> := Before},_) -> ba_stream_history:page(Before);
+value(#{<<"read">> := <<"joins">>,<<"before">> := Before}=Read,Peer) ->
+    Scope=case Peer of <<"local">> -> all;_ -> ba_session_scope:current() end,
+    ba_join_history:page(Scope,Before,maps:get(<<"after_seq">>,Read,0),maps:get(<<"history_id">>,Read,undefined));
+value(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T},_) -> ba_audio_observer:level_history(F,T);
+value(#{<<"read">> := <<"summary">>,<<"from_ms">> := F,<<"to_ms">> := T},_) -> {ok,ba_device_summary:own(F,T)};
+value(#{<<"read">> := <<"state">>},_) -> state();
+value(#{<<"read">> := <<"capabilities">>,<<"metrics">> := false},_) -> {ok,ba_session_device_handler:capabilities(false)};
+value(#{<<"read">> := <<"capabilities">>},Peer) -> {ok,capabilities(Peer)};
+value(#{<<"read">> := <<"inspect">>}=Read,_) -> read_log(Read).
 
 %% The requester checks what came back as the old link protocol did.
 check_reply(_,#{<<"error">> := Reason}) -> true=?MODULE:error(Reason),{error,binary_to_existing_atom(Reason)};

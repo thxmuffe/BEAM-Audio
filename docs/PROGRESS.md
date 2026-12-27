@@ -1,6 +1,28 @@
 # Current implementation and validation
 
+Added a protocol architecture proposal and [initial CDDL](protocols/neighbour.cddl). zcbor 0.9.3 accepted four synthetic signed records from the existing local BEAM build (request, accepted, full and departure). It rejected an invalid decision. This checks structure only. No new negotiation, interoperability, runtime or deployment changes.
+
 AVOIN added local two-platform TestFlight packaging. Shell syntax, Swift parsing and entitlement generation checked. Signing, runtime behaviour and upload remain unverified.
+
+## One entry point for inspection (2026-12-27)
+
+`ba_inspection:ask/2,3` reads this Device or another. The Device API and the Session
+report no longer choose themselves. `answer_read/2` checks consent once for every kind
+of read. Rules unchanged: public capabilities need no consent, logs need the full
+Inspect consent, and Strict permits the other diagnostics.
+
+60 related unit tests, the dependency check and `cli-inspect-policy-integration.py`
+(two local CLI Devices, log reads) passed. Not run in an app.
+
+## The Device report is apart from the Session graph (2026-12-27)
+
+`ba_device_report` builds, encodes and checks what one Device reports.
+`ba_connection_map` collects reports and makes the graph. Each report field is
+declared once, in `field/2`. The wire format and what is refused are unchanged.
+
+Old and new code gave the same encoding, decoding and graph for 200,000 altered
+reports. 92 related unit tests, the dependency check, `session-monitor-integration.py`
+and `session-neighbours-integration.py` passed. Not run in an app.
 
 ## Android builds
 

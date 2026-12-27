@@ -85,7 +85,7 @@ graph_wire_test() -> with_history(fun() ->
     Report=#{<<"at_us">> => 1300000,<<"direct">> => [],<<"neighbours">> => [],<<"relayed">> => [],
         <<"media">> => [],<<"errors">> => [],<<"audio_measurements">> => M},
     Id=binary:copy(<<"A">>,64),
-    {ok,Snap}=ba_connection_map:decode_report(ba_connection_map:encode_report(Report),Id,?S),
+    {ok,Snap}=ba_device_report:decode(ba_device_report:encode(Report),Id,?S),
     {ok,#{join_graph := #{<<"summary">> := Summary}}}=ba_connection_map:merge([Snap]),
     ?assertMatch(#{<<"at_target">> := 1,<<"full_ms">> := #{<<"mean">> := 300.0}},Summary)
 end).

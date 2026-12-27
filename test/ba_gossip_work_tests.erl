@@ -59,7 +59,7 @@ scheduler_counters_survive_graph_wire_validation_test() ->
     Report=#{<<"device">> => Id,<<"session">> => Session,<<"at_us">> => 1,
              <<"direct">> => [],<<"neighbours">> => [],<<"relayed">> => [],<<"media">> => [],
              <<"errors">> => [],<<"gossip_scheduling">> => Metrics},
-    {ok,Decoded}=ba_connection_map:decode_report(ba_connection_map:encode_report(Report),Id,Session),
+    {ok,Decoded}=ba_device_report:decode(ba_device_report:encode(Report),Id,Session),
     ?assertEqual(Metrics,maps:get(<<"gossip_scheduling">>,Decoded)).
 
 synchronization_status_survives_graph_wire_validation_test() ->
@@ -69,5 +69,5 @@ synchronization_status_survives_graph_wire_validation_test() ->
     Report=#{<<"device">> => Id,<<"session">> => Session,<<"at_us">> => 1,
         <<"direct">> => [],<<"neighbours">> => [],<<"relayed">> => [],<<"media">> => [],
         <<"errors">> => [],<<"gossip_synchronization">> => Status},
-    {ok,Decoded}=ba_connection_map:decode_report(ba_connection_map:encode_report(Report),Id,Session),
+    {ok,Decoded}=ba_device_report:decode(ba_device_report:encode(Report),Id,Session),
     ?assertEqual(Status,maps:get(<<"gossip_synchronization">>,Decoded)).

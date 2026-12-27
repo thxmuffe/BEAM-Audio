@@ -856,7 +856,7 @@ timing metadata and bounded results cross into Erlang.
       four graph Watches and ignores the rest.
    3. **Report.** Every interval, at an offset taken from a hash of its id so that the asker sees a steady
       stream and not a burst, a process of its own (never the Device's) builds today's report
-      (`ba_connection_map:report`) and sends it as today's `collect_answer:<id>:<n>` blocks, relayed up
+      (`ba_device_report:report`) and sends it as today's `collect_answer:<id>:<n>` blocks, relayed up
       the reverse route (`send_addressed`). Always, not "when changed": counters change every second, so
       the report is its own heartbeat. Answers keep today's format, so reassembly and its 32 x 720 byte
       limit are unchanged.

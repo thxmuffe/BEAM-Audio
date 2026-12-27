@@ -1,0 +1,32 @@
+; Current v4 signed records emitted by ba_gossip_record:sign/5.
+; Untagged COSE_Sign1 inside the sealed frame. Maximum 1090 encoded bytes.
+; Verify the original bytes with the Session-specific external AAD.
+signed-record = [
+  bstr .cbor protected-header,
+  {},
+  bstr .cbor payload,
+  bstr .size 64
+]
+
+neighbour = {
+  "author" => bstr .size 32,
+  "join" => bstr .size 64,
+  "revision" => 1..18446744073709551615,
+  "subject" => bstr .size 32,
+  "topic" => "neighbour",
+  "value" => {
+    "decision" => "request" / "accepted" / "full",
+    "join" => tstr .size 32
+  }
+}
+
+departure = {
+  "author" => bstr .size 32,
+  "join" => bstr .size 64,
+  "revision" => 1..18446744073709551615,
+  "topic" => "here",
+  "value" => false
+}
+
+protected-header = { 1 => -8 }
+payload = neighbour / departure

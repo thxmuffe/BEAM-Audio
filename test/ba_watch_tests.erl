@@ -67,7 +67,7 @@ asking_again_renews_only_when_half_the_lease_is_gone_test() ->
 blocks_make_a_row_only_when_the_report_is_whole_test() ->
     Table=ets:new(ba_watch,[named_table,public,set]),
     try
-        Report=ba_connection_map:encode_report(#{<<"at_us">> => 1,<<"direct">> => [],<<"neighbours">> => [],
+        Report=ba_device_report:encode(#{<<"at_us">> => 1,<<"direct">> => [],<<"neighbours">> => [],
             <<"relayed">> => [],<<"media">> => [],<<"errors">> => []}),
         Half=byte_size(Report) div 2,<<A:Half/binary,B/binary>> =Report,
         Id= <<"watch">>,Author=binary:copy(<<"A">>,64),
@@ -87,7 +87,7 @@ blocks_make_a_row_only_when_the_report_is_whole_test() ->
 blocks_far_apart_are_not_one_report_test() ->
     Table=ets:new(ba_watch,[named_table,public,set]),
     try
-        Report=ba_connection_map:encode_report(#{<<"at_us">> => 1,<<"direct">> => [],<<"neighbours">> => [],
+        Report=ba_device_report:encode(#{<<"at_us">> => 1,<<"direct">> => [],<<"neighbours">> => [],
             <<"relayed">> => [],<<"media">> => [],<<"errors">> => []}),
         Half=byte_size(Report) div 2,<<A:Half/binary,B/binary>> =Report,
         Id= <<"watch">>,Author=binary:copy(<<"A">>,64),
