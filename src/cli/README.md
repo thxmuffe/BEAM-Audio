@@ -655,7 +655,7 @@ python3 tests/control/gossip-load.py --devices 50 --seconds 30
 python3 tests/control/gossip-load.py --devices 50 --seconds 30 --debug-off
 python3 tests/control/gossip-load.py --devices 50 --seconds 45 --forwarding
 python3 tests/control/gossip-load.py --devices 50 --seconds 45 --latency
-BA_GOSSIP_NODES=10000 rebar3 eunit --module=ba_gossip_tests
+BA_GOSSIP_NODES=10000 rebar3 eunit --module=swarm_gossip_tests
 ```
 
 Each Python command runs the current CLI in one isolated Session with local

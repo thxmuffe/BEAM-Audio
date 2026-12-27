@@ -1,4 +1,4 @@
--module(ba_gossip_tests).
+-module(swarm_gossip_tests).
 -include_lib("eunit/include/eunit.hrl").
 
 topic_policy_test() ->
@@ -804,6 +804,30 @@ promises_wait_for_the_session_test() ->
 swarm_capabilities_via_one_relay_test() -> capabilities_read(general,connected).
 swarm_retry_after_relay_loss_test() -> capabilities_read(general,disconnected).
 
+%% Both A and a relay are reachable. A missing route must not use either
+%% fallback, even when a fresh answer block outlives the read that caused it.
+compact_expired_answer_test() ->
+    {A,_}=device(),{B,_}=device(),
+    with_state([A,B],fun(#{id := C,context := Ctx,private := CK}=S,_) ->
+        Id=ba_hex:random(16),Topic= <<"answer:",Id/binary,":0">>,
+        Block=#{<<"data">> => <<"late">>,<<"more">> => false},
+        Packet=ba_gossip_record:sign(Ctx,C,CK,{A,Topic,Block},now_ms()),
+        Key={A,C,<<"request:",Id/binary>>},
+        Now=now_ms(),
+        {accepted,{_,Ref}=Routes}=swarm_read_routes:accept(undefined,Key,Now,B,Id),
+        Check=fun(State) ->
+            [?assertEqual({error,no_read_route},
+                swarm_gossip_send:send_answer(A,C,Topic,Packet,S#{id := Local,read_routes => State}))
+                || Local <- [B,C]]
+        end,
+        Check(Routes),
+        receive {timeout,Ref,expire_read_routes} -> ok after 1000 -> error(no_cleanup) end,
+        undefined=Idle=swarm_read_routes:expire(Routes,Ref,now_ms()),
+        Check(Idle),
+        ?assertEqual([],pushed()),
+        ?assertEqual(none,sent())
+    end).
+
 compact_relay_test() -> capabilities_read(compact,connected).
 compact_relay_loss_test() -> capabilities_read(compact,disconnected).
 compact_missing_block_test() -> capabilities_read(compact,missing_block).
@@ -812,7 +836,7 @@ compact_legacy_test() -> capabilities_read(compact,legacy).
 general_legacy_test() -> capabilities_read(general,legacy).
 
 storage(general,S) -> S;
-storage(compact,S) -> S#{read_routes => swarm_read_routes:new()}.
+storage(compact,S) -> S#{read_routes => undefined}.
 
 check_route(#{read_routes := T,records := Records},Key,Via) ->
     ?assertNot(maps:is_key(Key,Records)),
@@ -858,8 +882,15 @@ capabilities_read(Store,LinkState) ->
             Relay=hop(A,B,storage(Store,(Endpoint(B,BK))#{peers := [A,C]})),
             [ReturnLink]=ets:take(ba_direct_path,A),
             Target=hop(B,C,storage(Store,Endpoint(C,CK))),
-            check_route(Relay,RouteKey,A),
-            check_route(Target,RouteKey,B),
+            case {Store,LinkState} of
+                {compact,legacy} ->
+                    Alias={A,C,element(3,Request)},
+                    [legacy=swarm_read_routes:lookup(maps:get(read_routes,State),Alias,now_ms())
+                     || State <- [Relay,Target]];
+                _ ->
+                    check_route(Relay,RouteKey,A),
+                    check_route(Target,RouteKey,B)
+            end,
             Answer=answer_block(A),
             case LinkState of
                 connected ->

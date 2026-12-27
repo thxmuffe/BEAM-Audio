@@ -12,13 +12,14 @@
 %% ETS mutates in place. Trace the accepted revision here, before the
 %% ordinary post-delivery trace can confuse a duplicate with a first arrival.
 fixture_keep(Peer,Packet,#{author := A,subject := C,topic := Topic,revision := Rev}=Record,
-             #{kind := request}=Definition,Via,#{read_routes := Routes,id := Id}=S) when A=/=Id ->
+             #{kind := request,lifetime := Life}=Definition,Via,#{read_routes := Routes,id := Id}=S) when A=/=Id ->
     Key={A,C,Topic},
-    case swarm_read_routes:accept(Routes,Key,Rev,Peer) of
+    #{<<"id">> := PayloadId}=maps:get(value,Record),
+    case swarm_read_routes:accept(Routes,Key,Rev+Life,Peer,PayloadId) of
         duplicate -> S;
-        accepted ->
+        {accepted,Next} ->
             ba_gossip_heard:trace_received(Record,S),
-            applied(Peer,Key,Packet,Record,Definition,Via,S)
+            applied(Peer,Key,Packet,Record,Definition,Via,S#{read_routes := Next})
     end;
 fixture_keep(Peer,Packet,Record,Definition,Via,S) -> keep(Peer,Packet,Record,Definition,Via,S).
 

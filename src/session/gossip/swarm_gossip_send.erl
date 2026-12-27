@@ -49,7 +49,8 @@ forward_read(From,To,Packet,#{peers := Peers}=S) ->
 fixture_route(Key,_,#{read_routes := Routes}) ->
     case swarm_read_routes:lookup(Routes,Key,utc()) of
         {ok,Via} -> {ok,#{reply_via => Via}};
-        missing -> error
+        legacy -> error;
+        missing -> no_route
     end;
 fixture_route(Key,Records,_) -> maps:find(Key,Records).
 -else.
@@ -61,6 +62,7 @@ fixture_route(Key,Records,_) -> maps:find(Key,Records).
 send_answer(To,Author,<<"answer:",Id:32/binary,":",_/binary>>,Packet,#{records := Records}=S) ->
     case ?READ_ROUTE({To,Author,<<"request:",Id/binary>>},Records,S) of
         {ok,#{reply_via := Via}} when is_binary(Via) -> return_hop(Via,To,Packet,S);
+        no_route -> {error,no_read_route};
         _ when Author=:=map_get(id,S) -> send_target(To,control(Packet),S);
         _ -> try_direct(To,seal(control(Packet),S))
     end.

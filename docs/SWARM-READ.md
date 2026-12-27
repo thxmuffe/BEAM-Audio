@@ -85,7 +85,7 @@ can use ordinary addressed delivery and an intermediate can try direct delivery.
 See [measured state, cleanup and routing alternatives](SWARM-ROUTING.md)
 for the unanswered retry case.
 
-[swarm_capabilities_via_one_relay_test](../test/ba_gossip_tests.erl) drives
+[swarm_capabilities_via_one_relay_test](../test/swarm_gossip_tests.erl) drives
 three gossip states, the real reads server, signing, forwarding and the facts
 cache. It substitutes transport endpoints and C's local capabilities. The
 second case, `swarm_retry_after_relay_loss_test`, removes B before C sends.

@@ -2,11 +2,12 @@
 
 ## Now
 
-The [paired forwarding check](SWARM-ROUTING.md#paired-forwarding-check)
-passed with both stores. Next, settle how expired routes and genuine legacy
-misses are handled before enabling compact storage. Test just before and after
-a sweep and re-arm cleanup for a new burst. Keep origin reads and collection
-watches separate. Live routing still uses the general store.
+The [expiry and cleanup prototype](SWARM-ROUTING.md#expiry-and-cleanup)
+passed the focused checks. Next, integrate compact storage for verified
+incoming peer reads at relays and responders. Connect the owner timer and
+preserve first-hop tracing. Only verified live legacy requests permit
+fallback. Keep origin reads, collection watches and the wire unchanged.
+The shipping runtime still uses general storage.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.

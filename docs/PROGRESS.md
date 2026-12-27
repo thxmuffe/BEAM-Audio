@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+Renamed the test modules to `swarm_gossip_tests` and `swarm_measure`.
+All 20 focused checks and the lookup benchmark passed under the new names.
+
+## Compact read expiry and cleanup (2026-12-27)
+
+[Expired and unknown routes](SWARM-ROUTING.md#expiry-and-cleanup) stop the
+experimental reply path. Only an observed ID mismatch permits older-peer
+fallback. The 500-read fixture released the private table after 65 seconds
+and allocated a fresh one on the next write. All 20 focused EUnit checks
+passed. Both non-test gossip modules compiled without compact store imports.
+No live integration, deployment or device tests.
+
 ## Swarm gossip module names (2026-12-27)
 
 Renamed the two forwarding modules to `swarm_gossip_receive` and

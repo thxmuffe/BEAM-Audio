@@ -6,7 +6,7 @@ runs under `test/`. Live reads still use existing gossip storage.
 
 ## Baseline on 27 December 2026
 
-The [opt-in fixture](../test/ba_swarm_measure.erl) started 500 concurrent
+The [opt-in fixture](../test/swarm_measure.erl) started 500 concurrent
 public capabilities reads from A to C without replies. This deliberately
 bypasses the Device facts cache's coalescing. Each real Swarm worker used
 the five-second deadline. The fixture intercepted the outgoing gossip casts,
@@ -89,7 +89,8 @@ so they do not supply a private response channel on their own.
 
 The [candidate](../test/swarm_read_routes.erl) is a private ETS set owned by
 one swarm's gossip process in the proposed design. The fixture acts as that
-owner. Its only row is `{{Author, Subject, RequestTopic}, Revision, PreviousPeer}`.
+owner. The usual row is `{{Author, Subject, RequestTopic}, ExpiresAt, PreviousPeer}`.
+Only mismatched legacy IDs require an extra lookup entry.
 The full packet is available during validation and forwarding. Afterwards the
 candidate retains neither packet nor decoded payload. One entry handles every
 answer block. Deleting it after the first block would break larger replies.
@@ -104,7 +105,7 @@ answer block. Deleting it after the first block would break larger replies.
 | Diagnostics | [trace_received](../src/session/gossip/ba_gossip_heard.erl) consults the previous revision before counting a trace. Preserve that decision when moving the entry, including duplicates after the bounded trace ring wraps. |
 | Other gossip | Reads are addressed, finite and excluded from river repair and durable storage. Lane replay selects infinite lifetimes. Current explicit replay callers request chat and publications. Collection questions and watches also have return hops, but use other delivery and renewal rules. Leave them in the existing store. |
 
-### Paired results
+### Initial paired results (before idle table release)
 
 Both stores received the same verified rows in one run on 64-bit OTP 29.
 The fixture looked up each new route and checked that it returned A. The
@@ -122,7 +123,7 @@ The private table itself initially cost 2,496 bytes. Including that fixed
 cost, the peak saving against growth of an already running gossip table was
 677,504 bytes. After cleanup the private table still occupied 20,984 bytes.
 For a very small swarm the additional table can cost more than it saves.
-Measure lazy creation and dropping an empty table before adopting it.
+The [cleanup experiment](#expiry-and-cleanup) below now releases this allocation.
 
 The fixture scheduled one sweep 60 seconds after the first arrival and
 another five seconds later while entries remained. The first removed one row
@@ -131,7 +132,7 @@ all 1,000 until the next write. That write took 11,476 µs including packet
 processing and both storage paths. These timings measure different operations.
 Repeated full scans under sustained load remain unmeasured.
 
-The [isolated lookup comparison](../test/ba_swarm_measure.erl) used 1,000
+The [isolated lookup comparison](../test/swarm_measure.erl) used 1,000
 keys and fresh copies for queries. Two batches of 100,000 hits each took
 9.79–9.90 ms for the existing map lookup and 14.83–15.01 ms for private ETS
 including a clock read and lifetime check. The difference was about 51 ns
@@ -140,7 +141,7 @@ p99 latency was measured.
 
 ### Paired forwarding check
 
-The [gossip fixture](../test/ba_gossip_tests.erl) ran each case with general
+The [gossip fixture](../test/swarm_gossip_tests.erl) ran each case with general
 storage and again with private routes. The reader A kept its ordinary store.
 B and C each had a distinct private table in compact runs. The test checked
 that the request key was absent from their general record maps and that the
@@ -163,18 +164,45 @@ lookup. Signing, verification, forwarding, reassembly and retry use the real
 code. The fixture supplies transport endpoints and C's capability values.
 No live traffic, sustained load or p99 comparison was exercised.
 
-### Before integration
+### Expiry and cleanup
 
-The five cases passed. The remaining decision concerns late answers around
-physical cleanup, distinct from an old block arriving just after retry.
+The compact prototype uses the signed request revision plus the topic
+lifetime (currently 60 seconds). The existing five-second capabilities wait
+and the lifetime of an answer block are separate. A fresh answer cannot
+extend the request. The [route lookup](../test/swarm_read_routes.erl) checks
+the deadline before every block, even while the cleanup timer waits.
 
-The candidate rejects a lookup at revision + 60 seconds even before sweeping.
-Today a physically retained row can still supply a hop after that boundary.
-Treat expiry explicitly when integrating. Avoid accidentally turning expired
-routes into the compatibility fallback for older peers. Preserve the existing
-record lifetime from the protocol definition and re-arm cleanup on each new
-burst. The [focused tests](../test/swarm_read_routes_tests.erl) cover revision
-ordering, endpoint isolation, expiry and independent retry IDs.
+| Evidence at the sender or relay | Compact behaviour |
+|---|---|
+| Matching endpoints and live request ID | Use the first incoming hop. |
+| Verified older request with different topic and payload IDs | Keep duplicate detection under the original topic. An alias scoped to both endpoints and the payload ID permits the existing addressed fallback until the same expiry. |
+| Expired, swept or unknown request | Stop with `{error,no_read_route}`. No direct attempt, fanout or Reception fallback. |
+
+This deliberately narrows compatibility. An intermediate peer that never
+saw the request cannot infer a legacy request from an answer alone. It will
+drop that answer, including after a restart. A live legacy responder can
+still send directly to the requester, as tested. No expired-ID history is
+needed. The general store retains its previous fallback behaviour.
+
+The first accepted read creates a private table and arms one timer for its
+expiry. A sweep deletes expired entries, checks again in five seconds if
+rows remain, and deletes the whole table when empty. Another burst starts
+with a new table and timer reference. A stale timeout cannot sweep a later
+burst. A later arrival with an earlier deadline can remain allocated until
+the scheduled sweep. Lookup already rejects it at its own deadline.
+
+In the 500-read rerun the compact table used 364,984 bytes total for 1,000
+attempts. Sweeps at 60.024 and 65.026 seconds took 611 and 1,823 µs. The
+second released the entire table while general storage still contained all
+1,000 records. The next write created a 2,840-byte table. These are local
+fixture observations, not timing guarantees.
+
+The [timer tests](../test/swarm_read_routes_tests.erl) exercise two bursts,
+stale references, a surviving retry, and legacy ID expiry. The [forwarding
+fixture](../test/swarm_gossip_tests.erl) checks that neither a responder nor a
+relay sends a fresh answer to an expired request before or after a sweep.
+The fixture handles timeout messages. Connecting that handler to the live
+gossip process is a separate integration step.
 
 ## Reproduce
 
@@ -183,7 +211,7 @@ The fixture takes about 66 seconds and is excluded from automatic EUnit runs.
 
 ```sh
 d=$(mktemp -d)
-erlc -Werror -o "$d" test/ba_swarm_measure.erl test/swarm_read_routes*.erl &&
+erlc -Werror -o "$d" test/swarm_measure.erl test/swarm_read_routes*.erl &&
   erl -noshell -pa "$d" builds/intermediates/control/test/lib/*/ebin \
-    -eval 'ok=eunit:test(swarm_read_routes_tests),ok=ba_swarm_measure:lookup_cost(),ok=ba_swarm_measure:run(),halt().'
+    -eval 'ok=eunit:test(swarm_read_routes_tests),ok=swarm_measure:lookup_cost(),ok=swarm_measure:run(),halt().'
 ```
