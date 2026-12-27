@@ -2,10 +2,11 @@
 
 ## Now
 
-The [A–B–C read](SWARM-READ.md) now uses Swarm at both ends. Simulated
-relay loss followed by direct recovery passed. Next in step 2, measure
-per-request state and cleanup with an unanswered retry, then compare the
-existing return hop with alternatives before changing routing.
+The [A–B–C read](SWARM-READ.md) now uses Swarm at both ends. The
+[unanswered retry baseline and library comparison](SWARM-ROUTING.md)
+suggest keeping the previous hop. Next in step 2, audit which consumers
+need full read records before comparing compact storage and idle expiry.
+Keep the wire and live routing unchanged during that comparison.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.

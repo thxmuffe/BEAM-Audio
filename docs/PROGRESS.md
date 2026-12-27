@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Outstanding reads and relay storage (2026-12-27)
+
+The [opt-in measurement](SWARM-ROUTING.md) compiled with warnings as errors
+and completed on OTP 29. All 500 unanswered reads retried and timed out.
+Workers, timers and monitors cleared. The simulated relay retained 1,000
+expired rows until the next store. The return hop accounted for 80,000 of
+1,042,488 bytes of ETS growth. Library comparisons used published interfaces
+and source. No alternative backend, live traffic or runtime change.
+
 ## Swarm replies and relay recovery (2026-12-27)
 
 Remote reads now give [the Device handler](SWARM-READ.md#what-c-knows) an
