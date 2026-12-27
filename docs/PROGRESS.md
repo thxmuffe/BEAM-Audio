@@ -14,6 +14,16 @@ Inspect consent, and Strict permits the other diagnostics.
 60 related unit tests, the dependency check and `cli-inspect-policy-integration.py`
 (two local CLI Devices, log reads) passed. Not run in an app.
 
+## One place for meter readings (2026-12-27)
+
+`ba_meter` turns an engine level into a meter and holds the rule that a signal counts
+for one second, while the volume knob stays. The app view, graph report, Monitor, CLI
+graph and Inspect use it. The Monitor's own marks for older readings are unchanged.
+
+Old and new code gave the same meters for generated readings. 80 related unit tests, the
+dependency check, `session-monitor-integration.py` and `cli-self-listen-integration.py`
+passed. Not run in an app.
+
 ## The Device report is apart from the Session graph (2026-12-27)
 
 `ba_device_report` builds, encodes and checks what one Device reports.

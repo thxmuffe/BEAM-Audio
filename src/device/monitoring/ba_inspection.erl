@@ -24,7 +24,7 @@ capabilities(_) ->
     Caps=ba_session_device_handler:capabilities(true),
     case maps:find(<<"audio">>,Caps) of
         {ok,Rows} -> Caps#{<<"audio">> := maps:map(fun(_,Row) ->
-            maps:without([<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>,<<"meter_stage">>],Row)
+            maps:without(ba_meter:signal_fields(),Row)
         end,Rows)};
         error -> Caps
     end.

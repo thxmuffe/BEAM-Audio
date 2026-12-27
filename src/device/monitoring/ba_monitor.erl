@@ -109,8 +109,7 @@ meter_row(Row,Levels) ->
     Caps=maps:get(capabilities,Row,#{}),Audio=maps:get(<<"audio">>,Caps,#{}),
     Updated=maps:fold(fun(Key,Level,Acc) ->
         Entry=maps:get(Key,Acc,#{<<"state">> => <<"observed">>}),
-        Stage=case Key of <<"speaker">> -> <<"output_submitted">>;_ -> <<"capture">> end,
-        Acc#{Key => maps:merge(Entry,Level#{<<"meter_stage">> => Stage})}
+        Acc#{Key => maps:merge(Entry,Level#{<<"meter_stage">> => ba_meter:stage(Key)})}
     end,Audio,Levels),
     Row#{capabilities => Caps#{<<"audio">> => Updated}}.
 

@@ -101,9 +101,9 @@ describe(Expected,Heard) ->
 
 speaker_peak(A) ->
     Meter=maps:get(<<"speaker">>,maps:get(<<"levels">>,A,#{}),#{}),
-    case maps:get(<<"meter_age_ms">>,Meter,0) of
-        Age when Age>=0,Age=<1000 -> maps:get(<<"peak_db">>,Meter,undefined);
-        _ -> undefined
+    case ba_meter:fresh(maps:get(<<"meter_age_ms">>,Meter,0)) of
+        true -> maps:get(<<"peak_db">>,Meter,undefined);
+        false -> undefined
     end.
 
 listened(R) ->

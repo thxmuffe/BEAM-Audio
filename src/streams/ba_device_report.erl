@@ -9,8 +9,6 @@
 -export([report/1,changed_at_us/1,changed_fields/1]).
 -endif.
 
-%% A speaker meter also tells its output's volume knob, when the OS does.
--define(METER,[<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>,<<"volume_pct">>,<<"volume_cdb">>,<<"muted">>]).
 %% The published sections a report is made of (changed_fields/1).
 -define(SECTIONS,[ba_membership_state,ba_direct_path_state,ba_gossip_graph_state,ba_rating_state,
                   ba_clock_graph_state,ba_stream_host_state,ba_audio_connection_stats,ba_audio_handler_state]).
@@ -138,16 +136,16 @@ wire(Map) -> maps:from_list([{atom_to_binary(Key),wire_value(Value)} || {Key,Val
 wire_value(Value) when is_atom(Value),Value=/=true,Value=/=false -> atom_to_binary(Value);
 wire_value(Value) -> Value.
 
-%% This Device's fresh meters (at most a second old), from its local graph section.
+%% This Device's fresh meters, from its local graph section.
 own_levels() ->
-    {Audio,Age}=case ba_published_state:read(ba_audio_handler_state) of
+    {Audio,Elapsed}=case ba_published_state:read(ba_audio_handler_state) of
         {ok,#{value := #{audio := Rows},observed_at_ms := At}} ->
             {Rows,max(0,erlang:monotonic_time(millisecond)-At)};
         _ -> {#{},0}
     end,
-    maps:from_list([{atom_to_binary(Key),
-        (maps:with(?METER,Meter))#{<<"meter_age_ms">> := MeterAge+Age}} ||
-        {Key,#{state := running,meter := #{<<"meter_age_ms">> := MeterAge}=Meter}} <- maps:to_list(Audio),MeterAge+Age=<1000]).
+    maps:from_list([{atom_to_binary(Key),ba_meter:reported(Meter)} ||
+        {Key,#{state := running,meter := Read}} <- maps:to_list(Audio),
+        #{<<"meter_age_ms">> := _}=Meter <- [ba_meter:age(Read,Elapsed)]]).
 
 %% ---- On the wire
 
@@ -241,7 +239,7 @@ audio_field(<<"speakers">>,Rows) -> check(length(Rows)=<8,counter_rows(?SPEAKER_
 audio_field(<<"captures">>,Rows) -> check(length(Rows)=<4,counter_rows(?CAPTURE_COUNTERS,Rows));
 audio_field(<<"levels">>,Levels) ->
     check(map_size(Levels)=<4,maps:map(fun(K,Meter) ->
-        L=maps:with(?METER,Meter),check(is_binary(K) andalso lists:all(fun is_number/1,maps:values(L)),L) end,Levels));
+        L=ba_meter:reported(Meter),check(is_binary(K) andalso lists:all(fun is_number/1,maps:values(L)),L) end,Levels));
 audio_field(_,_) -> unknown.
 
 ids(L) -> check(lists:all(fun(Id) -> ba_hex:valid(Id,64) end,L),L).
