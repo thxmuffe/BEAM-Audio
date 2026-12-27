@@ -26,8 +26,8 @@ network(#{session := Session,connection := Connection}) ->
 
 connected(Id,Session,Base) ->
     Privileges=device_privileges(),
-    Paths=swarm_direct_path:published_status(),Heard=ba_gossip_heard:heard(),Gossip=ba_gossip_heard:connections(),
-    Activity=ba_gossip_heard:device_activity(),
+    Paths=swarm_direct_path:published_status(),Heard=swarm_gossip_heard:heard(),Gossip=swarm_gossip_heard:connections(),
+    Activity=swarm_gossip_heard:device_activity(),
     Peers=[P || P <- swarm_direct_path:connected(),lists:member(P,maps:get(participants,Session,[]))],
     Live=maps:from_keys(Peers,true),
     Connected=lists:usort(maps:keys(Live)++ba_sessions:connected_peers(maps:get(session,Session,undefined))),

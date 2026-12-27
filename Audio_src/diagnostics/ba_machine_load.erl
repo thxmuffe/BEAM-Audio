@@ -17,7 +17,7 @@ row(Engine,Before) ->
     {(maps:merge(Shares,rates(Before,Now)))#{runtime_mb => erlang:memory(total)/1048576},Now}.
 
 counters(Engine) ->
-    Gossip=case ba_gossip_heard:transport_stats() of
+    Gossip=case swarm_gossip_heard:transport_stats() of
         #{sent_bytes := Sent,received_bytes := Received} -> #{gossip_out => Sent,gossip_in => Received};
         null -> #{}
     end,

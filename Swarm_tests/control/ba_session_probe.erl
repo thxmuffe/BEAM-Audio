@@ -92,7 +92,7 @@ command(#{<<"op">> := <<"gossip">>},_,_) ->
 %% Reception, this Device in the Session, the Devices whose gossip came in
 %% (ms ago) and the records gossip refused.
 command(#{<<"op">> := <<"snapshot">>},_,_) ->
-    #{reception => ba_reception:status(),membership => ba_session:status(),heard => ba_gossip_heard:heard(),
+    #{reception => ba_reception:status(),membership => ba_session:status(),heard => swarm_gossip_heard:heard(),
       rejected => maps:get(rejected,sys:get_state(ba_session_scope:ref(ba_gossip))),
       node => atom_to_binary(node()),nodes => [atom_to_binary(N) || N <- nodes()],
       children => lists:sort([atom_to_binary(N) || {N,_,_,_} <- supervisor:which_children(ba_device_sup),is_atom(N)])};

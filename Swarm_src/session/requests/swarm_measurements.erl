@@ -1,22 +1,33 @@
 %% Opt-in, volatile Device measurements. One on-demand owner retains results;
 %% its linked sampler exists only while recording. No files or automatic start.
--module(ba_measurements).
+-module(swarm_measurements).
 -behaviour(gen_server).
 -export([request/2,record/2,enabled/0,start_link/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 
-%% Source is the module that names and reads the values to sample
-%% (names/0, sample/1); the Device chooses it (ba_measurement_sources).
+%% The Device selects a provider once per run. A failed reading cannot
+%% prevent other sources from being sampled on the same tick.
+-callback names() -> [binary(),...].
+-callback value(binary()) -> term().
+
+read(Source,Name) ->
+    try Source:value(Name)
+    catch Class:Reason -> #{state => unavailable,error => Class,
+        reason => case is_atom(Reason) of true -> Reason;false -> unavailable end} end.
+
 request(R,Source) ->
     case ba_requests:approve(inspect,<<"local">>) of
         ok -> action(maps:get(<<"action">>,R,<<"status">>),R,Source);
         Error -> Error
     end.
 action(<<"start">>,R,Source) ->
-    I=maps:get(<<"interval_ms">>,R,250),Sources=maps:get(<<"sources">>,R,Source:names()),
+    Available=Source:names(),
+    I=maps:get(<<"interval_ms">>,R,250),Sources=maps:get(<<"sources">>,R,Available),
     case is_integer(I) andalso I>0 andalso I=<60000 andalso is_list(Sources) andalso
-         Sources=/=[] andalso lists:all(fun(N) -> lists:member(N,Source:names()) end,Sources) of
-        false -> {error,<<"Use interval_ms 1–60000 and sources audio, clock, network or runtime.">>};
+         Sources=/=[] andalso lists:all(fun(N) -> lists:member(N,Available) end,Sources) of
+        false ->
+            Names=lists:join(<<", ">>,Available),
+            {error,iolist_to_binary([<<"Use interval_ms 1–60000 and sources "/utf8>>,Names,<<".">>])};
         true ->
             case ensure() of
                 {ok,P} -> gen_server:call(P,{start,ba_session_scope:current(),I,{Source,lists:usort(Sources)}});
@@ -142,7 +153,7 @@ sample_loop(Owner,Run,I,{Source,Sources}=Sampled,Token,Due) ->
         {'DOWN',_,process,Owner,_} -> ok
     after max(0,Due-erlang:monotonic_time(millisecond)) ->
         case ba_device_permission:valid(inspect,Token) of false -> exit(consent_revoked);true -> ok end,
-        Stamp=stamp(),Values=Source:sample(Sources),
+        Stamp=stamp(),Values=#{Name => read(Source,Name) || Name <- Sources},
         Owner ! {sample,Run,Values#{scheduled_monotonic_us => Due*1000},Stamp},
         %% Anchor to the original cadence; skip missed beats rather than burst.
         Now=erlang:monotonic_time(millisecond),Next=Due+(max(0,Now-Due) div I+1)*I,

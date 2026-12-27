@@ -3,7 +3,7 @@
 %% last few topics, and counters per topic family and per network direction.
 %% ba_gossip writes these as it receives and sends; readers never wait on it.
 %% Everything lives in the Session gossip's table, so it ends with the Session.
--module(ba_gossip_heard).
+-module(swarm_gossip_heard).
 -export([heard/0,authored/0,connections/0,view_expiry/0,device_activity/0,recent_trace/0,trace_stats/0,
          transport_stats/0,kind_stats/0]).
 -export([remember_message/2,remember_river_activity/2,trace_received/2,transport_count/3,
@@ -171,7 +171,7 @@ transport_count(Direction,Packet,Peer) ->
     Bytes=case Direction of sent -> sent_bytes;received -> received_bytes end,
     ets:update_counter(Table,{transport,Bytes},byte_size(Packet),{{transport,Bytes},0}),
     Name=case Direction of sent -> <<"network.send">>;received -> <<"network.receive">> end,
-    ba_measurements:record(Name,#{peer => Peer,bytes => byte_size(Packet)}),ok.
+    swarm_measurements:record(Name,#{peer => Peer,bytes => byte_size(Packet)}),ok.
 %% The recorder counts signed records separately from network envelope bytes.
 measure_received(Channel,#{author := A,subject := B,topic := T,revision := Rev},Packet,#{records := Records})
         when Channel=:=river;Channel=:=neighbour ->
@@ -186,17 +186,17 @@ measure_received(_,_,_,_) -> ok.
 measure_gossip(Action,Scope,Topic,Packet,Copies) ->
     [Family|_]=binary:split(Topic,<<":">>),
     kind_count(Family,atom_to_binary(Action),Copies,byte_size(Packet)*Copies),
-    case ba_measurements:enabled() of
+    case swarm_measurements:enabled() of
         false -> ok;
         true ->
             Row=#{action => Action,scope => Scope,topic => Family,
                   copies => Copies,bytes => byte_size(Packet)*Copies},
             %% Match the same signed record across Inspect-approved recorders.
             Value=case ba_gossip_record:topic(Topic) of
-                #{tracked := true} -> Row#{fingerprint => binary:encode_hex(ba_gossip_river:fingerprint(Packet))};
+                #{tracked := true} -> Row#{fingerprint => binary:encode_hex(swarm_gossip_river:fingerprint(Packet))};
                 _ -> Row
             end,
-            ba_measurements:record(<<"gossip.record">>,Value)
+            swarm_measurements:record(<<"gossip.record">>,Value)
     end.
 
 %% Always on, like the transport counters: per topic family and action, how

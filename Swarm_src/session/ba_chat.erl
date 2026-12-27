@@ -70,7 +70,7 @@ notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=error;Level=:=debug -
 debug_on() -> ba_settings:get(debug,false)=:=true.
 %% An incident (ba_trace:emit/2): a measurement and a chat trace.
 incident(Reason,Fields) ->
-    ba_measurements:record(<<"audio.incident">>,Fields#{reason => Reason}),
+    swarm_measurements:record(<<"audio.incident">>,Fields#{reason => Reason}),
     trace(Fields#{reason => Reason,confidence => maps:get(confidence,Fields,<<"observed">>),
         session_us => maps:get(session_us,Fields,erlang:system_time(microsecond))}).
 trace(Fields) ->

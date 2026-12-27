@@ -51,7 +51,7 @@ partial() -> gen_server:call(ba_session_scope:ref(?MODULE),partial).
 -spec request(binary(),binary(),kind(),integer()) -> ok.
 request(Author,Id,Kind,Expires) ->
     answer_after(fun() ->
-        Devices=map_size(ba_gossip_heard:authored())+1,
+        Devices=map_size(swarm_gossip_heard:authored())+1,
         rand:uniform(spread(Kind,Devices,Expires-erlang:system_time(millisecond))+1)-1
     end,Author,Id,Kind,Expires).
 %% Answer now: a Watch already gives each Device its own moment.

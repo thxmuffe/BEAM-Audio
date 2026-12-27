@@ -278,7 +278,7 @@ Run `python3 Swarm_tests/control/gossip-load.py --devices 50 --seconds 60 --debu
 to measure idle overhead before the peer loss and replacement checks.
 
 New Device measurements can write JSON-compatible metadata/results through
-`ba_measurements:record(Name,Value)`; while stopped/disabled it is a no-op.
+`swarm_measurements:record(Name,Value)`; while stopped/disabled it is a no-op.
 Native audio recording references/results can use the same format. PCM and
 encoded audio stay in native code; this recorder does not copy/store waveforms.
 
@@ -728,7 +728,7 @@ names. `ready` does not require a future Source for a speaker-only Device.
 poll intervals; on a speaker, packets reaching the native engine for a playing
 subscription. Digital silence
 can satisfy streaming; counters never establish audible sound or physical
-speaker alignment. Readiness and progress predicates live in `swarm_device_api`,
+speaker alignment. Readiness and progress predicates live in `ba_audio_api`,
 shared with app bridges. Polling limits query load; it does not replace readiness
 with a guessed pause. Timeouts return nonzero status and bounded membership,
 Reception, clock, capability/error and progress details. A single local request is

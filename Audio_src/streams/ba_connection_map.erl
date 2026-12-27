@@ -117,7 +117,7 @@ with_presence(#{devices := Devices,neighbour_graph := #{nodes := Neighbours}=Nei
 %% network run while its Session does not answer.
 silent([]) -> #{};
 silent(Missing) ->
-    Connection=ba_gossip_heard:heard(),Messages=ba_gossip_heard:authored(),
+    Connection=swarm_gossip_heard:heard(),Messages=swarm_gossip_heard:authored(),
     Seconds=fun(Id,Ages) -> case Ages of #{Id := Ms} -> Ms div 1000; _ -> null end end,
     #{Id => #{connection_s => Seconds(Id,Connection),messages_s => Seconds(Id,Messages)} || Id <- Missing}.
 

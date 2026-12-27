@@ -347,7 +347,7 @@ Read crash reports in Session chat. The CLI monitor does not archive chat.
 ## Measurement cpp helper
 
 `measurement/measure.h` is the engine's own debug probe, separate from the official
-Device measurements (`ba_measurements`, Erlang). Platform sources call
+Device measurements (`swarm_measurements`, Erlang). Platform sources call
 `ba_measure_buffer/pcm/dropped`; the helper keeps counters only (buffers and
 frames per kind, peak, non-zero samples, dropped buffers). The engine report
 carries them as `audio.measure`, so a `beamaudio measure` run with the `audio`

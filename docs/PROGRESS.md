@@ -1,5 +1,34 @@
 # Current implementation and validation
 
+## Device API split
+
+The Device API combines 35 shared commands, 24 BEAM Audio commands and
+13 maintenance commands. The list is now grouped by provider. Comparing
+sorted compiled declarations and window, host and owner method lists with
+the pre-split build found identical definitions and permission sets.
+Stream hosts now subscribe to network changes through the published-state
+service. The network command no longer enumerates media workers.
+
+All 53 focused EUnit tests passed. The test profile has 7 static
+Swarm-to-Audio module pairs, down from 18, and zero upward calls.
+No app packaging, live network transition or hardware test. Disabling
+command providers only tests the command table. Independent startup and
+the application snapshot provider remain separate work.
+
+## Measurement sources
+
+Swarm samples network and runtime independently. The BEAM Audio provider
+adds audio and clock to the same recorder. Source validation lists the
+configured names. Renamed the recorder, gossip counters and river modules
+to `swarm_measurements`, `swarm_gossip_heard` and `swarm_gossip_river`.
+The recorder's registered process and ETS table follow the new module name.
+
+The test profile has 18 Swarm-to-Audio module pairs, down from 19, and
+zero upward calls. All 89 focused EUnit tests passed. The gossip fixture now
+publishes a scoped label instance so Device-list workers can reply without
+a launcher identity. The repeat run logged no worker errors. No packaged
+app or live hardware test.
+
 ## Chat commands and configuration policy
 
 `swarm_chat_command` dispatches local commands and preserves ordinary text.

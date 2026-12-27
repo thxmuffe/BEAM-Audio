@@ -71,6 +71,28 @@ privileges on submission, validates settings and results, describes changes
 and applies them after consent. A deferred change returns `pending`.
 The volume handler calls `swarm_config_request:report/3` when it finishes.
 
+[The Device API](bridge/swarm_device_api.erl) combines local commands with
+the `device_apis` list in the application configuration. Each provider declares
+`commands/0` and handles its own names in `command/2`. The bridge and CLI use
+`methods/1` for caller permissions. The dispatcher attaches the application
+snapshot and echoes the request ID. A provider can return `{ack, Map}` when
+the UI receives the actual state through a subscription.
+
+Swarm handles membership, rights, discovery, network changes and shared
+request handling. [BEAM Audio](../Audio_src/bridge/ba_audio_api.erl) owns
+audio controls, combined graphs, calibration, consent for application
+capabilities, monitoring and readiness. [Maintenance](../Audio_src/bridge/ba_maintenance_api.erl)
+provides the owner-only measurement and test commands.
+
+`swarm_measurements:request(Request, Provider)` uses the provider's `names/0`
+to select sources and `value/1` to sample each one independently.
+[`swarm_measurement_sources`](device/monitoring/swarm_measurement_sources.erl)
+offers gossip transport counters and BEAM runtime statistics. The Device API
+selects [`ba_measurement_sources`](../Audio_src/device/monitoring/ba_measurement_sources.erl)
+through `measurement_sources` in the application configuration. It adds
+published audio counters and playback clock status. Inspect consent, timing
+and storage stay in Swarm. See [runtime measurements](cli/README.md#runtime-measurements).
+
 `swarm_device_state:network/0` reads local membership, connection state,
 privileges and gossip activity without asking peers for audio capabilities.
 This is a local view including saved contacts. Remote inspection uses its own

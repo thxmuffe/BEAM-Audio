@@ -9,9 +9,10 @@ can ask one peer or the whole swarm (step 2), and answers spread out over time.
 Every whole-swarm question now goes through it.
 
 The core is split into `Audio_src/` and `Swarm_src/` ([layout](BUILDING.md#where-things-live)).
-[Chat commands and configuration policy](#removing-swarm-dependencies-on-audio)
-are split. Next, separate runtime and network measurements from audio and
-playback clock sampling.
+[The Device API](#removing-swarm-dependencies-on-audio) now combines Swarm
+and application commands. Next, isolate the CLI's engine startup, stream and
+level history, meter freshness and graph statistics from network operations.
+Keep the existing `beamaudio` commands and output.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.
@@ -51,8 +52,8 @@ after each step. Count module pairs, not individual call sites.
    configured providers for application reads and reports.
 2. **Done.** Move combined Device state and summaries to Audio. Keep a network-only view.
 3. **Done.** Move application chat commands and configuration policy to Audio.
-4. Separate runtime and network sampling from audio and playback clock sampling.
-5. Compose the Device API from network and application commands.
+4. **Done.** Separate runtime and network sampling from audio and playback clock sampling.
+5. **Done.** Compose the Device API from network and application commands.
 6. Keep the combined CLI and isolate generic networking commands.
 7. Separate application startup, supervision and teardown. Check configured
    gossip owners, registered workers and shutdown order outside static xref.

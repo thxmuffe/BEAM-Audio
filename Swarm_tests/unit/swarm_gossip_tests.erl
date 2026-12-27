@@ -39,6 +39,9 @@ with_state(Peers,F) ->
     Receptions=spawn_link(fun Loop() -> receive {'$gen_cast',{send,To,_,#{<<"packet">> := Packet}}} ->
         Test ! {reception,To,base64:decode(Packet)},Loop() end end),
     {ok,Graph}=ba_local_graph:start_link(),
+    %% Device-list replies use a scoped label without a launcher identity.
+    ok=ba_published_state:open(swarm_label_instance),
+    ok=ba_published_state:publish(swarm_label_instance,ba_hex:random(16)),
     _=ba_published_state:open(ba_reception_state),
     ok=ba_published_state:publish(ba_reception_state,#{send => #{
         session => Session,routes => #{},aliases => [Session],primary => URL,urls => [URL],
@@ -224,12 +227,12 @@ collection_route(Adjacent) ->
         {noreply,_}=info({datagram,Other,Wire},Replied),
         ?assertEqual(1,length(pushed())),?assertEqual(none,sent()),
         ?assertMatch(#{sent := 3,received := 2,sent_bytes := B,received_bytes := R} when B>0 andalso R>0,
-                     ba_gossip_heard:transport_stats()),
+                     swarm_gossip_heard:transport_stats()),
         _=river(Previous,Request,Ready),
         ?assertEqual([],pushed()),
         %% A duplicate is counted as another arrival even though it is not
         %% delivered or forwarded as a new record.
-        ?assertMatch(#{received := 3},ba_gossip_heard:transport_stats()),
+        ?assertMatch(#{received := 3},swarm_gossip_heard:transport_stats()),
         _=cast({make,Monitor,<<"collect_answer:",(binary:copy(<<"D">>,32))/binary>>,Value},Ready),
         ?assertEqual([],pushed()),?assertEqual(none,sent())
     end).
@@ -617,17 +620,17 @@ gossip_measurement_counts_duplicate_without_forwarding_again_test() ->
         {Peer,Key,C}=signer(Session,InvKey,Ctx),
         Topic= <<"chat:",(binary:copy(<<"A">>,32))/binary>>,
         Packet=ba_gossip_record:sign(C,Peer,Key,{Session,Topic,#{<<"text">> => <<"private">>}},now_ms()),
-        true=register(ba_measurements,self()),
-        Table=ets:new(ba_measurements,[named_table,protected]),
+        true=register(swarm_measurements,self()),
+        Table=ets:new(swarm_measurements,[named_table,protected]),
         ets:insert(Table,{active,self(),1}),
         try
             S1=river(<<"B">>,Packet,S),
             _=river(<<"C">>,Packet,S1),
             Rows=[V || {'$gen_cast',{record,1,<<"gossip.record">>,V,_}} <- element(2,process_info(self(),messages))],
             Expected=#{topic => <<"chat">>,scope => <<"river">>,copies => 1,bytes => byte_size(Packet),
-                       fingerprint => binary:encode_hex(ba_gossip_river:fingerprint(Packet))},
+                       fingerprint => binary:encode_hex(swarm_gossip_river:fingerprint(Packet))},
             ?assertEqual([Expected#{action => A} || A <- [forwarded,received,duplicate]],Rows)
-        after ets:delete(Table),unregister(ba_measurements),flush() end
+        after ets:delete(Table),unregister(swarm_measurements),flush() end
     end).
 
 neighbour_records_are_kept_only_on_the_authors_direct_link_test() ->
@@ -641,7 +644,7 @@ neighbour_records_are_kept_only_on_the_authors_direct_link_test() ->
         ?assertEqual(2,maps:get(rejected,River)),
         Direct=input(udp,Peer,<<"neighbour">>,Packet,River),
         ?assertEqual(#{Peer => Facts},ba_gossip:values(<<"playback">>)),
-        ?assertMatch(#{Peer := #{state := last_message}},ba_gossip_heard:connections()),
+        ?assertMatch(#{Peer := #{state := last_message}},swarm_gossip_heard:connections()),
         %% Last-message history survives link loss; neighbour facts do not.
         At=erlang:monotonic_time(millisecond)-35000,
         ets:insert(ba_gossip,{{message,Peer},{At,direct}}),
@@ -652,25 +655,25 @@ neighbour_records_are_kept_only_on_the_authors_direct_link_test() ->
         ets:delete(swarm_direct_path,Peer),
         _=cast({path_closed,Peer},Direct),
         ?assertEqual(#{},ba_gossip:values(<<"playback">>)),
-        ?assertEqual(#{},ba_gossip_heard:heard()),
-        ?assertMatch(#{Peer := #{state := last_message,age_seconds := 35}},ba_gossip_heard:connections())
+        ?assertEqual(#{},swarm_gossip_heard:heard()),
+        ?assertMatch(#{Peer := #{state := last_message,age_seconds := 35}},swarm_gossip_heard:connections())
     end).
 
 gossip_connection_uses_a_25_second_boundary_test() ->
-    ?assertEqual(#{state => connected,route => direct},ba_gossip_heard:connection(25000,direct)),
-    ?assertEqual(#{state => connected,route => server},ba_gossip_heard:connection(25000,server)),
-    ?assertEqual(#{state => last_message,age_seconds => 25},ba_gossip_heard:connection(25001,direct)),
-    ?assertEqual(#{state => last_message,age_seconds => 35},ba_gossip_heard:connection(35000,server)),
-    ?assertEqual(#{state => last_message,age_seconds => 0},ba_gossip_heard:connection(0,unknown)).
+    ?assertEqual(#{state => connected,route => direct},swarm_gossip_heard:connection(25000,direct)),
+    ?assertEqual(#{state => connected,route => server},swarm_gossip_heard:connection(25000,server)),
+    ?assertEqual(#{state => last_message,age_seconds => 25},swarm_gossip_heard:connection(25001,direct)),
+    ?assertEqual(#{state => last_message,age_seconds => 35},swarm_gossip_heard:connection(35000,server)),
+    ?assertEqual(#{state => last_message,age_seconds => 0},swarm_gossip_heard:connection(0,unknown)).
 
 invalid_gossip_does_not_refresh_connection_test() ->
     with_state(fun(S,_) ->
         {noreply,_}=info({datagram,<<"B">>,<<"invalid">>},S),
-        ?assertEqual(#{},ba_gossip_heard:connections()),
-        ?assertEqual(#{},ba_gossip_heard:device_activity()),
+        ?assertEqual(#{},swarm_gossip_heard:connections()),
+        ?assertEqual(#{},swarm_gossip_heard:device_activity()),
         %% Queuing an outbound datagram has no delivery acknowledgement.
         _=swarm_direct_path:send(<<"B">>,<<"outbound">>),
-        ?assertEqual(#{},ba_gossip_heard:connections())
+        ?assertEqual(#{},swarm_gossip_heard:connections())
     end).
 
 device_activity_uses_contact_and_signed_river_revision_test() ->
@@ -681,13 +684,13 @@ device_activity_uses_contact_and_signed_river_revision_test() ->
         Sign=fun(Rev) -> ba_gossip_record:sign(C,Author,Key,{Session,Topic,#{<<"text">> => <<"river">>}},Rev) end,
         Old=Sign(now_ms()-61000),
         S1=river(Peer,Old,S),
-        ?assertEqual(#{Peer => recent,Author => stale},ba_gossip_heard:device_activity()),
+        ?assertEqual(#{Peer => recent,Author => stale},swarm_gossip_heard:device_activity()),
         S2=river(Peer,Old,S1),
-        ?assertEqual(stale,maps:get(Author,ba_gossip_heard:device_activity())),
+        ?assertEqual(stale,maps:get(Author,swarm_gossip_heard:device_activity())),
         S3=river(Peer,Sign(now_ms()-15000),S2),
-        ?assertEqual(aging,maps:get(Author,ba_gossip_heard:device_activity())),
+        ?assertEqual(aging,maps:get(Author,swarm_gossip_heard:device_activity())),
         _=river(Peer,Sign(now_ms()),S3),
-        ?assertEqual(recent,maps:get(Author,ba_gossip_heard:device_activity()))
+        ?assertEqual(recent,maps:get(Author,swarm_gossip_heard:device_activity()))
     end).
 
 monitor_trace_keeps_new_incoming_gossip_in_arrival_order_test() ->
@@ -701,15 +704,15 @@ monitor_trace_keeps_new_incoming_gossip_in_arrival_order_test() ->
         S2=river(<<"C">>,First,S1),
         S3=river(<<"B">>,Sign(Now-5,<<"stale">>),S2),
         S4=cast({make,self,<<"here">>,false},S3),
-        ?assertEqual([<<"one">>],ba_gossip_heard:recent_trace()),
+        ?assertEqual([<<"one">>],swarm_gossip_heard:recent_trace()),
         S5=lists:foldl(fun({Rev,Text},Acc) -> river(<<"B">>,Sign(Rev,Text),Acc) end,S4,
                      lists:zip(lists:seq(Now-3,Now),[<<"two">>,<<"three">>,<<"four">>,<<"five">>])),
-        ?assertEqual([<<"two">>,<<"three">>,<<"four">>,<<"five">>],ba_gossip_heard:recent_trace()),
+        ?assertEqual([<<"two">>,<<"three">>,<<"four">>,<<"five">>],swarm_gossip_heard:recent_trace()),
         {noreply,_}=info({datagram,<<"B">>,<<"invalid">>},S5),
-        ?assertEqual(#{received => 5,last_second => 5,rejected => 1},ba_gossip_heard:trace_stats()),
+        ?assertEqual(#{received => 5,last_second => 5,rejected => 1},swarm_gossip_heard:trace_stats()),
         [ets:insert(ba_gossip,{Bucket,At-1000,Count}) ||
             {Bucket,At,Count} <- ets:match_object(ba_gossip,{{trace_ms,'_'},'_','_'})],
-        ?assertEqual(#{received => 5,last_second => 0,rejected => 1},ba_gossip_heard:trace_stats())
+        ?assertEqual(#{received => 5,last_second => 0,rejected => 1},swarm_gossip_heard:trace_stats())
     end).
 
 monitor_trace_shows_an_ephemeral_record_once_test() ->
@@ -720,7 +723,7 @@ monitor_trace_shows_an_ephemeral_record_once_test() ->
         Packet=ba_gossip_record:sign(C,Author,Key,{Self,Topic,Value},now_ms()),
         S1=target(<<"B">>,Packet,S),
         _=target(<<"C">>,Packet,S1),
-        ?assertEqual([Topic],ba_gossip_heard:recent_trace())
+        ?assertEqual([Topic],swarm_gossip_heard:recent_trace())
     end).
 
 an_introduction_path_does_not_receive_river_traffic_test() ->
@@ -989,15 +992,15 @@ inspect_relay_remembers_first_hop_test() ->
                    #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"capabilities">>,<<"metrics">> => true}),
         {noreply,Seen}=info({datagram,Prev,Read},S),
         ?assertMatch([{[Next],#{<<"kind">> := <<"relay">>}}],pushed()),
-        ?assertMatch(#{received := 1},ba_gossip_heard:trace_stats()),
+        ?assertMatch(#{received := 1},swarm_gossip_heard:trace_stats()),
         ?assertNot(ets:member(ba_gossip,{Reader,Target,<<"request:",Id/binary>>})),
         %% Evict the first trace from the 512-entry ring. Only the request
         %% store can recognise the duplicate from a different neighbour now.
-        [ba_gossip_heard:trace_received(#{author => Target,subject => Reader,
+        [swarm_gossip_heard:trace_received(#{author => Target,subject => Reader,
             topic => <<"answer:",Id/binary,":0">>,revision => N,value => #{}},Seen)
             || N <- lists:seq(1,512)],
         {noreply,Again}=info({datagram,Next,Read},Seen),
-        ?assertMatch(#{received := 513},ba_gossip_heard:trace_stats()),
+        ?assertMatch(#{received := 513},swarm_gossip_heard:trace_stats()),
         check_route(Again,{Reader,Target,<<"request:",Id/binary>>},Prev),
         ?assertEqual([],pushed()),
         Answer=Relay(Target,TK,Reader,<<"answer:",Id/binary,":0">>,#{<<"data">> => <<"ok">>,<<"more">> => false}),
@@ -1165,7 +1168,7 @@ fire_retry(#{repair_peers := #{<<"B">> := #{retry_timer := Ref}}}=S) ->
 
 periodic_repair_skips_pending_retry_test() ->
     with_state([<<"B">>],fun(Origin,_) ->
-        Pending=ba_gossip_river:probe(<<"B">>,Origin),
+        Pending=swarm_gossip_river:probe(<<"B">>,Origin),
         repair_wire(<<"digest">>),
         {noreply,Skipped}=info(repair,Pending),
         ?assertEqual([],repair_wires()),
@@ -1173,7 +1176,7 @@ periodic_repair_skips_pending_retry_test() ->
         Match=deliver_wire(repair_wire(<<"digest">>),Retried),
         {noreply,Next}=info(repair,Match),
         repair_wire(<<"digest">>),
-        ba_gossip_river:forget(<<"B">>,Next)
+        swarm_gossip_river:forget(<<"B">>,Next)
     end).
 
 %% More than one offer fits. Lose every other digest on the open path.
@@ -1364,7 +1367,7 @@ simulate(Q,States,Nodes,Links,Agents,Empty,Origin,Sent) ->
                     {noreply,Next}=info(Event,S),
                     ?assertEqual(0,maps:get(rejected,Next)),Next
             end,
-            #{sent := Total}=ba_gossip_heard:transport_stats(),
+            #{sent := Total}=swarm_gossip_heard:transport_stats(),
             More=lists:foldl(fun(_,Acc) ->
                 receive {udp,Port,Wire} ->
                     J=lists:nth(binary_to_integer(Port),Neighbours),
@@ -1478,40 +1481,40 @@ first_repair_offer_includes_session_settings_despite_chat_history_test() ->
         Name=repair_wire(<<"river">>),
         Ready=cast({make,session,<<"response_setting">>,#{<<"response_ms">> => 6500,<<"automatic">> => false}},Named),
         Response=repair_wire(<<"river">>),
-        #{<<"record">> := NamePacket}=open(Name),NameFp=ba_gossip_river:fingerprint(NamePacket),
-        Keys=maps:keys(ba_gossip_river:inventory(Ready)),
+        #{<<"record">> := NamePacket}=open(Name),NameFp=swarm_gossip_river:fingerprint(NamePacket),
+        Keys=maps:keys(swarm_gossip_river:inventory(Ready)),
         %% Choose a repeatable old random window that excludes the name.
         [Seed|_]=[N || N <- lists:seq(1,100),begin
             rand:seed(exsss,{N,2,3}),Start=rand:uniform(length(Keys)),
             not lists:member(NameFp,lists:sublist(Keys++Keys,Start,256))
         end],
         rand:seed(exsss,{Seed,2,3}),
-        _=input(udp,<<"B">>,<<"digest">>,ba_gossip_river:digest(#{}),Ready),
+        _=input(udp,<<"B">>,<<"digest">>,swarm_gossip_river:digest(#{}),Ready),
         [First|_]=repair_wires(),#{<<"record">> := Offered}=open(First),
         FirstIds=[Fp || <<Fp:16/binary>> <= Offered],
         ?assert(lists:member(NameFp,FirstIds)),
         #{<<"record">> := ResponsePacket}=open(Response),
-        ?assert(lists:member(ba_gossip_river:fingerprint(ResponsePacket),FirstIds))
+        ?assert(lists:member(swarm_gossip_river:fingerprint(ResponsePacket),FirstIds))
     end).
 
 mismatched_peer_retries_after_a_lost_offer_until_comparison_matches_test() ->
     with_state([<<"B">>],fun(Origin,_) ->
         Sender=cast({make,session,<<"session_name">>,#{<<"name">> => <<"PCS">>}},Origin),
         Name=repair_wire(<<"river">>),
-        Waiting=input(udp,<<"B">>,<<"digest">>,ba_gossip_river:digest(#{}),Sender),
+        Waiting=input(udp,<<"B">>,<<"digest">>,swarm_gossip_river:digest(#{}),Sender),
         repair_wires(), % lose the offer, without resetting the connection
         #{repair_peers := #{<<"B">> := #{retry_timer := Ref,next_retry_ms := Due}}}=Waiting,
         ?assert(Due>=now_ms()),
-        Retrying=ba_gossip_river:resync(<<"B">>,Ref,Waiting),
+        Retrying=swarm_gossip_river:resync(<<"B">>,Ref,Waiting),
         repair_wire(<<"digest">>),
         #{repair_peers := #{<<"B">> := #{rounds := 1,retry_timer := Next}}}=Retrying,
         erlang:cancel_timer(Ref),
         ?assert(is_reference(Next)),
-        ?assertEqual(Retrying,ba_gossip_river:resync(<<"B">>,Ref,Retrying)),
-        Fixed=input(udp,<<"B">>,<<"digest">>,ba_gossip_river:digest(ba_gossip_river:inventory(Sender)),Retrying),
+        ?assertEqual(Retrying,swarm_gossip_river:resync(<<"B">>,Ref,Retrying)),
+        Fixed=input(udp,<<"B">>,<<"digest">>,swarm_gossip_river:digest(swarm_gossip_river:inventory(Sender)),Retrying),
         ?assertEqual(false,erlang:read_timer(Next)),
         ?assertMatch(#{<<"peers">> := [#{<<"status">> := <<"matching">>,<<"last_match_ms">> := _}]},
-                     ba_gossip_river:synchronization(Fixed)),
+                     swarm_gossip_river:synchronization(Fixed)),
         %% The missing Device can apply the signed setting when a later replay arrives.
         Learned=deliver_wire(Name,Origin#{id := <<"receiver">>}),
         ?assertEqual(maps:get(records,Sender),maps:get(records,Learned))
@@ -1524,7 +1527,7 @@ repair_history_rotates_instead_of_repeating_a_random_subset_test() ->
             Next=cast({make,session,<<"chat:",Id/binary>>,#{<<"text">> => Id}},S),
             repair_wire(<<"river">>),Next
         end,Origin,lists:seq(1,300)),
-        Hash=ba_gossip_river:digest(#{}),
+        Hash=swarm_gossip_river:digest(#{}),
         R1=input(udp,<<"B">>,<<"digest">>,Hash,Sender),
         A=offer_ids(repair_wires()),
         R2=input(udp,<<"B">>,<<"digest">>,Hash,R1),
@@ -1532,9 +1535,9 @@ repair_history_rotates_instead_of_repeating_a_random_subset_test() ->
         ?assertEqual(256,length(A)),?assertEqual(256,length(B)),
         ?assertEqual(300,length(lists:usort(A++B))),
         #{repair_peers := #{<<"B">> := #{retry_timer := Ref}}}=R2,
-        Closed=ba_gossip_river:forget(<<"B">>,R2),
+        Closed=swarm_gossip_river:forget(<<"B">>,R2),
         ?assertEqual(false,erlang:read_timer(Ref)),
-        ?assertEqual(#{<<"peers">> => [],<<"omitted">> => 0},ba_gossip_river:synchronization(Closed))
+        ?assertEqual(#{<<"peers">> => [],<<"omitted">> => 0},swarm_gossip_river:synchronization(Closed))
     end).
 
 offer_ids(Wires) ->
@@ -1544,8 +1547,8 @@ offer_ids(Wires) ->
 partial_neighbour_learns_name_later_without_rejoining_test() ->
     with_state([<<"B">>],fun(Origin,_) ->
         Partial=Origin#{id := <<"receiver">>},
-        Agreed=input(udp,<<"B">>,<<"digest">>,ba_gossip_river:digest(#{}),Partial),
-        ?assertMatch(#{<<"peers">> := [#{<<"status">> := <<"matching">>}]},ba_gossip_river:synchronization(Agreed)),
+        Agreed=input(udp,<<"B">>,<<"digest">>,swarm_gossip_river:digest(#{}),Partial),
+        ?assertMatch(#{<<"peers">> := [#{<<"status">> := <<"matching">>}]},swarm_gossip_river:synchronization(Agreed)),
         %% The peer acquires state later; lose its first live publication.
         Learned=cast({make,session,<<"session_name">>,#{<<"name">> => <<"PCS">>}},Origin),
         repair_wire(<<"river">>),
@@ -1561,8 +1564,8 @@ partial_neighbour_learns_name_later_without_rejoining_test() ->
         %% Comparison, not receipt of an arbitrary page, ends recovery.
         {noreply,AfterCheck}=fire_retry(Fixed),
         Matched=deliver_wire(repair_wire(<<"digest">>),Served),
-        ?assertMatch(#{<<"peers">> := [#{<<"status">> := <<"matching">>}]},ba_gossip_river:synchronization(Matched)),
-        _=ba_gossip_river:forget(<<"B">>,AfterCheck),ok
+        ?assertMatch(#{<<"peers">> := [#{<<"status">> := <<"matching">>}]},swarm_gossip_river:synchronization(Matched)),
+        _=swarm_gossip_river:forget(<<"B">>,AfterCheck),ok
     end).
 
 new_path_does_not_settle_when_first_comparison_is_lost_test() ->
@@ -1570,15 +1573,15 @@ new_path_does_not_settle_when_first_comparison_is_lost_test() ->
         {noreply,Started}=info({path_connected,<<"B">>},Origin),
         repair_wire(<<"digest">>), % lose it
         ?assertMatch(#{<<"peers">> := [#{<<"status">> := <<"comparing">>,<<"next_retry_ms">> := _}]},
-                     ba_gossip_river:synchronization(Started)),
+                     swarm_gossip_river:synchronization(Started)),
         #{repair_peers := #{<<"B">> := #{retry_timer := Ref}}}=Started,
-        Retried=ba_gossip_river:resync(<<"B">>,Ref,Started),
+        Retried=swarm_gossip_river:resync(<<"B">>,Ref,Started),
         erlang:cancel_timer(Ref),repair_wire(<<"digest">>),
         #{repair_peers := #{<<"B">> := #{retry_timer := Next}}}=Retried,
         ?assertEqual(false,maps:is_key(last_compared_ms,maps:get(<<"B">>,maps:get(repair_peers,Retried)))),
         Closed=cast({path_closed,<<"B">>},Retried),
         ?assertEqual(false,erlang:read_timer(Next)),
-        ?assertEqual(#{<<"peers">> => [],<<"omitted">> => 0},ba_gossip_river:synchronization(Closed))
+        ?assertEqual(#{<<"peers">> => [],<<"omitted">> => 0},swarm_gossip_river:synchronization(Closed))
     end).
 
 %% Exercise the real owner mailbox with a signed read near its expiry.
@@ -1616,7 +1619,7 @@ live_gossip_timers_retry_and_stop_after_matching_reply_test() ->
                 ?assertMatch(#{<<"kind">> := <<"digest">>},open(Wire))
             after 1500 -> error(no_automatic_retry) end,
             #{repair_peers := #{<<"B">> := #{retry_timer := Ref,rounds := 1}}}=sys:get_state(Server),
-            Match=seal(#{<<"kind">> => <<"digest">>,<<"record">> => {bytes,ba_gossip_river:digest(#{})}}),
+            Match=seal(#{<<"kind">> => <<"digest">>,<<"record">> => {bytes,swarm_gossip_river:digest(#{})}}),
             Server!{datagram,<<"B">>,Match},
             Matched=await_matching(Server,erlang:monotonic_time(millisecond)+1000),
             ?assertEqual(false,erlang:read_timer(Ref)),
@@ -1626,7 +1629,7 @@ live_gossip_timers_retry_and_stop_after_matching_reply_test() ->
 
 await_matching(Server,Deadline) ->
     S=sys:get_state(Server),
-    case ba_gossip_river:synchronization(S) of
+    case swarm_gossip_river:synchronization(S) of
         #{<<"peers">> := [#{<<"status">> := <<"matching">>}]} -> S;
         _ ->
             case erlang:monotonic_time(millisecond)<Deadline of

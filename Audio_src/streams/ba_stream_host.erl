@@ -107,6 +107,7 @@ init([]) ->
     _=ba_published_state:open(ba_stream_host_state),
     _=ba_published_state:subscribe(clock_ready),
     _=ba_published_state:subscribe(silence),
+    _=ba_published_state:subscribe(network_changed),
     {ok,publish(queue(#{self_id => local_id(),sources => #{},offers => #{},subscriptions => maps:map(fun(_,I) -> waiting(I) end,Items),
           providers => #{},publications => #{},lapses => #{},contracts => #{},
           suspended => false,resume_after => undefined,rejected => 0,publishing => true}))}.
@@ -117,6 +118,10 @@ handle_call(Request,From,S) ->
     {reply,Reply,Next}=on_call(Request,From,S),
     {reply,Reply,changed(S,Next)}.
 
+%% A path notification is a discovery hint, not proof that authenticated media
+%% or the reference clock failed. Their own checks fence real failures.
+%% Restarting acquisition here creates repeated audio bursts.
+handle_info({published_state,_,network_changed,_},S) -> ba_stream_builder:network_changed(),{noreply,S};
 handle_info(reconcile,S) ->
     {noreply,reconcile_published(S#{queued => false})};
 handle_info({timeout,Ref,work},#{timer := {Ref,_}}=S) ->
@@ -223,10 +228,6 @@ on_call(resume,_,S) ->
     resync_clock(resume),
     {reply,ok,queue(ba_stream_builder:disconnect_all(S#{suspended := false,resume_after := After}))};
 on_call(_,_,S) -> {reply,{error,unsupported_request},S}.
-%% A path notification is a discovery hint, not proof that authenticated media
-%% or the reference clock failed. Their own checks fence real failures.
-%% Restarting acquisition here creates repeated audio bursts.
-handle_cast(network_changed,S) -> ba_stream_builder:network_changed(),{noreply,S};
 handle_cast(neighbours_changed,S) -> {noreply,queue(S)};
 handle_cast({keep_output,Keep},S) -> {noreply,ba_stream_builder:hold_output(S#{keep => Keep})};
 handle_cast(_,S) -> {noreply,S}.

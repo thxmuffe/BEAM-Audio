@@ -2,8 +2,9 @@
 %% system tests: recording this Device's speaker, playing and analysing synth
 %% signals, one local calibration round, the output correction, native stream
 %% statistics and fault injection. The CLI only: apps and web pages cannot
-%% send them. swarm_device_api lists them with its own and hands them here.
+%% send them. The Device API dispatches them through the configured provider list.
 -module(ba_maintenance_api).
+-behaviour(swarm_device_api).
 -export([commands/0,command/2]).
 
 -spec commands() -> [swarm_device_api:command()].

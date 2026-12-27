@@ -32,12 +32,12 @@
 %%   ba_gossip_seal          seals messages for the Session (who may read it)
 %%   ba_gossip_table         the records held; reads from any process
 %%   swarm_gossip_receive    what arrives: opened, checked, kept, handed on
-%%   ba_gossip_river         forwards and repairs the records everyone keeps
+%%   swarm_gossip_river         forwards and repairs the records everyone keeps
 %%   swarm_gossip_send       to one Device, all neighbours, a relay, Reception
 %%   ba_gossip_introduction  neighbour searches, a few hops out
 %%   ba_gossip_promises      kept promises: not kept, renewed, lapsed
 %%   ba_gossip_store         own records saved to disk and put back
-%%   ba_gossip_heard         counters, and when each Device was last heard
+%%   swarm_gossip_heard         counters, and when each Device was last heard
 %%   ba_gossip_events        each accepted record to the part that owns it
 -module(swarm_gossip).
 -behaviour(gen_server).
@@ -45,8 +45,8 @@
 -define(GREET_MS,2000).
 
 graph_state() ->
-    #{relayed => lists:sort([P || {P,#{state := connected,route := server}} <- maps:to_list(ba_gossip_heard:connections())]),
-      transport => ba_gossip_heard:transport_stats(),kinds => ba_gossip_heard:kind_stats()}.
+    #{relayed => lists:sort([P || {P,#{state := connected,route := server}} <- maps:to_list(swarm_gossip_heard:connections())]),
+      transport => swarm_gossip_heard:transport_stats(),kinds => swarm_gossip_heard:kind_stats()}.
 
 init([]) ->
     %% At a Session's orderly end (End, Leave, quit) the supervisor's stop
@@ -108,8 +108,8 @@ sign_revision(Subject,Topic,Value,Via,Rev,#{id := Id,context := C,private := Pri
                 false -> S
             end,
             case ba_gossip_record:delivery(Definition) of
-                river -> case ba_gossip_river:should_forward(Record,Definition) of
-                    true -> ba_gossip_river:push(Definition,published,Record,swarm_direct_path:connected(),Ready);
+                river -> case swarm_gossip_river:should_forward(Record,Definition) of
+                    true -> swarm_gossip_river:push(Definition,published,Record,swarm_direct_path:connected(),Ready);
                     false -> Ready
                 end;
                 neighbours -> swarm_gossip_send:broadcast(neighbour,undefined,Record,Ready),Ready;
@@ -173,7 +173,7 @@ handle_cast_now({make,Subject0,Topic,Value,Rev},#{id := Id,context := #{session 
     {noreply,sign_revision(Subject,Topic,Value,reception,Rev,S)};
 handle_cast_now({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
 handle_cast_now({fold,Peer,Summary},S) ->
-    ba_gossip_river:repair_send(Peer,fold,ba_cose:encode(ba_fold:to_wire(Summary)),S),
+    swarm_gossip_river:repair_send(Peer,fold,ba_cose:encode(ba_fold:to_wire(Summary)),S),
     {noreply,S};
 handle_cast_now({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
 handle_cast_now({path,Peer,Value,{callback,Search}},S) ->
@@ -181,7 +181,7 @@ handle_cast_now({path,Peer,Value,{callback,Search}},S) ->
 handle_cast_now({path,Peer,Value,reception},S) ->
     {noreply,sign_own(Peer,<<"path">>,Value,S)};
 handle_cast_now({path_closed,Peer},#{tree := Tree,outbox := Box}=S) ->
-    {noreply,swarm_gossip_receive:forget_neighbour(Peer,(ba_gossip_river:forget(Peer,S))#{setup_pending => maps:remove(Peer,maps:get(setup_pending,S,#{})),
+    {noreply,swarm_gossip_receive:forget_neighbour(Peer,(swarm_gossip_river:forget(Peer,S))#{setup_pending => maps:remove(Peer,maps:get(setup_pending,S,#{})),
         tree := ba_gossip_tree:drop(Peer,Tree),outbox := maps:filter(fun({_,P},_) -> P=/=Peer end,Box)})};
 handle_cast_now({introduce,Peer,Search},#{id := Id}=S) ->
     Packet=ephemeral(Id,<<"neighbour_search:",Search/binary>>,true,S),
@@ -190,7 +190,7 @@ handle_cast_now({introduce,Peer,Search},#{id := Id}=S) ->
 handle_cast_now({pass_on,From,Device,Topic,Rev},#{records := Records}=S) ->
     case maps:find({Device,Device,Topic},Records) of
         {ok,#{revision := Rev}=Record} ->
-            [swarm_gossip_send:broadcast(river,From,Record,S) || ba_gossip_river:should_forward(Record,ba_gossip_record:topic(Topic))];
+            [swarm_gossip_send:broadcast(river,From,Record,S) || swarm_gossip_river:should_forward(Record,ba_gossip_record:topic(Topic))];
         _ -> ok
     end,
     {noreply,S};
@@ -218,14 +218,14 @@ handle_info(flush_outbox,#{outbox := Box}=S) ->
         [{{Kind,Peer}=Key,Items}|_] ->
             Size=case Kind of prune -> 32;_ -> 64 end,
             {Chunk,Rest}=lists:split(min(Size,length(Items)),Items),
-            ba_gossip_river:repair_send(Peer,Kind,iolist_to_binary(Chunk),S),
+            swarm_gossip_river:repair_send(Peer,Kind,iolist_to_binary(Chunk),S),
             Next=case Rest of [] -> maps:remove(Key,Box);_ -> Box#{Key := Rest} end,
             [erlang:send_after(5,self(),flush_outbox) || map_size(Next)>0],
             {noreply,S#{outbox := Next}}
     end;
 handle_info({graft,Fp},#{waiting := Waiting,river_fp := Known}=S) ->
     case maps:take(Fp,Waiting) of
-        {Peer,Rest} -> [ba_gossip_river:repair_send(Peer,want,Fp,S) || not is_map_key(Fp,Known)],{noreply,S#{waiting := Rest}};
+        {Peer,Rest} -> [swarm_gossip_river:repair_send(Peer,want,Fp,S) || not is_map_key(Fp,Known)],{noreply,S#{waiting := Rest}};
         error -> {noreply,S}
     end;
 handle_info({forward,Packet},#{deferred := Pending,river_packets := Index,records := R,banned := B}=S) ->
@@ -235,7 +235,7 @@ handle_info({forward,Packet},#{deferred := Pending,river_packets := Index,record
             Record=maps:get(Key,R),
             Connected=swarm_direct_path:connected(),
             [swarm_gossip_send:send_copies(river,forwarded,Record,[P || P <- Peers,lists:member(P,Connected)],S)
-                || ba_gossip_river:should_forward(Record,ba_gossip_record:topic(Topic))];
+                || swarm_gossip_river:should_forward(Record,ba_gossip_record:topic(Topic))];
         _ -> ok
     end,
     {noreply,S#{deferred := Rest}};
@@ -243,7 +243,7 @@ handle_info(repair,S) ->
     erlang:send_after(10000,self(),repair),
     {noreply,swarm_gossip_work:put(repair,repair,S)};
 handle_info(publish_counters,S) ->
-    ba_published_state:publish(ba_gossip_graph_state,(graph_state())#{scheduling => swarm_gossip_work:stats(S),synchronization => ba_gossip_river:synchronization(S)}),
+    ba_published_state:publish(ba_gossip_graph_state,(graph_state())#{scheduling => swarm_gossip_work:stats(S),synchronization => swarm_gossip_river:synchronization(S)}),
     erlang:send_after(1000,self(),publish_counters),{noreply,S};
 handle_info({reception_delivery,_,Peer,Delivered},S) ->
     {noreply,try swarm_gossip_receive:datagram(reception,Peer,base64:decode(Delivered),S)
@@ -253,13 +253,13 @@ handle_info({datagram,Peer,Sealed},S) -> {noreply,swarm_gossip_receive:datagram(
 %% that sends none within GREET_MS may be older and still needs the full greeting.
 handle_info({path_connected,Peer},#{context := C,greeting := G}=S) when C=/=undefined ->
     erlang:send_after(?GREET_MS,self(),{greet,Peer}),
-    {noreply,ba_gossip_river:probe(Peer,S#{greeting := G#{Peer => true}})};
+    {noreply,swarm_gossip_river:probe(Peer,S#{greeting := G#{Peer => true}})};
 handle_info({greet,Peer},#{greeting := G}=S) when is_map_key(Peer,G) ->
-    {noreply,ba_gossip_river:greet(Peer,S#{greeting := maps:remove(Peer,G)})};
+    {noreply,swarm_gossip_river:greet(Peer,S#{greeting := maps:remove(Peer,G)})};
 handle_info({greet,_},S) -> {noreply,S};
 %% Still missing records after asking: compare again.
-handle_info({timeout,Ref,{state_resync,Peer}},S) -> {noreply,ba_gossip_river:resync(Peer,Ref,S)};
-handle_info({resync,Peer},S) -> ba_gossip_river:repair_send(Peer,digest,ba_gossip_river:digest(ba_gossip_river:inventory(S)),S),{noreply,S};
+handle_info({timeout,Ref,{state_resync,Peer}},S) -> {noreply,swarm_gossip_river:resync(Peer,Ref,S)};
+handle_info({resync,Peer},S) -> swarm_gossip_river:repair_send(Peer,digest,swarm_gossip_river:digest(swarm_gossip_river:inventory(S)),S),{noreply,S};
 handle_info({reception_event,_,connected},#{setup_pending := Pending}=S) ->
     {noreply,maps:fold(fun swarm_gossip_send:send_setup/3,S,Pending)};
 handle_info({expire_introduction,Attempt},#{introductions := Routes}=S) ->
@@ -275,8 +275,8 @@ bulk_batch(N,S) ->
             {noreply,Ready}=handle_cast_now(Message,Next),bulk_batch(N-1,Ready);
         {work,{incoming,Via,Peer,Payload},Next} ->
             bulk_batch(N-1,swarm_gossip_receive:opened(Via,Peer,Payload,Next));
-        {work,repair,Next} -> bulk_batch(N-1,ba_stall:measure({ba_gossip_river,check_neighbour,1},
-            fun() -> ba_gossip_river:check_neighbour(Next) end))
+        {work,repair,Next} -> bulk_batch(N-1,ba_stall:measure({swarm_gossip_river,check_neighbour,1},
+            fun() -> swarm_gossip_river:check_neighbour(Next) end))
     end.
 
 

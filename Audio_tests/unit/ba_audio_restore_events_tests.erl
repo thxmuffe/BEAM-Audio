@@ -102,7 +102,7 @@ network_hints_preserve_clock_acquisition_and_live_media_test() ->
                 Live=R#{media := Media,state := active,mix_ready => true},
                 Before=S#{subscriptions := #{Id => Live},providers => #{}},
                 After=lists:foldl(fun(_,Acc) ->
-                    {noreply,Next}=ba_stream_host:handle_cast(network_changed,Acc),Next
+                    {noreply,Next}=ba_stream_host:handle_info({published_state,undefined,network_changed,undefined},Acc),Next
                 end,Before,lists:seq(1,3)),
                 ?assertEqual(Clock,status()),?assertEqual(undefined,get(test_resync)),
                 ?assertEqual(Before,After),

@@ -38,7 +38,7 @@ higher part subscribes to an event ([plan](PLAN.md), "Code structure").
 | `Swarm_src/device/`, `Audio_src/device/` | device | Wires the parts together on one Device: state, label, facts, monitoring; its audio Worker in `Audio_src/device/` |
 | `Swarm_src/assistant/` | assistant | The AI client and its providers; the MCP adapter for desktop AI clients (`mcp/`) |
 | `Swarm_src/bridge/`, `Swarm_src/cli/`, `Swarm_src/` root | edge | Shared Device API and what the /ai assistant may run of it (`ba_assistant_tools`), pushed views, host bridges (native host pieces in `platforms/`); the headless CLI; the application, root supervisor and entry point |
-| `Audio_src/bridge/` | edge | Audio measurement and test commands of the Device API |
+| `Audio_src/bridge/` | edge | Device API providers for BEAM Audio controls, monitoring, readiness and owner-only maintenance |
 | `Swarm_src/webapp/` | edge | Independently built local HTTP bridge, not the product frontend |
 | `Swarm_src/styles/` | Artwork and styles shared by the websites and WebApps |
 | `Audio_src/native/audio_engine/` | C++ media engine; OS bindings in `adapters/`, shared code grouped by responsibility |

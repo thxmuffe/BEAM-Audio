@@ -7,13 +7,9 @@
 %%     host) commands, the CLI any (methods/1);
 %%   - read or action, what it does and its parameters: the /ai assistant's
 %%     tools (ba_assistant_tools), and whoever reads this file.
-%% The handlers follow, in the table's order: command/2.
+%% Each provider declares its commands and handles only its own names.
 -module(swarm_device_api).
--export([request/1,commands/0,methods/1,readiness/1,readiness/2]).
-
-%% What the user allows, and everything that has a policy (always, ask or no).
--define(CAPABILITIES,[speaker,microphone,broadcast,inspect,calibrate_speaker,calibrate_microphone]).
--define(POLICIES,?CAPABILITIES++[on_air_requests,rights_requests,location,playback_control,config_requests,calibration,dsp]).
+-export([request/1,commands/0,methods/1,config_options/1,printable/1]).
 
 -type caller() :: window | host | owner.
 -type kind() :: read | action.
@@ -21,37 +17,26 @@
 -type command() :: {atom(),caller(),kind(),binary(),[param()]}.
 -export_type([caller/0,command/0]).
 
+-callback commands() -> [command()].
+-callback command(atom(),map()) -> ok | null | {ok,term()} | {error,term()} | {ack,map()}.
+
 %% Every command also takes request_id, which the reply echoes, and session,
 %% which Session tab it is for (ba_sessions). Settings changes take
 %% expected_revision, refused if the settings changed meanwhile.
 -spec commands() -> [command()].
-commands() -> [
+commands() -> lists:append([Table || {_,Table} <- tables()]).
+
+tables() ->
+    [{?MODULE,local_commands()} |
+     [{Module,Module:commands()} || Module <- ba_settings:component(device_apis)]].
+
+local_commands() -> [
     %% ---- The Session as this Device sees it
     {snapshot,window,read,<<"This Device's whole state: Session, members, privileges, audio, settings, requests.">>,[]},
     {list_sessions,window,read,<<"The Session tabs open on this Device (answered by ba_sessions).">>,[]},
-    {connection_graph,window,read,<<"This Device's own neighbour links and streams.">>,[]},
-    {session_connection_graph,window,read,<<"Neighbour links and audio streams of the whole Session.">>,
-        [{<<"t_max_ms">>,<<"integer">>,optional,<<"Longest wait, up to 120000.">>},
-         {<<"max_devices">>,<<"integer">>,optional,<<"Stop once this many Devices answered.">>}]},
-    {session_connection_graph_so_far,window,read,<<"What the last Session graph collection has received so far.">>,[]},
-    {session_graph_watch,window,read,<<"Read the watched Session graph and renew the watch.">>,
-        [{<<"interval_ms">>,<<"integer">>,required,<<"How often Devices report.">>},
-         {<<"lease_ms">>,<<"integer">>,required,<<"How long the watch lasts, up to 120000.">>}]},
     {measurements,window,action,<<"Live measurements. Status is read-only. Start and stop require the owner. Inspect approval applies.">>,
         [{<<"action">>,<<"string">>,optional,<<"status (default), start or stop.">>},
          {<<"interval_ms">>,<<"integer">>,optional,<<"Sampling interval for start.">>}]},
-    {audio_diagnostics,window,read,<<"Audio diagnostic options and readings.">>,
-        [{<<"options">>,<<"object">>,optional,<<"Which diagnostics to read.">>},
-         {<<"device">>,<<"string">>,optional,<<"Another Device's ID, for the Monitor.">>}]},
-    {set_spatial,window,action,<<"Set this Device's placement in the current calibration round.">>,
-        [{<<"round">>,<<"string">>,required,<<"Round ID from calibration_results.">>},
-         {<<"role">>,<<"string">>,optional,<<"Speaker role, or empty to clear.">>},
-         {<<"position">>,<<"array">>,optional,<<"XYZ metres, Y up. [] restores automatic placement.">>}]},
-    {calibration_results,window,read,<<"The last calibration rounds this Device has, with arrivals, offsets and failures. map is the earlier round that still gives the positions, or null when the latest does.">>,[]},
-    {session_report,window,read,<<"What happened lately on every Device, or one: playback faults with times, levels, volume, delays, joining, stream changes, queues, processors and network. Start here to find a cause. null is unknown. Each Device's Inspect policy applies. Can take a minute.">>,
-        [{<<"minutes">>,<<"integer">>,optional,<<"How far back, 1 to 120. Default 15.">>},
-         {<<"to_ms">>,<<"integer">>,optional,<<"UTC millisecond where the time ends. Default now.">>},
-         {<<"device">>,<<"string">>,optional,<<"Only this Device: its ID or the unique start of it.">>}]},
     {inspect,window,read,<<"Read another Device's capabilities, state or log, under that Device's Inspect policy.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID (64 hex).">>},
          {<<"state">>,<<"boolean">>,optional,<<"true reads its state.">>},
@@ -66,26 +51,6 @@ commands() -> [
          {<<"length">>,<<"integer">>,optional,<<"How much of the log to read.">>},
          {<<"version">>,<<"string">>,optional,<<"The log version from an earlier read.">>}]},
     {ui_get,window,read,<<"Which page this Device's window shows, and the last /ai provider.">>,[]},
-    %% ---- This Device's audio
-    {audio_control,window,action,<<"Turn this Device's broadcast (on air), microphone or speaker on or off.">>,
-        [{<<"control">>,<<"string">>,required,<<"broadcast, microphone or speaker.">>},
-         {<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
-    {silence,window,action,<<"Stop Session audio once (requires on_air).">>,
-        [{<<"target">>,<<"string">>,required,<<"all, microphones or broadcasts">>}]},
-    {microphone_live,window,action,<<"Open or close the microphone right now.">>,
-        [{<<"enabled">>,<<"boolean">>,required,<<"Open or closed.">>}]},
-    {speaker_mute,window,action,<<"Mute or unmute this Device's speaker.">>,
-        [{<<"muted">>,<<"boolean">>,required,<<"Muted or not.">>}]},
-    {speakers,window,read,<<"The outputs this Device can play on, the one in use first, and the chosen one (empty: the system's default).">>,[]},
-    {choose_speaker,window,action,<<"Play on this output, also after a restart.">>,
-        [{<<"output">>,<<"string">>,required,<<"An id from speakers; empty follows the system's default; ios opens the iPhone's own list.">>}]},
-    {offset,window,action,<<"Set the Session's Response time (needs the right to change it).">>,
-        [{<<"offset_ms">>,<<"integer">>,required,<<"Response time in ms (0 to 10000), or a string: automatic, or automatic-4 (fastest) to automatic+4 (safest).">>},
-         {<<"ack_only">>,<<"boolean">>,optional,<<"Reply without the snapshot; the published policy confirms it.">>}]},
-    {playback_step,window,action,<<"Ask an on-air Device to go to the previous or next track, or pause.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID.">>},
-         {<<"direction">>,<<"string">>,required,<<"previous, next or playpause.">>},
-         {<<"incarnation">>,<<"string">>,required,<<"The broadcast's incarnation from the snapshot.">>}]},
     %% ---- Chat
     {send,window,action,<<"Post a message to the Session's Chat, seen by everyone and their assistants. /calibrate starts a calibration round with the neighbours. /offset 5 makes this Device play 5 ms later than now (-5: earlier). /friendly, /volume 85%, /speaker external (or system; the on-air right is enough) and /config auto-approve: calibration, speaker ask every Device to change that setting (needs the right to give rights).">>,
         [{<<"text">>,<<"string">>,required,<<"The message, up to 12800 bytes; a long one goes in parts.">>},
@@ -106,16 +71,6 @@ commands() -> [
     {forget_device,window,action,<<"Forget a Device here; a live one may come back.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID.">>}]},
     %% ---- This Device's settings
-    {policy,window,action,<<"Set how this Device answers a kind of request.">>,
-        [{<<"key">>,<<"string">>,required,one_of(?POLICIES)},
-         {<<"value">>,<<"string">>,required,<<"always, ask or no.">>}]},
-    {capability,window,action,<<"Allow or refuse one of this Device's capabilities.">>,
-        [{<<"capability">>,<<"string">>,required,one_of(?CAPABILITIES)},
-         {<<"enabled">>,<<"boolean">>,required,<<"Allowed or not.">>}]},
-    {answer_consent,window,action,<<"Answer a pending request in this Device's Requests.">>,
-        [{<<"key">>,<<"string">>,required,<<"What it asks for (a capability, playback_control or config_requests).">>},
-         {<<"allow">>,<<"boolean">>,required,<<"Allow or decline.">>},
-         {<<"id">>,<<"string">>,optional,<<"The request's id, for playback_control and config_requests.">>}]},
     {auto_accept,window,action,<<"Accept requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
     {auto_grant,window,action,<<"Grant privilege requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
     {preset,window,action,<<"Apply a settings preset.">>,
@@ -152,29 +107,13 @@ commands() -> [
     %% ---- The app's native host
     {network_changed,host,action,<<"The network changed; reconnect where a path is stale.">>,
         [{<<"details">>,<<"object">>,optional,<<"What changed, as the platform reports it.">>}]},
-    {audio_lifecycle,window,action,<<"Suspend or resume this Device's audio in every Session; it stays a member.">>,
-        [{<<"active">>,<<"boolean">>,required,<<"false suspends, true resumes.">>}]},
-    {audio_engine_refresh,host,action,<<"The host restarted its audio engine; attach the streams again.">>,
-        [{<<"broadcast_running">>,<<"boolean">>,optional,<<"false: the broadcast capture could not restart.">>}]},
-    %% ---- The CLI only
-    {monitor,owner,read,<<"The Monitor's view: Devices, levels and the graph.">>,
-        [{<<"die_off_ms">>,<<"integer">>,optional,<<"How long answers may stop before collection ends.">>},
-         {<<"t_max_ms">>,<<"integer">>,optional,<<"Longest wait.">>},
-         {<<"levels">>,<<"boolean">>,optional,<<"Include audio levels.">>},
-         {<<"peer_limit">>,<<"integer">>,optional,<<"At most this many Devices.">>},
-         {<<"full_graph">>,<<"boolean">>,optional,<<"The whole Session graph.">>},
-         {<<"metrics">>,<<"boolean">>,optional,<<"Include metrics.">>}]},
     {session_devices,owner,read,<<"Collect which Devices are in the Session.">>,
         [{<<"die_off_ms">>,<<"integer">>,optional,<<"How long answers may stop before collection ends.">>},
          {<<"t_max_ms">>,<<"integer">>,optional,<<"Longest wait.">>}]},
-    {readiness,owner,read,<<"Whether this Device is admitted, synchronized and running its audio, and whether audio flows since previous.">>,
-        [{<<"previous">>,<<"object">>,optional,<<"The progress counters of an earlier readiness.">>}]},
     {configuration,owner,read,<<"This Device's settings, with their revision.">>,[]},
-    {capabilities,owner,action,<<"Allow or refuse several capabilities at once.">>,
-        [{<<"consent">>,<<"object">>,required,<<"Capability name to true or false.">>}]},
     {config,owner,action,<<"Read one runtime setting, or set it with value.">>,
         [{<<"key">>,<<"string">>,required,<<"The setting.">>},{<<"value">>,<<"any">>,optional,<<"Its new value.">>}]}
-  ] ++ ba_maintenance_api:commands().
+  ].
 
 %% The commands a caller may send, as their wire names: the app window its
 %% own; the native host those and its own; the CLI every one.
@@ -186,80 +125,31 @@ open(owner,Caller) -> Caller=:=owner.
 
 %% ---- Requests: a method name in, a reply with the whole snapshot out
 
-request(Request) when is_map(Request) -> answer(name(maps:get(<<"method">>,Request,null)),Request);
-request(_) -> request(#{}).
-
-%% The wire name of a command in the table, as its atom; anything else is undefined.
-name(Method) when is_binary(Method) ->
-    case [Name || {Name,_,_,_,_} <- commands(),atom_to_binary(Name)=:=Method] of
-        [Name] -> Name;
-        [] -> undefined
-    end;
-name(_) -> undefined.
-
-%% Audio controls reply to the submission; the published state confirms it.
-answer(audio_control,Request) ->
-    Id=maps:get(<<"request_id">>,Request,null),
-    Reply=try submit_audio_control(Request,Id) of
-        {ok,Data} -> #{<<"error">> => null,<<"result">> => Data};
-        {error,Reason} -> #{<<"error">> => printable(Reason)}
-    catch exit:_ -> #{<<"error">> => <<"Audio controls are unavailable.">>} end,
-    Reply#{<<"request_id">> => Id};
-%% The app gets confirmation from the published offset policy. Reply only to
-%% the submission, without building and sending another Session snapshot.
-answer(offset,#{<<"ack_only">> := true,<<"offset_ms">> := Offset}=Request) ->
-    Error=try ba_response_time:set(Offset) of
-        ok -> null;
-        {error,forbidden} -> <<"This Device cannot change the response time.">>;
-        {error,Reason} -> printable(Reason)
-    catch exit:_ -> <<"The response-time request could not be confirmed.">> end,
-    (maps:with([<<"request_id">>],Request))#{<<"error">> => Error};
-%% The owner's local commands are this Device's user deciding; remote
-%% requests are decided by ba_requests instead.
-answer(Method,Request) ->
-    Reply=try run(Method,Request) of
+request(Request) when is_map(Request) ->
+    Wire=maps:get(<<"method">>,Request,null),
+    %% Only declared names can dispatch. Never turn caller input into atoms.
+    Reply=try run(Wire,Request) of
+        {ack,Ack} -> Ack;
         {ok,Data} -> (swarm_device_state:application_snapshot())#{<<"error">> => null,<<"result">> => Data};
         ok -> (swarm_device_state:application_snapshot())#{<<"error">> => null};
         null -> (swarm_device_state:application_snapshot())#{<<"error">> => null};
         {error,R} -> (swarm_device_state:application_snapshot())#{<<"error">> => printable(R)}
     catch _:_ -> (swarm_device_state:application_snapshot())#{<<"error">> => <<"Invalid request or unavailable worker.">>} end,
-    maps:merge(Reply,maps:with([<<"request_id">>],Request)).
+    maps:merge(Reply,maps:with([<<"request_id">>],Request));
+request(_) -> request(#{}).
 
-%% Measurement and test commands are ba_maintenance_api's.
-run(Method,Request) ->
-    case lists:keymember(Method,1,ba_maintenance_api:commands()) of
-        true -> ba_maintenance_api:command(Method,Request);
-        false -> command(Method,Request)
+run(Wire,Request) ->
+    case [{M,N} || {M,Table} <- tables(),{N,_,_,_,_} <- Table,atom_to_binary(N)=:=Wire] of
+        [{?MODULE,Name}] -> command(Name,Request);
+        [{Module,Name}] -> Module:command(Name,Request);
+        _ -> {error,<<"Unsupported request.">>}
     end.
 
 %% ---- The handlers, in the table's order
 
 %% The Session as this Device sees it
 command(snapshot,_) -> null;
-command(connection_graph,_) -> ba_connection_map:local();
-command(session_connection_graph,#{<<"t_max_ms">> := Ms,<<"max_devices">> := Max})
-        when is_integer(Ms),Ms>0,Ms=<120000,is_integer(Max),Max>0 -> ba_connection_map:session({wait,Ms,Max});
-command(session_connection_graph,#{<<"t_max_ms">> := Ms}) when is_integer(Ms),Ms>0,Ms=<120000 ->
-    ba_connection_map:session({wait,Ms});
-command(session_connection_graph,_) -> ba_connection_map:session();
-command(session_connection_graph_so_far,_) -> ba_connection_map:partial();
-%% Each call is both a read of what has arrived and a renewal of the watch for lease_ms more.
-command(session_graph_watch,#{<<"interval_ms">> := Interval,<<"lease_ms">> := Lease})
-        when is_integer(Interval),Interval>0,is_integer(Lease),Lease>0,Lease=<120000 ->
-    case ba_connection_map:watched(Interval,Lease) of
-        {ok,#{devices := Devices}=Graph} -> {ok,Graph#{names := named(maps:keys(Devices))}};
-        Error -> Error
-    end;
-command(measurements,R) -> ba_measurements:request(R,ba_measurement_sources);
-command(audio_diagnostics,#{<<"options">> := Options}=R) ->
-    case maps:find(<<"device">>,R) of
-        {ok,Device} -> swarm_monitor:configure(Device,Options);
-        error -> ba_audio_diagnostics:configure(Options)
-    end;
-command(audio_diagnostics,_) -> {ok,ba_audio_diagnostics:options()};
-command(set_spatial,R) -> ba_calibration:request({place,R});
-command(calibration_results,_) -> ba_calibration:request(results);
-command(session_report,R) -> swarm_session_report:collect(R);
+command(measurements,R) -> swarm_measurements:request(R,ba_settings:component(measurement_sources));
 command(inspect,#{<<"device">> := Device,<<"streams_before">> := B}) ->
     swarm_inspection:ask(Device,#{<<"read">> => <<"streams">>,<<"before">> => B});
 command(inspect,#{<<"device">> := Device,<<"joins_before">> := B}=R) ->
@@ -278,25 +168,6 @@ command(inspect,#{<<"device">> := Device}) ->
 %% The window's own state (which page is open) is a Device setting like the rest.
 command(ui_get,_) -> {ok,ba_settings:get(ui,#{})};
 
-%% This Device's audio (audio_control is answered above)
-%% Live audio actions next to ON AIR; saved like every Device setting.
-%% Pressing either button takes it over: its choice becomes Ask (owner 2026-11-30).
-command(silence,#{<<"target">> := Target}) -> ba_session:silence(Target);
-command(microphone_live,#{<<"enabled">> := B}) when is_boolean(B) ->
-    ok=ba_device_config:take_control(microphone,B),ba_settings:put(mic_live,B);
-command(speaker_mute,#{<<"muted">> := B}) when is_boolean(B) ->
-    ok=ba_device_config:take_control(speaker,not B),
-    ok=ba_settings:put(muted,B);
-command(speakers,_) ->
-    {ok,Engine}=ba_audio_engine:ensure(),
-    case ba_audio_engine:command(Engine,#{op => audio_devices}) of
-        {ok,#{outputs := Outputs}} -> {ok,#{outputs => Outputs,chosen => ba_audio_device:speaker()}};
-        Error -> Error
-    end;
-command(choose_speaker,#{<<"output">> := Id}) when is_binary(Id),byte_size(Id)<1024 -> ba_audio_device:choose_speaker(Id);
-command(offset,#{<<"offset_ms">> := Offset}) -> ba_response_time:set(Offset);
-command(playback_step,#{<<"device">> := Peer,<<"direction">> := Direction,<<"incarnation">> := Inc}) ->
-    ba_playback_control:request(Peer,Direction,Inc);
 
 %% Chat
 command(send,#{<<"text">> := Text,<<"level">> := <<"debug">>}) when is_binary(Text) -> ba_chat:send(Text,debug);
@@ -313,24 +184,6 @@ command(exclude,#{<<"device">> := Id,<<"excluded">> := B}) -> ba_exclusions:excl
 %% Forget a Device here only; neighbour repair may bring a live one back.
 command(forget_device,#{<<"device">> := Device}) -> ba_session:forget(Device);
 
-%% This Device's settings
-command(policy,#{<<"key">> := K,<<"value">> := V}=R) ->
-    Key=named(K,?POLICIES),
-    Value=case V of <<"always">> -> always;<<"ask">> -> ask;<<"no">> -> no end,
-    Result=ba_device_config:policy(Key,Value,config_options(R)),
-    %% Always hands the speaker back to the Session: it plays when someone is on air.
-    case {Result,Key,Value} of {ok,speaker,always} -> ok=ba_settings:put(muted,false);_ -> ok end,
-    Result;
-command(capability,#{<<"capability">> := <<"broadcast">>,<<"enabled">> := B}) -> ba_audio_controls:capability(broadcast,B);
-command(capability,#{<<"capability">> := K,<<"enabled">> := B}=R) ->
-    ba_device_config:change(#{named(K,?CAPABILITIES) => B},config_options(R));
-%% This Device's user answers a pending Ask request for one of its own uses.
-command(answer_consent,#{<<"key">> := <<"playback_control">>,<<"id">> := Id,<<"allow">> := Allow}) when is_boolean(Allow) ->
-    ba_playback_control:answer(Id,Allow);
-command(answer_consent,#{<<"key">> := <<"config_requests">>,<<"id">> := Id,<<"allow">> := Allow}) when is_boolean(Allow) ->
-    swarm_config_request:answer(Id,Allow);
-command(answer_consent,#{<<"key">> := K,<<"allow">> := Allow}=R) when is_boolean(Allow) ->
-    ba_device_config:answer(named(K,?CAPABILITIES),Allow,config_options(R));
 command(auto_accept,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->
     ba_device_config:auto_accept(Enabled,config_options(R));
 command(auto_grant,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->
@@ -406,37 +259,15 @@ command(network_changed,R) ->
             ok=ba_reception_sup:network_changed(),
             ok=swarm_direct_path:network_changed(),
             ok=ba_clock:network_changed(),
-            [gen_server:cast(P,network_changed) || P <- ba_session_scope:all(ba_stream_host)],ok;
+            ba_published_state:notify_all(network_changed);
         false -> ok
     end;
-command(audio_lifecycle,#{<<"active">> := Active}) when is_boolean(Active) ->
-    ba_trace:emit(<<"audio_lifecycle_changed">>,#{stage => <<"control">>,value => case Active of true -> 1;false -> 0 end}),
-    application:set_env(ba_device,audio_suspended,not Active),
-    [ok=gen_server:call(P,case Active of true -> resume;false -> suspend end) || P <- ba_session_scope:all(ba_stream_host)],
-    ba_published_state:notify(audio_changed);
-command(audio_engine_refresh,R) ->
-    case maps:get(<<"broadcast_running">>,R,true) of
-        false -> ok=ba_audio_controls:capability(broadcast,false);
-        true -> ok
-    end,
-    ba_session_device_handler:refresh();
-
-%% The CLI only
-command(monitor,R) ->
-    Options=maps:with([<<"die_off_ms">>,<<"t_max_ms">>,<<"levels">>,<<"peer_limit">>,<<"full_graph">>],R),
-    {ok,swarm_monitor:snapshot(Options#{metrics => maps:get(<<"metrics">>,R,false)})};
 command(session_devices,R) ->
     case swarm:ask(devices,#{idle_ms => maps:get(<<"die_off_ms">>,R,2000),timeout_ms => maps:get(<<"t_max_ms">>,R,10000)}) of
         {ok,Known} -> {ok,[Row#{id => swarm:peer_id(Peer)} || {Peer,Row} <- Known]};
         Error -> Error
     end;
-command(readiness,R) ->
-    Snapshot=swarm_device_state:application_snapshot(),
-    {ok,readiness(Snapshot#{audio := ba_stream_host:diagnostic_snapshot()},maps:get(<<"previous">>,R,#{}))};
 command(configuration,_) -> {ok,ba_device_config:snapshot()};
-command(capabilities,#{<<"consent">> := Values}=R) ->
-    Patch=maps:from_list([{named(K,?CAPABILITIES),B} || {K,B} <- maps:to_list(Values)]),
-    ba_device_config:change(Patch,config_options(R));
 command(config,#{<<"key">> := K,<<"value">> := V}) -> ba_settings:configure(K,V);
 command(config,#{<<"key">> := K}) -> ba_settings:lookup(K);
 
@@ -444,31 +275,9 @@ command(_,_) -> {error,<<"Unsupported request.">>}.
 
 %% ---- Helpers
 
-%% Device names for a graph: this Device's own, and what it already knows of the others.
-named(Devices) ->
-    Self=ba_authentication:device_id(),
-    Own=maps:get(<<"device_name">>,ba_session_device_handler:capabilities(false)),
-    Facts=ba_device_facts:get(Devices--[Self]),
-    maps:merge(#{Self => Own},maps:map(fun(_,#{<<"name">> := Name}) -> Name end,Facts)).
-
-submit_audio_control(#{<<"control">> := Control,<<"enabled">> := Desired},Id)
-        when is_boolean(Desired),is_binary(Id),byte_size(Id)>0,byte_size(Id)=<128 ->
-    case Control of
-        <<"broadcast">> -> ba_audio_controls:submit(broadcast,Desired,Id);
-        <<"microphone">> -> ba_audio_controls:submit(microphone,Desired,Id);
-        <<"speaker">> -> ba_audio_controls:submit(speaker,Desired,Id);
-        _ -> {error,invalid_audio_control}
-    end;
-submit_audio_control(_,_) -> {error,invalid_audio_control}.
-
 remember_link({ok,Link}=Result) when is_binary(Link) -> swarm_saved_sessions:link(Link),Result;
 remember_link(Result) -> Result.
 
-%% The key with this name on the wire; any other name is an invalid request.
-named(Name,Keys) -> [Key]=[K || K <- Keys,atom_to_binary(K)=:=Name],Key.
-one_of(Keys) ->
-    Names=[atom_to_binary(K) || K <- Keys],
-    iolist_to_binary([lists:join(<<", ">>,lists:droplast(Names)),<<" or ">>,lists:last(Names),<<".">>]).
 config_options(R) -> maps:from_list([{K,V} || {Wire,K} <- [{<<"request_id">>,request_id},{<<"expected_revision">>,expected_revision}],
     {ok,V} <- [maps:find(Wire,R)]]).
 
@@ -488,39 +297,3 @@ printable(invalid_session_config) -> <<"Invalid Session name, Reception address 
 printable(R) when is_binary(R) -> R;
 printable(R) when is_atom(R) -> atom_to_binary(R);
 printable(R) -> iolist_to_binary(io_lib:format("~p",[R])).
-
-%% ---- Readiness: shared policy, not delays chosen by individual UIs or scripts
-
-readiness(S) ->
-    Session=maps:get(session,S),Consent=maps:get(consent,S),
-    Rows=maps:get(audio,maps:get(handler,S,#{}),#{}),
-    Failures=[#{capability => K,error => maps:get(error,R,<<"Audio failed.">>)} || {K,R} <- maps:to_list(Rows),maps:get(state,R,waiting)=:=error],
-    Captures=lists:all(fun(K) -> not maps:get(K,Consent) orelse maps:get(state,maps:get(K,Rows,#{}),waiting)=:=running end,[microphone,broadcast]),
-    Authorized=maps:get(state,Session,idle)=:=authorized,
-    Clock=maps:get(state,maps:get(clock,S,#{}),idle),
-    ClockReady=Clock=:=synchronized andalso maps:get(ready,maps:get(offset_policy,maps:get(clock,S,#{}),#{}),false),
-    Subs=maps:get(subscriptions,maps:get(audio,S,#{}),#{}),
-    Receiving=lists:any(fun(I) -> maps:get(state,I,waiting)=:=active andalso maps:get(playing,I,false) andalso maps:get(mix_ready,I,false) end,maps:values(Subs)),
-    Progress=#{microphone => maps:get(blocks,maps:get(microphone,Rows,#{}),0),
-        broadcast => maps:get(blocks,maps:get(broadcast,Rows,#{}),0),
-        %% Packets the native speaker received, over its playing subscriptions.
-        speaker => lists:sum([N || I <- maps:values(Subs),
-            N <- [maps:get(packets,maps:get(stats,maps:get(transport,I,#{}),#{}),0)],is_integer(N)])},
-    #{endpoint => true,admitted => Authorized,clock => ClockReady,consent => Consent,
-      membership_state => maps:get(state,Session,idle),
-      clock_status => maps:with([state,source,last_error,offset_policy,uncertainty_ns],maps:get(clock,S,#{})),
-      capabilities => Rows,receptions => maps:get(receptions,S,#{}),
-      receiving => Receiving,progress => Progress,
-      ready => Authorized andalso ClockReady andalso Captures andalso Failures=:=[],
-      failures => Failures}.
-
-flowing(#{ready := true,consent := Consent,progress := Progress,receiving := Receiving},Previous) ->
-    Enabled=[K || {K,true} <- maps:to_list(Consent)],
-    Enabled=/=[] andalso lists:all(fun(K) ->
-        (K=/=speaker orelse Receiving) andalso
-        maps:get(K,Progress,0)>maps:get(atom_to_binary(K),Previous,maps:get(K,Previous,0))
-    end,Enabled);
-flowing(_,_) -> false.
-
-readiness(S,Previous) ->
-    View=readiness(S),View#{'audio-flowing' => flowing(View,Previous)}.

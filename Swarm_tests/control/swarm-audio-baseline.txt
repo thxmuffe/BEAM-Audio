@@ -5,15 +5,3 @@ ba_cli -> ba_stream_metrics
 ba_cli_device -> ba_audio_engine
 ba_cli_graph -> ba_meter
 ba_cli_monitor -> ba_connection_map
-ba_measurement_sources -> ba_response_time
-swarm_device_api -> ba_audio_controls
-swarm_device_api -> ba_audio_device
-swarm_device_api -> ba_audio_diagnostics
-swarm_device_api -> ba_audio_engine
-swarm_device_api -> ba_calibration
-swarm_device_api -> ba_connection_map
-swarm_device_api -> ba_maintenance_api
-swarm_device_api -> ba_playback_control
-swarm_device_api -> ba_response_time
-swarm_device_api -> ba_session_device_handler
-swarm_device_api -> ba_stream_host

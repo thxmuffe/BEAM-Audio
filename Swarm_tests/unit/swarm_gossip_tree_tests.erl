@@ -1,4 +1,4 @@
--module(ba_gossip_tree_tests).
+-module(swarm_gossip_tree_tests).
 -include_lib("eunit/include/eunit.hrl").
 
 everyone_starts_eager_test() ->
@@ -33,5 +33,5 @@ the_subject_of_a_record_gets_it_in_full_test() ->
     Ban=ba_gossip_record:topic(<<"ban">>),
     Tree=ba_gossip_tree:prune(a,p,ba_gossip_tree:prune(a,q,ba_gossip_tree:new())),
     Record=ba_gossip_record:new(a,q,<<"ban">>,#{<<"banned">> => true},1),
-    ?assertEqual([p],ba_gossip_river:lazy(Ban,Record,[p,q,r],Tree)),
-    ?assertEqual([p,q],ba_gossip_river:lazy(Ban,Record#{subject := session},[p,q,r],Tree)).
+    ?assertEqual([p],swarm_gossip_river:lazy(Ban,Record,[p,q,r],Tree)),
+    ?assertEqual([p,q],swarm_gossip_river:lazy(Ban,Record#{subject := session},[p,q,r],Tree)).

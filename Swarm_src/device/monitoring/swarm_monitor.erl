@@ -9,9 +9,9 @@ snapshot(Options) -> (ba_settings:component(session_reports)):snapshot(Options).
 configure(Device,Options) -> (ba_settings:component(session_reports)):configure(Device,Options).
 
 network(Session,CollectionError) ->
-    #{recent_gossip => ba_gossip_heard:recent_trace(),gossip_stats => ba_gossip_heard:trace_stats(),
+    #{recent_gossip => swarm_gossip_heard:recent_trace(),gossip_stats => swarm_gossip_heard:trace_stats(),
       collection_limits => ba_collection_limits:status(),collection_error => CollectionError,
-      gossip_transport => ba_gossip_heard:transport_stats(),state => maps:get(state,Session),
+      gossip_transport => swarm_gossip_heard:transport_stats(),state => maps:get(state,Session),
       observed_at_ms => erlang:system_time(millisecond)}.
 
 %% Limit the displayed rows, but keep all names when collecting a full graph.

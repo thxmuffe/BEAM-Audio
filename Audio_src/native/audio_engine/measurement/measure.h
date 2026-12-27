@@ -1,5 +1,5 @@
 // Measurement cpp helper: the engine's private debug probe, separate from the
-// official Device measurements in Erlang (ba_measurements). Native code counts
+// official Device measurements in Erlang (swarm_measurements). Native code counts
 // what a platform source delivers (buffers per kind, frames, peak, non-zero
 // samples) and Erlang's recorder stores each report. Audio payloads stay here:
 // only counters leave. One producer thread, read by the packet thread.

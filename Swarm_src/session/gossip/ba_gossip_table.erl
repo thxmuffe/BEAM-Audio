@@ -66,7 +66,7 @@ store(Key,Record,S0) ->
     #{topic := Topic,packet := Packet}=Record,
     Definition=ba_gossip_record:topic(Topic),
     {Index,Known}=case ba_gossip_record:delivery(Definition) of
-        river -> {Rest#{Packet => Key},RestFps#{ba_gossip_river:fingerprint(Packet) => Packet}};
+        river -> {Rest#{Packet => Key},RestFps#{swarm_gossip_river:fingerprint(Packet) => Packet}};
         _ -> {Rest,RestFps}
     end,
     Next=ban_changed(Record,S#{records := R#{Key => Record},river_packets := Index,river_fp := Known}),
@@ -105,7 +105,7 @@ remove_river_packet(Key,Records,Packets) ->
     end.
 remove_fingerprint(Key,Records,Fps) ->
     case maps:find(Key,Records) of
-        {ok,#{packet := Packet}} -> maps:remove(ba_gossip_river:fingerprint(Packet),Fps);
+        {ok,#{packet := Packet}} -> maps:remove(swarm_gossip_river:fingerprint(Packet),Fps);
         error -> Fps
     end.
 

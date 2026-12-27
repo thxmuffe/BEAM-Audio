@@ -23,12 +23,22 @@ callers_test() ->
     ?assert(lists:member(<<"network_changed">>,Host--Window)),
     ?assert(lists:member(<<"record_speaker">>,Owner--Host)).
 
-%% Every command in the table has a handler: a clause of swarm_device_api's
-%% answer/2 or command/2, of ba_maintenance_api's command/2, or ba_sessions'.
+%% Check each declaration against its own provider. Session tabs are
+%% intercepted by ba_sessions before local command dispatch.
 handled_test() ->
-    Handled=handlers(swarm_device_api,[answer,command])++handlers(ba_maintenance_api,[command])
-        ++[list_sessions,new_session,close_session],
-    ?assertEqual([],[N || {N,_,_,_,_} <- swarm_device_api:commands()]--Handled).
+    Providers=ba_settings:component(device_apis),
+    [begin
+        Names=[N || {N,_,_,_,_} <- Module:commands()],
+        ?assertEqual([],Names--handlers(Module,[command]))
+    end || Module <- Providers],
+    try
+        ok=application:set_env(ba_device,device_apis,[]),
+        Local=[N || {N,_,_,_,_} <- swarm_device_api:commands()],
+        Handled=handlers(swarm_device_api,[command])++[list_sessions,new_session,close_session],
+        ?assertEqual([],Local--Handled),
+        ?assertEqual([],[join_session,session_devices,send,network_changed,measurements]--Local),
+        [?assertNot(lists:member(N,Local)) || N <- [audio_control,readiness,speakers,record_speaker]]
+    after application:set_env(ba_device,device_apis,Providers) end.
 
 handlers(Module,Functions) ->
     {ok,{_,[{debug_info,{debug_info_v1,erl_abstract_code,_}=Info}]}}=beam_lib:chunks(code:which(Module),[debug_info]),

@@ -2,7 +2,7 @@
 %% neighbour, to all connected neighbours, through a neighbour that relays
 %% it, or through Reception when there is no direct path. Collection answers
 %% go back the way their request came. Sealing is ba_gossip_seal's; every
-%% send is counted (ba_gossip_heard).
+%% send is counted (swarm_gossip_heard).
 -module(swarm_gossip_send).
 -export([forward_read/4,send_answer/5]).
 -export([frame/2,control/1,seal/2]).
@@ -16,11 +16,11 @@ send_datagram(Peer,Packet) ->
 %% asked for a Device that is not this one's neighbour): only success is counted.
 try_direct(Peer,Packet) ->
     case swarm_direct_path:send(Peer,Packet) of
-        ok -> ba_gossip_heard:transport_count(sent,Packet,Peer),ok;
+        ok -> swarm_gossip_heard:transport_count(sent,Packet,Peer),ok;
         {error,_}=Error -> Error
     end.
-counted_send(ok,Packet,Peer) -> ba_gossip_heard:transport_count(sent,Packet,Peer),ok;
-counted_send({error,_}=Error,_,_) -> ba_gossip_heard:count_send_error(),Error.
+counted_send(ok,Packet,Peer) -> swarm_gossip_heard:transport_count(sent,Packet,Peer),ok;
+counted_send({error,_}=Error,_,_) -> swarm_gossip_heard:count_send_error(),Error.
 
 %% An answer that names its requests (kind reply) goes back the way the first
 %% of them this Device holds came. Unlike general addressed control, there is
@@ -86,12 +86,12 @@ broadcast(Kind,From,Record,S) ->
 send_copies(_,_,_,[],_) -> ok;
 send_copies(Kind,Action,#{topic := Topic,packet := Packet},Peers,S) ->
     Sealed=seal(frame(Kind,Packet),S),
-    ba_gossip_heard:measure_gossip(Action,atom_to_binary(Kind),Topic,Packet,length(Peers)),
+    swarm_gossip_heard:measure_gossip(Action,atom_to_binary(Kind),Topic,Packet,length(Peers)),
     [send_datagram(Peer,Sealed) || Peer <- Peers],ok.
 
 %% Requests, media signalling and answers retain their addressed path.
 control(Packet) -> frame(control,Packet).
--type frame_kind() :: river | control | introduce | neighbour | ba_gossip_river:repair_kind().
+-type frame_kind() :: river | control | introduce | neighbour | swarm_gossip_river:repair_kind().
 -spec frame(frame_kind(),binary()) -> map().
 frame(Kind,Packet) -> #{<<"kind">> => atom_to_binary(Kind),<<"record">> => {bytes,Packet}}.
 send_record(Peer,Frame,S) -> send_datagram(Peer,seal(Frame,S)).

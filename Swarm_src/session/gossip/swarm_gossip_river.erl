@@ -5,7 +5,7 @@
 %% time. One neighbour per tick compares digests, so missed records are
 %% repaired; a new path is greeted with what this Device keeps. These
 %% functions work on the gossip process's state; swarm_gossip_send seals and sends.
--module(ba_gossip_river).
+-module(swarm_gossip_river).
 -export_type([repair_kind/0]).
 -export([greet/2,should_forward/2,forward_river/4,push/5,prune_duplicate/4]).
 -export([check_neighbour/1,inventory/1,digest/1,fingerprint/1,repair/4,repair_send/4,probe/2,resync/3,forget/2,synchronization/1]).
@@ -23,7 +23,7 @@ utc() -> erlang:system_time(millisecond).
 
 greet(Peer,#{id := Id,records := R}=S) ->
     [begin
-        ba_gossip_heard:measure_gossip(greeting,atom_to_binary(Kind),T,P,1),
+        swarm_gossip_heard:measure_gossip(greeting,atom_to_binary(Kind),T,P,1),
         swarm_gossip_send:send_record(Peer,swarm_gossip_send:frame(Kind,P),S)
      end
         || #{author := A,packet := P,topic := T}=Record <- maps:values(R),
@@ -215,8 +215,8 @@ repair_send(Peer,Action,Data,S) ->
     Kind=atom_to_binary(Action),
     Sealed=swarm_gossip_send:seal(swarm_gossip_send:frame(Action,Data),S),
     case swarm_gossip_send:send_datagram(Peer,Sealed) of
-        ok -> ba_gossip_heard:kind_count(<<"repair">>,Kind,1,byte_size(Sealed)),
-              ba_measurements:record(<<"gossip.repair">>,#{kind => Kind,bytes => byte_size(Sealed)});
+        ok -> swarm_gossip_heard:kind_count(<<"repair">>,Kind,1,byte_size(Sealed)),
+              swarm_measurements:record(<<"gossip.repair">>,#{kind => Kind,bytes => byte_size(Sealed)});
         {error,_} -> ok
     end.
 

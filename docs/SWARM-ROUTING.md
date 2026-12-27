@@ -104,7 +104,7 @@ answer block. Deleting it after the first block would break larger replies.
 | A, origin | [make and sign_own](../Swarm_src/session/gossip/swarm_gossip.erl) consult prior values and revisions. The [reads server](../Swarm_src/session/requests/swarm_reads.erl) separately owns timers, callers and incomplete answers. Origin behaviour stays unchanged, including looped-back requests from A. |
 | B, relay | [keep and applied](../Swarm_src/session/gossip/swarm_gossip_receive.erl) compare revisions before forwarding. Equal or older revisions cannot replace the first hop. A newer revision can. [send_answer](../Swarm_src/session/gossip/swarm_gossip_send.erl) needs both endpoints and the request topic to recover that hop. |
 | C, responder | The Device handler consumes the validated payload. The reply handle binds the requester and request ID. C needs the same return lookup as B, including the case where the incoming hop is unavailable. |
-| Diagnostics | [trace_received](../Swarm_src/session/gossip/ba_gossip_heard.erl) runs once when the private store accepts a new revision. Duplicates remain suppressed after the trace ring wraps. |
+| Diagnostics | [trace_received](../Swarm_src/session/gossip/swarm_gossip_heard.erl) runs once when the private store accepts a new revision. Duplicates remain suppressed after the trace ring wraps. |
 | Other gossip | Reads are addressed, finite and excluded from river repair and durable storage. Lane replay selects infinite lifetimes. Current explicit replay callers request chat and publications. Collection questions and watches also have return hops, but use other delivery and renewal rules. They remain in the general store. |
 
 ### Initial paired results (before idle table release)
