@@ -83,7 +83,7 @@ collects the Session graph until a condition holds or `--wait` passes:
 - `playing`: `settled`, and an open audio path from the Device on air to every
   listener; each listener's own published counters and meter show it received
   and played the tone for at least a second and measured its speaker startup.
-  The [CLI checks](../../Swarm_src/cli/ba_cli_graph.erl) compare each of three
+  The [CLI checks](../../Audio_src/cli/ba_cli_graph.erl) compare each of three
   counts against 1% of received packets. These are retry requests, late
   packets and missing frames. The last comparison uses frames over packets. Devices
   reporting who is on air must agree with the active publishers.

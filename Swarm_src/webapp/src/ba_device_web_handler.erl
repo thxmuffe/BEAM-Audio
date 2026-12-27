@@ -140,7 +140,7 @@ device_request(Command,#{record := Path}) ->
     {ok,Bytes}=file:read_file(Path),
     Record=json:decode(Bytes),
     %% Reuse the CLI's instance-checked, bounded local socket protocol.
-    {ok,Result}=ba_cli_device:call(Record,Command),
+    {ok,Result}=swarm_cli_device:call(Record,Command),
     Result;
 device_request(Command,_) ->
     %% The service is optional: it never creates a Device or enables audio.

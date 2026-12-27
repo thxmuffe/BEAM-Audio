@@ -5,14 +5,14 @@
 -define(SUM,[packets,late,missing_frames,jumps,retry_requests,recovered,standby_recovered,primary_changes]).
 
 run(A) ->
-    case ba_cli:list_origin(A) of
+    case swarm_cli:list_origin(A) of
         none -> io:put_chars("No local Devices are running.\n");
         Name ->
-            Wait=ba_cli:timeout(#{timeout => maps:get(wait,A,"10s")}),
+            Wait=swarm_cli:timeout(#{timeout => maps:get(wait,A,"10s")}),
             Wait=<swarm_collection:max_ms() orelse throw({cli_error,2,#{error => <<"Statistics wait must be at most 120s.">>}}),
-            Graph=maps:get(<<"result">>,ba_cli:request(Name,
+            Graph=maps:get(<<"result">>,swarm_cli:request(Name,
                 #{<<"method">> => <<"session_connection_graph">>,<<"t_max_ms">> => Wait})),
-            ba_cli:emit(summarize(Graph))
+            swarm_cli:emit(summarize(Graph))
     end.
 
 %% One row per reporting Device, then totals over all of them.

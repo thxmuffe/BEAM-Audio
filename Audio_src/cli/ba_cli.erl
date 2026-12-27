@@ -1,6 +1,8 @@
 %% CLI presentation/lifecycle only. Device behavior and readiness live in OTP APIs.
 -module(ba_cli).
--export([main/2,spec/1,new_device/2,request/2,timeout/1,emit/1,session_source/1,list_origin/1,selected/2]).
+-export([main/2,spec/1,new_device/2]).
+-import(swarm_cli,[request/2,timeout/1,emit/1,session_source/1,
+                   names/1,one_name/1,scalar/2,fail/2,history_target/1,remaining/1]).
 -ifdef(TEST).
 -export([devices_plan/3,kill_process/1,kill_process/2,kill_names/1,recover_stale/3,process_scan_result/1]).
 -endif.
@@ -52,7 +54,7 @@ spec(Root) ->
     Kill=Device(fun kill/1,[#{name => all,long => "-all",action => {store,true},default => false}]),
     ListScope=#{name => all,long => "-all",action => {store,true},
                 help => "Compatibility flag. All known Session Devices are included by default."},
-    Inspect=Device(fun inspect_device/1,[#{name => deviceid,long => "-deviceid",type => string},
+    Inspect=Device(fun swarm_cli:inspect_device/1,[#{name => deviceid,long => "-deviceid",type => string},
         #{name => state,long => "-state",action => {store,true},default => false,help => "Inspect the target Device's own neighbours, Device list and audio state (requires updated runtime)."}]),
     Pages=#{name => max_pages,long => "-max-pages",type => {integer,[{min,1}]},
             help => "Stop after this many pages, preserving the more flag."},
@@ -66,7 +68,7 @@ spec(Root) ->
           arguments => [ListScope,
           #{name => die_off,long => "-die-off",type => {integer,[{min,1},{max,swarm_collection:max_ms()}]},default => 5000,help => "Milliseconds without a new answer."},
           #{name => t_max,long => "-t-max",type => {integer,[{min,1},{max,swarm_collection:max_ms()}]},default => swarm_collection:max_ms(),help => "Maximum request lifetime in milliseconds."}],
-          handler => fun list_devices/1},
+          handler => fun(A) -> swarm_cli:list_devices(A,fun ba_cli_monitor:print_once/2) end},
       "monitor" => #{help => "Refresh up to 20 other Devices per Session. Add --once for a single frame.",
           arguments => [ListScope,
           #{name => invitation_file,long => "-invitation-file",type => string},
@@ -140,11 +142,11 @@ spec(Root) ->
             #{name => limit,long => "-limit",type => {integer,[{min,1},{max,250}]},default => 100},
             #{name => name,long => "-name",type => string},
             #{name => value,long => "-value",type => string}],
-          handler => fun(A) -> case maps:get(counters,A) of true -> ba_cli_statistics:run(A);false -> ba_cli_measurements:run(A) end end},
-      "join" => Device(fun join/1,[#{name => link,long => "-link",type => string,required => true}]),
-      "leave" => Device(fun(A) -> emit(request(one_name(A),#{<<"method">> => <<"leave_session">>})) end,[]),
+          handler => fun(A) -> case maps:get(counters,A) of true -> ba_cli_statistics:run(A);false -> swarm_cli_measurements:run(A) end end},
+      "join" => Device(fun swarm_cli:join/1,[#{name => link,long => "-link",type => string,required => true}]),
+      "leave" => Device(fun swarm_cli:leave/1,[]),
       "new" => #{commands => #{
-          "session" => Device(fun new_session/1,[#{name => sessionname,long => "-name",type => string,default => "Session"}]),
+          "session" => Device(fun swarm_cli:new_session/1,[#{name => sessionname,long => "-name",type => string,default => "Session"}]),
           "device" => Device(fun(A) -> emit(new_device(A,Root)) end,
           [#{name => observer,long => "-monitor-only",action => {store,true},default => false},
            #{name => next_instance,long => "-next-instance",action => {store,true},default => false},
@@ -176,24 +178,24 @@ spec(Root) ->
               help => "Print a short JSON summary instead, for an AI or a script."}],
           handler => fun(_) -> fail(2,<<"Write report first: beamaudio report [--OPTIONS].">>) end},
       "inspect" => Inspect#{commands => #{
-          "joins" => Device(fun(A) -> inspect_events(joins,A) end,[Since,
+          "joins" => Device(fun(A) -> swarm_cli:inspect_events(joins,A) end,[Since,
               #{name => after_seq,long => "-after-seq",type => {integer,[{min,0}]},help => "Join events after this sequence, paired with --history-id."},
               #{name => history_id,long => "-history-id",type => string,help => "History generation for --after-seq. A reset returns retained history."}]),
-          "streams" => Device(fun(A) -> inspect_events(streams,A) end,[Since,Pages,
+          "streams" => Device(fun inspect_streams/1,[Since,Pages,
               #{name => before_seq,long => "-before-seq",type => {integer,[{min,1},{max,ba_json:max_count()}]},
                 help => "Read stream events older than this sequence."}]),
           "levels" => Device(fun inspect_levels/1,[Pages,
               #{name => from_ms,long => "-from-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default last minute)."},
               #{name => to_ms,long => "-to-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default now)."}]),
-          "logs" => Device(fun download_log/1,
+          "logs" => Device(fun swarm_cli:download_log/1,
               [#{name => output,long => "-output",type => string,required => true},
                #{name => log,long => "-log",type => string,default => "runtime.log"},
                #{name => tail,long => "-tail",type => {integer,[{min,1},{max,1048576}]},help => "Download only the last N bytes."}]),
-          "device" => Device(fun inspect_device/1,[]),
-          "session" => Device(fun inspect_session/1,[#{name => sessionid,long => "-sessionid",type => string,required => true}])}},
+          "device" => Device(fun swarm_cli:inspect_device/1,[]),
+          "session" => Device(fun swarm_cli:inspect_session/1,[#{name => sessionid,long => "-sessionid",type => string,required => true}])}},
       "get" => #{commands => #{
           "methods" => #{handler => fun(_) -> emit(swarm_device_api:methods(owner)) end},
-          "devices" => Device(fun(A) -> R=request(one_name(A),#{<<"method">> => <<"session_devices">>}),emit(maps:get(<<"result">>,R)) end,[]),
+          "devices" => Device(fun swarm_cli:get_devices/1,[]),
           "web" => Device(fun(A) ->
               R=request(one_name(A),#{<<"method">> => <<"snapshot">>}),
               case maps:get(<<"web_url">>,maps:get(<<"managed">>,R),null) of
@@ -201,16 +203,16 @@ spec(Root) ->
                   URL -> scalar(URL,A)
               end
           end,[]),
-          "session" => Device(fun(A) -> scalar(get_session(A),A) end,[]),
-          "invitation" => Device(fun(A) -> R=request(one_name(A),#{<<"method">> => <<"invitation">>}),scalar(maps:get(<<"result">>,R),A) end,[])}},
+          "session" => Device(fun(A) -> scalar(swarm_cli:get_session(A),A) end,[]),
+          "invitation" => Device(fun swarm_cli:invitation/1,[])}},
       "history" => #{commands => #{"device" => Device(fun(A) -> emit(request(one_name(A),#{<<"method">> => <<"configuration">>})) end,[])}},
-      "undo" => #{commands => #{"device" => Device(fun(A) -> history_action(A,<<"undo">>) end,[])}},
-      "redo" => #{commands => #{"device" => Device(fun(A) -> history_action(A,<<"redo">>) end,[])}},
+      "undo" => #{commands => #{"device" => Device(fun(A) -> swarm_cli:history_action(A,<<"undo">>) end,[])}},
+      "redo" => #{commands => #{"device" => Device(fun(A) -> swarm_cli:history_action(A,<<"redo">>) end,[])}},
       "set" => #{commands => #{"device" => Device(fun set_device/1,
           [#{name => enable,long => "-enable",type => string,default => ""},#{name => disable,long => "-disable",type => string,default => ""}])}},
-      "forget" => #{commands => #{"session" => Device(fun forget_session/1,
+      "forget" => #{commands => #{"session" => Device(fun swarm_cli:forget_session/1,
           [#{name => sessionid,long => "-sessionid",type => string,required => true}])}},
-      "call" => #{commands => #{"device" => Device(fun call_device/1,
+      "call" => #{commands => #{"device" => Device(fun swarm_cli:call_device/1,
           [#{name => request,long => "-request",type => string,default => "-",
              help => "Device API JSON object; omit or use - to read standard input through EOF."}])}},
       "wait" => #{commands => #{"device" => Device(fun(A) -> emit(wait(names(A),maps:get(until,A),timeout(A))) end,
@@ -219,52 +221,13 @@ spec(Root) ->
       "kill" => Kill#{help => "Kill all local CLI Devices by default; --devicename selects specific Devices.",
           commands => #{"device" => Device(fun kill/1,[])}}
     }}.
-list_devices(A) ->
-    case list_origin(A) of
-        none -> case maps:get(json,A,false) of true -> emit([]);false -> io:put_chars("No local Devices are running.\n") end;
-        Name -> list_devices(Name,A)
-    end.
-list_origin(#{devicename := _}=A) -> one_name(A);
-list_origin(_) ->
-    Running=ba_cli_store:names(),
-    Preferred=["CLI"]++[N || N <- Running,lists:prefix("ba-monitor-",N)]++["AVOIN"]++Running,
-    live_list_origin(lists:uniq(Preferred)).
-live_list_origin([]) -> none;
-live_list_origin([N|Rest]) ->
-    try request(N,#{<<"method">> => <<"snapshot">>}),N
-    catch throw:{cli_error,_,_} -> live_list_origin(Rest) end.
-list_devices(Name,A) ->
-    Timing=#{<<"die_off_ms">> => maps:get(die_off,A),<<"t_max_ms">> => maps:get(t_max,A)},
-    case maps:get(json,A,false) of
-        true ->
-            R=request(Name,Timing#{<<"method">> => <<"session_devices">>}),
-            Rows=maps:get(<<"result">>,R),
-            emit(case maps:find(select,A) of
-                {ok,Re} when is_list(Rows) -> [Row || Row <- Rows,selected(Re,maps:get(<<"name">>,Row,<<>>))];
-                _ -> Rows
-            end);
-        false -> ba_cli_monitor:print_once(Name,maps:merge(Timing,maps:with([select],A)))
-    end.
-%% --select: the Session answers a "devices" request with every Device's name
-%% (swarm_collection); a Device is selected when its name matches the expression.
-selected(Re,Name) ->
-    Text=unicode:characters_to_list(Name),
-    try re:run(Text,pattern(Re),[unicode,{capture,none}])=:=match
-    catch error:_ -> fail(2,<<"--select is not a valid regular expression.">>) end.
-pattern([$/|Rest]=Re) -> case lists:last(Rest) of $/ -> lists:droplast(Rest);_ -> Re end;
-pattern(Re) -> Re.
-select_local(Re) ->
-    case [N || N <- ba_cli_store:names(),selected(Re,list_to_binary(N))] of
-        [] -> fail(1,#{error => no_matching_device,select => list_to_binary(Re)});
-        Ns -> Ns
-    end.
 %% Use the core UI unless a host explicitly supplies its own assets.
 web(A,Root) ->
     Name=one_name(A),
     case ba_cli_store:read(Name) of
         {error,not_running} -> new_device(A#{web_assets => web_assets(A,Root),createsession => false,until => "endpoint"},Root);
         {ok,Record} ->
-            case ba_cli_device:call(Record,#{<<"method">> => <<"snapshot">>}) of
+            case swarm_cli_device:call(Record,#{<<"method">> => <<"snapshot">>}) of
                 {error,_} ->
                     case recover_stale(Name,Record,fun instance_pids/1) of
                         true -> new_device(A#{web_assets => web_assets(A,Root),createsession => false,until => "endpoint"},Root);
@@ -463,24 +426,6 @@ devices_plan(Prefix,Running,Count) ->
     Name=fun(I) -> Prefix++"-"++integer_to_list(I) end,
     {[Name(I) || I <- lists:seq(1,Count),not lists:member(I,Numbers)],
      [Name(I) || I <- lists:reverse(lists:sort(Numbers)),I>Count]}.
-session_source(#{devicename := _}=A) -> one_name(A);
-session_source(_) ->
-    case [N || N <- ba_cli_store:names(),lists:prefix("ba-monitor-",N)] of
-        [N] -> N;
-        [] -> fail(2,<<"Start beamaudio monitor first, or supply --devicename to join that Device's Session.">>);
-        _ -> fail(2,<<"Several Monitors are running. Supply --devicename.">>)
-    end.
-request(N,Command) ->
-    case ba_cli_store:read(N) of
-        {ok,R} -> case ba_cli_device:call(R,Command) of
-            {ok,#{<<"error">> := null}=Reply} -> Reply;
-            {ok,Reply} -> fail(1,#{device => list_to_binary(N),error => maps:get(<<"error">>,Reply,<<"Device failed.">>)});
-            %% econnrefused with a live runtime: its endpoint is busy with an earlier request.
-            {error,Why} -> fail(1,#{device => list_to_binary(N),reason => iolist_to_binary(io_lib:format("~0p",[Why])),
-                error => <<"Device endpoint unavailable; runtime may have stopped. Run beamaudio ui to reopen the web Device; if its runtime is still alive, inspect runtime.log.">>})
-        end;
-        {error,R} -> fail(1,#{device => list_to_binary(N),error => R})
-    end.
 check_startup(#{<<"managed">> := #{<<"startup_error">> := E}}) when E=/=null -> fail(1,E);
 check_startup(_) -> ok.
 %% A Device has its process record from before its launch. Without one it has
@@ -503,7 +448,7 @@ wait_loop(Ns,P,Until,Previous,Stable) ->
     end.
 poll(N,Previous) ->
     case ba_cli_store:read(N) of
-        {ok,R} -> case ba_cli_device:call(R,#{<<"method">> => <<"readiness">>,<<"previous">> => maps:get(<<"progress">>,Previous,#{})}) of
+        {ok,R} -> case swarm_cli_device:call(R,#{<<"method">> => <<"readiness">>,<<"previous">> => maps:get(<<"progress">>,Previous,#{})}) of
             {ok,#{<<"result">> := V}=Reply} -> check_startup(Reply),
                 case maps:get(<<"failures">>,V,[]) of [] -> V;Fs -> fail(1,#{device => list_to_binary(N),error => Fs}) end;
             _ -> maps:merge(#{<<"endpoint">> => false},maps:with([launched],Previous))
@@ -515,55 +460,13 @@ poll(N,Previous) ->
     end.
 predicate(P,V) -> V#{<<"satisfied">> => maps:get(list_to_binary(P),V,false)}.
 %% One JSON object per page. Never hold an entire remote history in the CLI.
-history_target(A) ->
-    Name=inspect_origin(A),
-    Id=case maps:find(deviceid,A) of
-        {ok,Text} -> inspect_id(Name,Text);
-        error -> maps:get(<<"device">>,request(Name,#{<<"method">> => <<"snapshot">>}))
-    end,
-    {Name,Id}.
+inspect_streams(A) ->
+    swarm_cli:inspect_events({<<"streams_before">>,<<"streams">>,<<"decision_graph">>,
+                              fun stream_graph/3},A).
 
-inspect_events(Type,A) ->
-    {Name,Id}=history_target(A),
-    Cursor=case {maps:find(after_seq,A),maps:find(history_id,A)} of
-        {error,error} -> #{};
-        {{ok,N},{ok,H}} when Type=:=joins ->
-            History=string:uppercase(unicode:characters_to_binary(H)),
-            ba_hex:valid(History,16) orelse fail(2,<<"Invalid history ID.">>),
-            #{<<"after_seq">> => N,<<"history_id">> => History};
-        _ -> fail(2,<<"Use --after-seq and --history-id together.">>)
-    end,
-    Since=case map_size(Cursor) of 0 -> maps:get(since_ms,A);_ -> 0 end,
-    event_pages(Type,Name,Id,maps:get(before_seq,A,ba_json:max_count()),Since,undefined,Cursor,
-                maps:get(max_pages,A,infinity)).
-
-remaining(infinity) -> infinity;
-remaining(N) -> N-1.
-
-event_pages(Type,Name,Id,Before,Since,Previous,Cursor,Left) ->
-    {Field,Read,GraphKey}=case Type of
-        joins -> {<<"joins_before">>,<<"joins">>,<<"join_graph">>};
-        streams -> {<<"streams_before">>,<<"streams">>,<<"decision_graph">>}
-    end,
-    Query=maps:merge(#{<<"method">> => <<"inspect">>,<<"device">> => Id,Field => Before},Cursor),
-    case request(Name,Query) of
-        #{<<"error">> := null,<<"result">> := #{<<"events">> := Rows,<<"more">> := More}=Page} ->
-            {ok,Page}=swarm_reads:check_reply(#{<<"read">> => Read,<<"before">> => Before},#{<<"ok">> => Page}),
-            History=maps:get(<<"history_id">>,Page),
-            Previous=:=undefined orelse Previous=:=History orelse fail(1,<<"History restarted.">>),
-            Graph=case Type of
-                joins -> ba_join_metrics:graph([R#{<<"device">> => Id} || R <- Rows]);
-                streams -> ba_stream_metrics:graph([R#{<<"device">> => Id,<<"history_id">> => History,
-                    <<"session">> => maps:get(<<"session">>,Page)} || R <- Rows])
-            end,
-            emit((maps:remove(<<"events">>,Page))#{<<"device">> => Id,GraphKey => Graph}),
-            case More andalso Left=/=1 andalso maps:get(<<"at_ms">>,lists:last(Rows))>=Since of
-                true -> event_pages(Type,Name,Id,maps:get(<<"seq">>,lists:last(Rows)),Since,History,Cursor,remaining(Left));
-                false -> ok
-            end;
-        #{<<"error">> := Error} when Error=/=null -> fail(1,Error);
-        _ -> fail(1,<<"Device did not return event history. Check both runtime versions.">>)
-    end.
+stream_graph(Id,Page,Rows) ->
+    ba_stream_metrics:graph([R#{<<"device">> => Id,<<"history_id">> => maps:get(<<"history_id">>,Page),
+        <<"session">> => maps:get(<<"session">>,Page)} || R <- Rows]).
 
 inspect_levels(A) ->
     {Name,Id}=history_target(A),
@@ -591,106 +494,6 @@ level_pages(Name,Id,From,To,Previous,Left) ->
         _ -> fail(1,<<"Device did not return level history. Check both runtime versions.">>)
     end.
 
-inspect_device(A) ->
-    Name=inspect_origin(A),
-    State=maps:get(state,A,false),
-    case {maps:find(deviceid,A),State} of
-        {error,false} -> emit(request(Name,#{<<"method">> => <<"snapshot">>}));
-        {Target,_} ->
-            Id=case Target of
-                {ok,Text} -> inspect_id(Name,Text);
-                error -> maps:get(<<"device">>,request(Name,#{<<"method">> => <<"snapshot">>}))
-            end,
-            Reply=request(Name,#{<<"method">> => <<"inspect">>,<<"device">> => Id,<<"state">> => State}),
-            case {State,Reply} of
-                {true,#{<<"error">> := null,<<"result">> := View}} ->
-                    try {ok,View}=swarm_reads:check_reply(#{<<"read">> => <<"state">>},#{<<"ok">> => View})
-                    catch error:_ -> fail(1,<<"The runtime did not return a Device state view; rebuild and restart it.">>) end,
-                    emit(View);
-                {true,#{<<"error">> := Error}} -> fail(1,Error);
-                _ -> emit(Reply)
-            end
-    end.
-inspect_origin(#{devicename := _}=A) -> one_name(A);
-inspect_origin(#{select := _}=A) -> one_name(A);
-inspect_origin(_) ->
-    case ba_cli_store:names() of
-        [Name] -> Name;
-        _ -> fail(2,<<"Supply --devicename to select a local Device.">>)
-    end.
-inspect_id(Name,Text) ->
-    Prefix=unicode:characters_to_binary(string:uppercase(Text)),Size=byte_size(Prefix),
-    case ba_hex:valid(Prefix,Size) andalso Size=<64 of
-        true when Size=:=64 -> Prefix;
-        true ->
-            R=request(Name,#{<<"method">> => <<"snapshot">>}),
-            Ids=[maps:get(<<"device">>,R,<<>>)|[Id || #{<<"id">> := Id} <- maps:get(<<"devices">>,R,[])]],
-            case lists:usort([Id || Id <- Ids,binary:match(Id,Prefix)=:={0,Size}]) of
-                [Id] -> Id;
-                [] -> fail(1,<<"No known Device matches that ID prefix.">>);
-                _ -> fail(2,<<"Several Devices match. Supply a longer ID prefix.">>)
-            end;
-        false -> fail(2,<<"Supply a hexadecimal Device ID or prefix.">>)
-    end.
-inspect_session(A) ->
-    Id=list_to_binary(maps:get(sessionid,A)),
-    Candidates=case maps:find(devicename,A) of {ok,_} -> names(A);error -> ba_cli_store:names() end,
-    Views=[R || N <- Candidates,R <- [request(N,#{<<"method">> => <<"snapshot">>})],maps:get(<<"session">>,maps:get(<<"session">>,R,#{}),null)=:=Id],
-    case Views of [] -> fail(1,<<"No running authorized local view of that Session. Supply --devicename when needed.">>);_ -> emit(#{session => Id,views => Views}) end.
-download_log(A) ->
-    Text=case maps:find(deviceid,A) of {ok,Id} -> Id;error -> fail(2,<<"Supply --deviceid.">>) end,
-    Name=inspect_origin(A),Peer=inspect_id(Name,Text),
-    Query=#{<<"method">> => <<"inspect">>,<<"device">> => Peer,<<"log">> => list_to_binary(maps:get(log,A)),
-            <<"offset">> => 0,<<"length">> => swarm_inspection:chunk_size()},
-    Metadata=log_chunk(Name,Query),Size=maps:get(<<"size">>,Metadata),
-    Offset=max(0,Size-maps:get(tail,A,Size)),
-    StartQuery=Query#{<<"offset">> := Offset,<<"version">> => maps:get(<<"version">>,Metadata)},
-    First=case Offset of 0 -> Metadata;_ -> log_chunk(Name,StartQuery) end,
-    Path=maps:get(output,A),
-    case file:open(Path,[write,binary,exclusive]) of
-        {ok,F} ->
-            ok=file:change_mode(Path,8#600),
-            try
-                Version=maps:get(<<"version">>,First),
-                copy_log(Name,StartQuery,First,F,Size,Version),
-                emit(#{file => list_to_binary(Path),bytes => Size-Offset,offset => Offset})
-            catch Class:Reason:Stack -> file:close(F),file:delete(Path),erlang:raise(Class,Reason,Stack)
-            after file:close(F) end;
-        {error,R} -> fail(1,#{error => R,file => list_to_binary(Path)})
-    end.
-log_chunk(Name,Query) ->
-    case request(Name,Query) of
-        #{<<"error">> := null,<<"result">> := Data} -> ok=swarm_inspection:validate_reply(Data),Data;
-        #{<<"error">> := Error} -> fail(1,Error)
-    end.
-copy_log(Name,Query,Chunk,F,Size,Version) ->
-    case maps:get(<<"version">>,Chunk)=:=Version andalso maps:get(<<"size">>,Chunk)>=Size of
-        false -> fail(1,<<"Log rotated or was truncated during download; retry.">>);
-        true -> ok
-    end,
-    Offset=maps:get(<<"offset">>,Query),Data=base64:decode(maps:get(<<"data">>,Chunk)),
-    Count=min(byte_size(Data),Size-Offset),
-    ok=file:write(F,binary:part(Data,0,Count)),Next=Offset+Count,
-    case Next>=Size of
-        true -> ok;
-        false when Count>0 ->
-            Q=Query#{<<"offset">> := Next,<<"length">> := min(swarm_inspection:chunk_size(),Size-Next),<<"version">> => Version},
-            copy_log(Name,Q,log_chunk(Name,Q),F,Size,Version);
-        false -> fail(1,<<"Log ended before its reported size; retry.">>)
-    end.
-get_session(A) ->
-    R=request(one_name(A),#{<<"method">> => <<"snapshot">>}),
-    case maps:get(<<"session">>,maps:get(<<"session">>,R),null) of null -> fail(1,<<"Device has no active Session.">>);Id -> Id end.
-%% The selected Device joins a Session by its link.
-join(A) ->
-    emit(request(one_name(A),#{<<"method">> => <<"join_session">>,<<"invitation">> => list_to_binary(maps:get(link,A))})).
-%% A new Session on the selected Device; its link is printed. Nothing else changes.
-new_session(A) ->
-    N=one_name(A),
-    request(N,#{<<"method">> => <<"create_session">>,<<"name">> => list_to_binary(maps:get(sessionname,A)),
-                <<"receptions">> => [ba_invitation:default_reception()]}),
-    R=request(N,#{<<"method">> => <<"invitation">>}),
-    scalar(maps:get(<<"result">>,R),A).
 set_device(A) ->
     N=one_name(A),On=capabilities(maps:get(enable,A)),Off=capabilities(maps:get(disable,A)),
     case [K || K <- On,lists:member(K,Off)] of [] -> ok;_ -> fail(2,<<"A capability cannot be both enabled and disabled.">>) end,
@@ -699,19 +502,6 @@ set_device(A) ->
     emit(request(N,#{<<"method">> => <<"capabilities">>,<<"consent">> => Patch,
         <<"expected_revision">> => maps:get(<<"revision">>,maps:get(<<"configuration">>,R)),
         <<"request_id">> => ba_hex:random(16)})).
-history_action(A,Method) ->
-    N=one_name(A),R=request(N,#{<<"method">> => <<"snapshot">>}),
-    emit(request(N,#{<<"method">> => Method,
-        <<"expected_revision">> => maps:get(<<"revision">>,maps:get(<<"configuration">>,R)),
-        <<"request_id">> => ba_hex:random(16)})).
-
-forget_session(A) ->
-    Id=list_to_binary(maps:get(sessionid,A)),
-    case ba_hex:valid(Id,32) of
-        true -> emit(request(one_name(A),#{<<"method">> => <<"forget_saved_session">>,<<"entry">> => Id}));
-        false -> fail(2,<<"Supply a Session ID of 32 hexadecimal characters.">>)
-    end.
-
 %% One row per running local Device, or the named ones.
 status(A) ->
     Names=case maps:is_key(devicename,A) of true -> names(A);false -> ba_cli_store:names() end,
@@ -810,28 +600,6 @@ session_round(Name,Previous,Since,Until) ->
         true -> timer:sleep(1000),session_round(Name,Previous,Since,Until)
     end.
 
-call_device(A) ->
-    Name=one_name(A),
-    Data=case maps:get(request,A) of
-        "-" ->
-            ok=io:setopts(standard_io,[binary,{encoding,utf8}]),
-            case io:get_chars(standard_io,"",16385) of
-                Bytes when is_binary(Bytes) -> Bytes;
-                _ -> fail(2,<<"Supply one Device API JSON object on standard input.">>)
-            end;
-        Text -> unicode:characters_to_binary(Text)
-    end,
-    case byte_size(Data)=<16384 of true -> ok;false -> fail(2,<<"Device API JSON requests are limited to 16 KiB.">>) end,
-    Command=try json:decode(Data) of
-        #{<<"method">> := Method}=R when is_binary(Method) ->
-            case lists:member(Method,swarm_device_api:methods(owner)) andalso not maps:is_key(<<"instance">>,R) of
-                true -> R;
-                false -> fail(2,<<"Use a public Device method from 'beamaudio get methods'; instance credentials are managed by the CLI.">>)
-            end;
-        _ -> fail(2,<<"Supply a JSON object with a method string.">>)
-    catch error:_ -> fail(2,<<"Invalid Device API JSON.">>) end,
-    emit(request(Name,Command)).
-
 stop(A,Method) ->
     Ns=case maps:get(all,A,false) of true -> ba_cli_store:names();false -> names(A) end,
     confirmed(stop,Ns,A),
@@ -918,29 +686,7 @@ await_stopped(N,Until) ->
             false -> receive after 50 -> ok end,await_stopped(N,Until)
         end
     end.
-names(#{select := _,devicename := _}) -> fail(2,<<"Use --devicename or --select, not both.">>);
-names(#{select := Re}) -> select_local(Re);
-names(A) ->
-    case maps:find(devicename,A) of
-        {ok,N} -> Ns=string:split(N,",",all),case Ns=/=[] andalso lists:all(fun ba_cli_store:valid_name/1,Ns) of true -> lists:usort(Ns);false -> fail(2,<<"Use Device names of 1–48 letters/digits, underscore or dash."/utf8>>) end;
-        %% Without --devicename the CLI and the web app use the same Device.
-        error -> ["AVOIN"]
-    end.
-one_name(A) -> case names(A) of [N] -> N;_ -> fail(2,<<"This command needs exactly one Device name.">>) end.
 capabilities("") -> [];
 capabilities(Text) -> lists:usort([case string:trim(K) of
     "speaker" -> <<"speaker">>;"mic" -> <<"microphone">>;"broadcast" -> <<"broadcast">>;
     _ -> fail(2,<<"Capabilities: speaker,mic,broadcast.">>) end || K <- string:split(Text,",",all)]).
-timeout(A) ->
-    Text=maps:get(timeout,A,"120s"),
-    try
-        {match,[Digits|Units]}=re:run(Text,"^([0-9]+)(ms|s)?$",[{capture,all_but_first,list}]),
-        N=list_to_integer(Digits)*case Units of ["ms"] -> 1;_ -> 1000 end,
-        true=N>0 andalso N=<600000,N
-    catch _:_ -> fail(2,<<"Timeout must be 1ms–600s, e.g. 120s."/utf8>>) end.
-scalar(V,#{json := true}) -> emit(V);
-scalar(V,_) when is_binary(V) -> io:put_chars([V,$\n]);
-scalar(_,_) -> fail(1,<<"No value available.">>).
-emit(Value) -> io:put_chars([json:encode(Value),$\n]).
-fail(Code,#{error := _}=Detail) -> throw({cli_error,Code,Detail});
-fail(Code,R) -> throw({cli_error,Code,#{error => R}}).

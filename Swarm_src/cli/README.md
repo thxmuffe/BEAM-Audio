@@ -9,6 +9,13 @@ macOS; it does not deploy or launch processes on remote machines.
 (`+`: with uncommitted changes) and when it was compiled, in UTC. `beamaudio` (status) shows each running Device's
 own, which stays older until you restart that Device.
 
+The [combined command tree](../../Audio_src/cli/ba_cli.erl) uses
+[Swarm handlers](swarm_cli.erl) for membership, inspection and Device calls.
+Swarm owns the local socket and checks network coverage and connectivity.
+BEAM Audio starts the engine, controls playback and calibration, and adds
+stream history, speaker checks and monitor output. Both use the same
+`beamaudio` executable.
+
 ## Build
 
 From BEAM-Audio, with the existing OTP 29/rebar3/Xcode/native prerequisites:

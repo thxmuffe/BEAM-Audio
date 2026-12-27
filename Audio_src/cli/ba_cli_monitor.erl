@@ -1,19 +1,17 @@
 %% Console projection of ordinary Session-member observations. No PCM or audio I/O.
 -module(ba_cli_monitor).
 -export([run/2,print_once/2,render/1,render/2,streams/1]).
--ifdef(TEST).
--export([refresh_rates/3]).
--endif.
-run(#{createsession := true}=A,Root) -> ba_cli:emit(create(A,Root));
+
+run(#{createsession := true}=A,Root) -> swarm_cli:emit(create(A,Root));
 run(#{streams := true}=A,Root) ->
     Name=case maps:find(devicename,A) of {ok,N} -> N;error -> choose(A,Root) end,
-    ba_cli:emit(streams(collect_graph(Name,A,<<"Stream">>)));
-run(#{output := "graph"}=A,_) -> graph(ba_cli:session_source(A),A);
+    swarm_cli:emit(streams(collect_graph(Name,A,<<"Stream">>)));
+run(#{output := "graph"}=A,_) -> graph(swarm_cli:session_source(A),A);
 run(A,Root) ->
-    _=ba_cli:timeout(A),
+    _=swarm_cli:timeout(A),
     Name=case maps:find(devicename,A) of
         {ok,Selected} ->
-            _=ba_cli:request(Selected,#{<<"method">> => <<"snapshot">>}),
+            _=swarm_cli:request(Selected,#{<<"method">> => <<"snapshot">>}),
             remember_local(Selected,A),
             Selected;
         error ->
@@ -26,7 +24,7 @@ run(A,Root) ->
 %% --hold: this process keeps the Device's hold connection open while it runs.
 hold(Name,#{hold := true}) ->
     Held=case ba_cli_store:read(Name) of
-        {ok,Record} -> ba_cli_device:hold(Record);
+        {ok,Record} -> swarm_cli_device:hold(Record);
         _ -> {error,not_running}
     end,
     case Held of
@@ -51,44 +49,44 @@ create(A,Root) ->
     Name="ba-monitor-"++binary_to_list(ba_hex:random(4)),
     _=ba_cli:new_device((maps:with([reception,timeout,relay_only],A))#{devicename => Name,createsession => true,enable => "",
         until => "admitted"},Root),
-    R=ba_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
+    R=swarm_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
     #{device => list_to_binary(Name),session => maps:get(<<"session">>,maps:get(<<"session">>,R))}.
 collect_graph(Name,A,Kind) ->
-    Ms=ba_cli:timeout(#{timeout => maps:get(wait,A,"10s")}),
+    Ms=swarm_cli:timeout(#{timeout => maps:get(wait,A,"10s")}),
     Ms=<swarm_collection:max_ms() orelse fail(<<Kind/binary," collection wait must be at most 120s.">>),
-    maps:get(<<"result">>,ba_cli:request(Name,
+    maps:get(<<"result">>,swarm_cli:request(Name,
         #{<<"method">> => <<"session_connection_graph">>,<<"t_max_ms">> => Ms})).
 
 %% A plain collection waits its full duration and returns available reports.
 %% With --until, collect again until the condition holds or --wait passes.
 graph(Name,#{watch := true}=A) ->
-    watch(Name,maps:get(expect,A,undefined),erlang:monotonic_time(millisecond)+ba_cli:timeout(#{timeout => maps:get(wait,A,"30s")}));
+    watch(Name,maps:get(expect,A,undefined),erlang:monotonic_time(millisecond)+swarm_cli:timeout(#{timeout => maps:get(wait,A,"30s")}));
 graph(Name,A) ->
     Expect=maps:get(expect,A,undefined),
-    Collect=fun() -> ba_cli_graph:coverage(maps:get(<<"result">>,ba_cli:request(Name,
+    Collect=fun() -> ba_cli_graph:coverage(maps:get(<<"result">>,swarm_cli:request(Name,
         #{<<"method">> => <<"session_connection_graph">>})),Expect) end,
     case maps:find(until,A) of
         error ->
             Graph=ba_cli_graph:coverage(collect_graph(Name,A,<<"Graph">>),Expect),
-            ba_cli:emit(Graph),
+            swarm_cli:emit(Graph),
             Expect=:=undefined orelse complete(Graph) orelse halt(1);
         {ok,Until} ->
-            Snapshot=ba_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
+            Snapshot=swarm_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
             Search=maps:get(<<"neighbour_search">>,maps:get(<<"session">>,Snapshot),#{}),
             Context=#{monitor => maps:get(<<"device">>,Snapshot),expect => Expect,
                       target => maps:get(<<"target">>,Search,ba_neighbours:default_target())},
             Started=erlang:monotonic_time(millisecond),
-            graph_until(Collect,Until,Context,Started,Started+ba_cli:timeout(#{timeout => maps:get(wait,A,"120s")}),1)
+            graph_until(Collect,Until,Context,Started,Started+swarm_cli:timeout(#{timeout => maps:get(wait,A,"120s")}),1)
     end.
 complete(#{<<"coverage">> := #{<<"complete">> := Done}}) -> Done.
 
 %% Renew the short lease each second so Devices stop soon after the watch ends.
 watch(Name,Expect,Deadline) ->
-    Graph=ba_cli_graph:coverage(maps:get(<<"result">>,ba_cli:request(Name,
+    Graph=ba_cli_graph:coverage(maps:get(<<"result">>,swarm_cli:request(Name,
         #{<<"method">> => <<"session_graph_watch">>,<<"interval_ms">> => 5000,<<"lease_ms">> => 10000})),Expect),
     Whole=complete(Graph),
     case Whole orelse erlang:monotonic_time(millisecond)>=Deadline of
-        true -> ba_cli:emit(Graph),Whole orelse halt(1),ok;
+        true -> swarm_cli:emit(Graph),Whole orelse halt(1),ok;
         false -> receive after 1000 -> watch(Name,Expect,Deadline) end
     end.
 graph_until(Collect,Until,Context,Started,Deadline,Round) ->
@@ -97,7 +95,7 @@ graph_until(Collect,Until,Context,Started,Deadline,Round) ->
     Now=erlang:monotonic_time(millisecond),
     case Satisfied orelse Now>=Deadline of
         true ->
-            ba_cli:emit(#{until => Until,satisfied => Satisfied,rounds => Round,seconds => (Now-Started)/1000,
+            swarm_cli:emit(#{until => Until,satisfied => Satisfied,rounds => Round,seconds => (Now-Started)/1000,
                           checks => Checks,graph => Graph}),
             Satisfied orelse halt(1),ok;
         false -> receive after 1000 -> graph_until(Collect,Until,Context,Started,Deadline,Round+1) end
@@ -142,13 +140,13 @@ remember(Link,_) ->
     end.
 remember_local(_,#{no_user_state := true}) -> ok;
 remember_local(Name,A) ->
-    try ba_cli:request(Name,#{<<"method">> => <<"invitation">>}) of
+    try swarm_cli:request(Name,#{<<"method">> => <<"invitation">>}) of
         #{<<"result">> := Link} when is_binary(Link) -> remember(Link,A);
         _ -> ok
     catch throw:{cli_error,_,_} -> ok end.
 live_observer(Name) ->
     try
-        R=ba_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
+        R=swarm_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
         maps:get(<<"observer">>,maps:get(<<"managed">>,R),false) andalso
         maps:get(<<"state">>,maps:get(<<"session">>,R))=:=<<"authorized">>
     catch _:_ -> false end.
@@ -163,19 +161,19 @@ ensure(Name,Link,Id,A,Root) ->
     end,
     %% The Device has already recovered its saved Session. The selected
     %% invitation is needed for an idle observer's first join.
-    R=ba_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
+    R=swarm_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
     case maps:get(<<"observer">>,maps:get(<<"managed">>,R),false) of
         true -> ok;
         false -> fail(<<"Reserved monitor name is owned by a non-observer Device.">>)
     end,
     case maps:get(<<"session">>,R) of
-        #{<<"state">> := <<"idle">>} -> ba_cli:request(Name,#{<<"method">> => <<"join_session">>,<<"invitation">> => Link});
+        #{<<"state">> := <<"idle">>} -> swarm_cli:request(Name,#{<<"method">> => <<"join_session">>,<<"invitation">> => Link});
         #{<<"session">> := Id} -> ok;
         _ -> fail(<<"Monitor belongs to another live Session. Stop it before changing invitations.">>)
     end,
-    await_admission(Name,erlang:monotonic_time(millisecond)+ba_cli:timeout(A),undefined).
+    await_admission(Name,erlang:monotonic_time(millisecond)+swarm_cli:timeout(A),undefined).
 await_admission(Name,Until,LastState) ->
-    Reply=ba_cli:request(Name,#{<<"method">> => <<"readiness">>}),
+    Reply=swarm_cli:request(Name,#{<<"method">> => <<"readiness">>}),
     View=maps:get(<<"result">>,Reply),State=maps:get(<<"membership_state">>,View),
     case maps:get(<<"admitted">>,View) of
         true -> ok;
@@ -201,7 +199,7 @@ loop(Name,A,Names) ->
     Once=maps:get(once,A,false),
     {Next,NextNames}=try session_frames(Name,Timing,maps:get(metrics,A,false),Names) of
         Frames ->
-            {Rated,Rates}=refresh_rates(Frames,maps:get(rates,A,#{}),erlang:monotonic_time(millisecond)),
+            {Rated,Rates}=swarm_cli_measurements:refresh_rates(Frames,maps:get(rates,A,#{}),erlang:monotonic_time(millisecond)),
             show(Rated,A),
             {A#{rates => Rates},device_names(Frames)}
     catch throw:{cli_error,_,Detail} when not Once ->
@@ -217,24 +215,6 @@ device_names(Frames) ->
     maps:from_list([{Id,N} || Frame <- Frames,
         #{<<"id">> := Id,<<"name">> := N} <- maps:get(<<"devices">>,Frame),N=/=<<>>]).
 
-%% Count all new receipts between terminal refreshes, including bursts that
-%% finished before this look. Use elapsed time rather than assuming exactly 1 s.
-refresh_rates(Frames,Previous,Now) ->
-    lists:mapfoldl(fun(Frame,Acc) ->
-        Key={maps:get(<<"device">>,Frame,undefined),maps:get(<<"session">>,maps:get(<<"session">>,Frame,#{}),undefined)},
-        case maps:find(<<"gossip_stats">>,Frame) of
-            {ok,#{<<"received">> := Total}=Stats} ->
-                Next=case maps:find(Key,Previous) of
-                    {ok,{Old,At}} when Now>At,Total>=Old ->
-                        Frame#{<<"gossip_stats">> := Stats#{<<"per_second">> => round((Total-Old)*1000/(Now-At)),
-                            <<"since_refresh">> => Total-Old,<<"refresh_ms">> => Now-At}};
-                    _ -> Frame
-                end,
-                {Next,Acc#{Key => {Total,Now}}};
-            _ -> {Frame,Acc}
-        end
-    end,#{},Frames).
-
 print_once(Name,Timing0) ->
     {Select,Timing}=case maps:take(select,Timing0) of {Re,T} -> {Re,T};error -> {undefined,Timing0} end,
     Frames=[selected_frame(Select,F) || F <- session_frames(Name,Timing,false,#{})],
@@ -242,20 +222,20 @@ print_once(Name,Timing0) ->
 
 selected_frame(undefined,Frame) -> Frame;
 selected_frame(Re,#{<<"devices">> := Rows}=Frame) ->
-    Frame#{<<"devices">> := [R || R <- Rows,ba_cli:selected(Re,maps:get(<<"name">>,R,<<>>))]};
+    Frame#{<<"devices">> := [R || R <- Rows,swarm_cli:selected(Re,maps:get(<<"name">>,R,<<>>))]};
 selected_frame(_,Frame) -> Frame.
 
 session_frames(Name,Timing,Metrics,Names) ->
-    Reply=ba_cli:request(Name,#{<<"method">> => <<"list_sessions">>}),
+    Reply=swarm_cli:request(Name,#{<<"method">> => <<"list_sessions">>}),
     Tabs=[Tab || #{<<"session">> := Id}=Tab <- maps:get(<<"sessions">>,Reply,[]),is_binary(Id)],
     Command=Timing#{<<"method">> => <<"monitor">>,<<"levels">> => true,<<"metrics">> => Metrics,<<"full_graph">> => true},
     case Tabs of
-        [] -> [frame_result(Name,Command,ba_cli:request(Name,Command),Names)];
+        [] -> [frame_result(Name,Command,swarm_cli:request(Name,Command),Names)];
         _ -> [session_frame(Name,Tab,Command,Names) || Tab <- Tabs]
     end.
 session_frame(Name,#{<<"id">> := Scope}=Tab,Command,Names) ->
     Scoped=Command#{<<"session">> => Scope},
-    try ba_cli:request(Name,Scoped) of
+    try swarm_cli:request(Name,Scoped) of
         #{<<"result">> := _}=Reply -> frame_result(Name,Scoped,Reply,Names);
         #{<<"error">> := Error} -> unavailable_session(Tab,Error)
     catch throw:{cli_error,_,Detail} -> unavailable_session(Tab,error_text(Detail)) end.
@@ -278,7 +258,7 @@ monitor_fields(Name,Command,#{<<"state">> := <<"authorized">>}=Frame) ->
 monitor_fields(_,_,Frame) -> Frame.
 
 read_graph_stats(Name,Command) ->
-    try ba_cli:request(Name,Command) of
+    try swarm_cli:request(Name,Command) of
         #{<<"result">> := #{<<"stats">> := Stats}} -> Stats;
         #{<<"result">> := Graph} ->
             json:decode(iolist_to_binary(json:encode(ba_connection_map:statistics(Graph))));

@@ -1,5 +1,20 @@
 # Current implementation and validation
 
+## CLI split
+
+Swarm handles Device selection, local socket requests, membership, inspection,
+network measurements and graph checks. Audio assembles the CLI, boots the
+combined Device and provides playback, calibration, stream and level history,
+speaker checks and monitor presentation. Rebuild the web bridge with the
+core because it now calls `swarm_cli_device`.
+
+All 157 focused EUnit tests passed. The compiled command specifications
+matched the previous revision with handler functions excluded. The web
+handler compiled separately. Static Swarm-to-Audio dependencies fell from
+7 module pairs to 1 (`ba_app` to `ba_audio_trace`), with zero upward calls.
+No packaging, live CLI or hardware test. The launcher still starts the
+combined application.
+
 ## Device API split
 
 The Device API combines 35 shared commands, 24 BEAM Audio commands and

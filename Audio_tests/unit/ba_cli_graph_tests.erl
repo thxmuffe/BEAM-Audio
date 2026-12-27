@@ -104,3 +104,11 @@ coverage_expect_test() ->
     ?assertMatch(#{<<"complete">> := false,<<"missing_count">> := 202},Check(G,204)),
     ?assertMatch(#{<<"complete">> := false},Check(G,1)),
     ?assertMatch(#{<<"complete">> := false},Check(G#{<<"coverage">> := #{<<"missing">> => [<<"c">>]}},2)).
+
+network_coverage_is_independent_of_speakers_test() ->
+    G=maps:remove(<<"stream_graph">>,graph([{<<"a">>,<<"b">>,<<"direct">>}])),
+    #{<<"coverage">> := Network}=swarm_cli_graph:coverage(G,2),
+    #{<<"coverage">> := Combined}=ba_cli_graph:coverage(G,2),
+    ?assertMatch(#{<<"complete">> := true},Network),
+    ?assertEqual(Network,maps:without([<<"without_speaker_counters">>,<<"active_without_speaker_meter">>],Combined)),
+    ?assertEqual([<<"a">>,<<"b">>],maps:get(<<"without_speaker_counters">>,Combined)).

@@ -28,7 +28,7 @@ the top of the repository: `Audio_src/native/audio_engine/` (C++) and `services/
 | `device/` | Device resources, Session handler and snapshots |
 | `device/monitoring/` | every Device can monitor: monitor, inspection, counters, crash notices |
 | `bridge/` | between the BEAM and the app around it: JSON bridges (Mac stdio, iOS loopback), the Device API, pushed views; `platforms/` the native side (iOS in-process BEAM, identity storage). The browser's bridge is `Swarm_src/webapp/` |
-| `cli/` | the command-line Device: launcher and its Erlang modules |
+| `cli/` | Device socket, selection, networking commands, measurements and graph checks |
 | `webapp/` | the web app's own rebar3 project (DeviceWeb), built into `builds/webapp` |
 | `styles/` | shared logo artwork; shared styles for tooling later |
 

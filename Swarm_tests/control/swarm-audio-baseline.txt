@@ -1,7 +1,1 @@
 ba_app -> ba_audio_trace
-ba_cli -> ba_audio_engine
-ba_cli -> ba_level_history
-ba_cli -> ba_stream_metrics
-ba_cli_device -> ba_audio_engine
-ba_cli_graph -> ba_meter
-ba_cli_monitor -> ba_connection_map

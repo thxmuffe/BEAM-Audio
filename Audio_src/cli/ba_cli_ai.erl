@@ -8,15 +8,15 @@
 run(Args,Root) ->
     Text=unicode:characters_to_binary(lists:join(" ",maps:get(words,Args,[]))),
     Device=fun() ->
-        case ba_cli:list_origin(Args) of
+        case swarm_cli:list_origin(Args) of
             none -> none;
-            Name -> fun(R) -> ba_cli:request(Name,R) end
+            Name -> fun(R) -> swarm_cli:request(Name,R) end
         end
     end,
     Reply=command(Text,Device,fun(B) -> ba_cli_ai_host:request(Root,B) end),
     case {maps:get(json,Args,false),Reply} of
         {_,#{ok := false,text := Error}} -> throw({cli_error,1,#{error => Error}});
-        {true,_} -> ba_cli:emit(Reply);
+        {true,_} -> swarm_cli:emit(Reply);
         {false,#{text := Answer}} -> io:put_chars([Answer,$\n])
     end.
 

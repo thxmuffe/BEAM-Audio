@@ -35,15 +35,15 @@ bare_command_targets_test() ->
     Old=os:getenv("BA_CLI_HOME"),os:putenv("BA_CLI_HOME",Home),
     try
         ?assertEqual([],ba_cli:kill_names(#{})),
-        ?assertEqual(none,ba_cli:list_origin(#{})),
+        ?assertEqual(none,swarm_cli:list_origin(#{})),
         {ok,"one",_}=ba_cli_store:reserve("one",false,#{}),
         {ok,"two",_}=ba_cli_store:reserve("two",false,#{}),
         ?assertEqual(["one","two"],ba_cli:kill_names(#{})),
         ?assertEqual(["one"],ba_cli:kill_names(#{devicename => "one"})),
         ?assertEqual(["one","two"],ba_cli:kill_names(#{devicename => "one",all => true})),
         %% Stale records must not prevent a bare list, nor create a new Device.
-        ?assertEqual(none,ba_cli:list_origin(#{})),
-        ?assertEqual("one",ba_cli:list_origin(#{devicename => "one"})),
+        ?assertEqual(none,swarm_cli:list_origin(#{})),
+        ?assertEqual("one",swarm_cli:list_origin(#{devicename => "one"})),
         ?assertEqual(["one","two"],ba_cli_store:names())
     after
         case Old of false -> os:unsetenv("BA_CLI_HOME");_ -> os:putenv("BA_CLI_HOME",Old) end,
@@ -73,7 +73,7 @@ devices_command_test() ->
     ?assertMatch({error,_},argparse:parse(["monitor","--output","table"],Spec,#{progname => "beamaudio"})),
     {ok,Timed,_,_}=argparse:parse(["monitor","--output","graph","--wait","5"],Spec,#{progname => "beamaudio"}),
     ?assertNot(maps:is_key(until,Timed)),
-    ?assertEqual(5000,ba_cli:timeout(#{timeout => maps:get(wait,Timed)})),
+    ?assertEqual(5000,swarm_cli:timeout(#{timeout => maps:get(wait,Timed)})),
     Running=["CLI","ba-monitor-AB","device-1","device-3","device-12","device-x","other-2"],
     ?assertEqual({["device-2","device-4"],["device-12"]},ba_cli:devices_plan("device",Running,4)),
     ?assertEqual({[],["device-12","device-3","device-1"]},ba_cli:devices_plan("device",Running,0)),
@@ -131,7 +131,7 @@ kill_clears_stale_record_test() ->
     end.
 
 select_matches_names_by_regular_expression_test() ->
-    ?assert(ba_cli:selected("^test",<<"test1">>)),
-    ?assert(ba_cli:selected("/^test[12]$/",<<"test2">>)),
-    ?assertNot(ba_cli:selected("^test1$",<<"test2">>)),
-    ?assertThrow({cli_error,2,_},ba_cli:selected("(",<<"x">>)).
+    ?assert(swarm_cli:selected("^test",<<"test1">>)),
+    ?assert(swarm_cli:selected("/^test[12]$/",<<"test2">>)),
+    ?assertNot(swarm_cli:selected("^test1$",<<"test2">>)),
+    ?assertThrow({cli_error,2,_},swarm_cli:selected("(",<<"x">>)).

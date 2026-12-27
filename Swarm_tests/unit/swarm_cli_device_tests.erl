@@ -1,4 +1,4 @@
--module(ba_cli_device_tests).
+-module(swarm_cli_device_tests).
 -include_lib("eunit/include/eunit.hrl").
 -export([init/1]).
 
@@ -11,13 +11,13 @@ endpoint_restart_keeps_its_instance_record_test() ->
     ok=ba_cli_store:write(Record,maps:with([<<"name">>,<<"instance">>],C)),
     {ok,Sup}=supervisor:start_link(?MODULE,C),unlink(Sup),
     try
-        [{ba_cli_device,Old,_,_}]=supervisor:which_children(Sup),
+        [{swarm_cli_device,Old,_,_}]=supervisor:which_children(Sup),
         #{acceptor := Acceptor}=sys:get_state(Old),exit(Acceptor,kill),
         await_replacement(Sup,Old,100),
         {ok,B}=file:read_file(Record),R=json:decode(B),
         ?assertEqual(<<"fixture">>,maps:get(<<"instance">>,R)),
         ?assertMatch({ok,#{<<"error">> := <<"Device instance mismatch.">>}},
-            ba_cli_device:call(R#{<<"instance">> := <<"wrong">>},#{<<"method">> => <<"snapshot">>}))
+            swarm_cli_device:call(R#{<<"instance">> := <<"wrong">>},#{<<"method">> => <<"snapshot">>}))
     after
         Ref=monitor(process,Sup),exit(Sup,shutdown),
         receive {'DOWN',Ref,process,Sup,_} -> ok after 1000 -> error(supervisor_stop_timeout) end,
@@ -44,12 +44,12 @@ web_assets_are_reconfigured_for_running_device(Root) ->
     Record=filename:join(Dir,"running.json"),
     ok=ba_cli_store:write(Record,#{<<"instance">> => Instance,<<"name">> => <<"Test">>}),
     Config=#{dir => Dir,root => Root,<<"name">> => <<"Test">>,<<"instance">> => Instance,startup_error => null},
-    {ok,Pid}=ba_cli_device:start_link(Config),
+    {ok,Pid}=swarm_cli_device:start_link(Config),
     try
         {ok,_}=application:ensure_all_started(inets),
         {ok,B}=file:read_file(Record),Endpoint=json:decode(B),
         Request=fun(Options) ->
-            {ok,Reply}=ba_cli_device:call(Endpoint,Options#{<<"method">> => <<"start_web">>}),
+            {ok,Reply}=swarm_cli_device:call(Endpoint,Options#{<<"method">> => <<"start_web">>}),
             ?assertEqual(null,maps:get(<<"error">>,Reply)),
             maps:get(<<"web_url">>,maps:get(<<"managed">>,Reply))
         end,
@@ -77,25 +77,25 @@ stuck_caller_does_not_block_others_test() ->
     Dir=filename:rootname(Path),ok=file:make_dir(Dir),
     ok=ba_cli_store:write(filename:join(Dir,"running.json"),#{<<"instance">> => <<"fixture">>}),
     Endpoint=case os:type() of {win32,_} -> #{};_ -> #{<<"socket">> => list_to_binary(Path)} end,
-    {ok,Pid}=ba_cli_device:start_link(Endpoint#{dir => Dir,<<"name">> => <<"Test">>,<<"instance">> => <<"fixture">>,startup_error => null}),
+    {ok,Pid}=swarm_cli_device:start_link(Endpoint#{dir => Dir,<<"name">> => <<"Test">>,<<"instance">> => <<"fixture">>,startup_error => null}),
     try
         {ok,B}=file:read_file(filename:join(Dir,"running.json")),R=maps:merge(json:decode(B),Endpoint),
         Stuck=[begin {ok,S}=case R of
             #{<<"socket">> := _} -> gen_tcp:connect({local,Path},0,[local,binary,{active,false}]);
             #{<<"port">> := Port} -> gen_tcp:connect({127,0,0,1},Port,[binary,{active,false}])
         end,S end || _ <- lists:seq(1,3)],
-        {Us,Reply}=timer:tc(fun() -> ba_cli_device:call(R#{<<"instance">> := <<"wrong">>},#{<<"method">> => <<"snapshot">>}) end),
+        {Us,Reply}=timer:tc(fun() -> swarm_cli_device:call(R#{<<"instance">> := <<"wrong">>},#{<<"method">> => <<"snapshot">>}) end),
         ?assertMatch({ok,#{<<"error">> := <<"Device instance mismatch.">>}},Reply),
         ?assert(Us<1000000),
         [gen_tcp:close(S) || S <- Stuck]
     after
         unlink(Pid),gen_server:stop(Pid),file:del_dir_r(Dir)
     end.
-init(C) -> {ok,{#{strategy => one_for_one,intensity => 5,period => 10},[ba_cli_device:child_spec(C)]}}.
+init(C) -> {ok,{#{strategy => one_for_one,intensity => 5,period => 10},[swarm_cli_device:child_spec(C)]}}.
 await_replacement(_,_,0) -> error(endpoint_not_restarted);
 await_replacement(Sup,Old,N) ->
     case supervisor:which_children(Sup) of
-        [{ba_cli_device,New,_,_}] when is_pid(New),New=/=Old -> ok;
+        [{swarm_cli_device,New,_,_}] when is_pid(New),New=/=Old -> ok;
         _ -> receive after 10 -> ok end,await_replacement(Sup,Old,N-1)
     end.
 
@@ -116,7 +116,7 @@ list_reply_accepts_ten_thousand_device_rows_test() ->
 malformed_reply_is_an_error_test() ->
     ?assertEqual({error,invalid_response},local_reply([<<"{\"devices\":\n">>])).
 
-%% The same endpoint kinds as ba_cli_device: a Unix socket, or on Windows a
+%% The same endpoint kinds as swarm_cli_device: a Unix socket, or on Windows a
 %% loopback port named in the process record.
 local_reply(Chunks) -> local_reply(Chunks,#{<<"method">> => <<"monitor">>}).
 local_reply(Chunks,Request) ->
@@ -136,7 +136,7 @@ local_reply(Chunks,Request) ->
         gen_tcp:close(S)
     end),
     try
-        ba_cli_device:call(Record#{<<"instance">> => <<"fixture">>},Request)
+        swarm_cli_device:call(Record#{<<"instance">> => <<"fixture">>},Request)
     after
         gen_tcp:close(L),case Path of undefined -> ok;_ -> file:delete(Path) end,
         receive {'DOWN',Ref,process,Pid,normal} -> ok;
@@ -149,12 +149,12 @@ collection_disconnect_stops_local_waiter_test() ->
     {Pid,Ref}=spawn_monitor(fun() -> receive wait -> ok end end),
     Down=monitor(process,Pid),
     self()!{tcp_closed,Socket},
-    ?assertError(closed,ba_cli_device:wait_for_collection(Socket,Pid,Ref)),
+    ?assertError(closed,swarm_cli_device:wait_for_collection(Socket,Pid,Ref)),
     receive {'DOWN',Down,process,Pid,killed} -> ok after 1000 -> error(worker_survived_disconnect) end.
 
 collection_result_is_preserved_test() ->
     {Pid,Ref}=spawn_monitor(fun() -> exit({collection_reply,#{result => ok}}) end),
-    ?assertEqual(#{result => ok},ba_cli_device:wait_for_collection(make_ref(),Pid,Ref)).
+    ?assertEqual(#{result => ok},swarm_cli_device:wait_for_collection(make_ref(),Pid,Ref)).
 
 only_collection_requests_are_cancelled_on_disconnect_test() ->
     ?assert(ba_sessions:cancellable_collection(#{<<"method">> => <<"session_report">>})),
