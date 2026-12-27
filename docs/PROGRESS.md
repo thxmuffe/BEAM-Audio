@@ -3,6 +3,19 @@
 Renamed the test modules to `swarm_gossip_tests` and `swarm_measure`.
 All 20 focused checks and the lookup benchmark passed under the new names.
 
+## Compact incoming read routes integrated (2026-12-27)
+
+[swarm_gossip](../src/session/gossip/swarm_gossip.erl) owns the private
+[return routes](SWARM-ROUTING.md#expiry-and-cleanup) and their cleanup timer.
+The `ba_gossip` API, registered role and shared table keep their names.
+Removed the test-only routing switches. Unknown and expired routes stop a
+reply. Verified legacy ID mismatches retain addressed fallback.
+
+The normal rebar3 build included the owner and route store. All 30 focused
+EUnit checks passed, including idle cleanup in the GenServer, relay loss,
+late blocks, duplicate tracing and collection and watch routing. No deployment,
+real-device interoperability run or live latency measurement.
+
 ## Compact read expiry and cleanup (2026-12-27)
 
 [Expired and unknown routes](SWARM-ROUTING.md#expiry-and-cleanup) stop the

@@ -2,12 +2,11 @@
 
 ## Now
 
-The [expiry and cleanup prototype](SWARM-ROUTING.md#expiry-and-cleanup)
-passed the focused checks. Next, integrate compact storage for verified
-incoming peer reads at relays and responders. Connect the owner timer and
-preserve first-hop tracing. Only verified live legacy requests permit
-fallback. Keep origin reads, collection watches and the wire unchanged.
-The shipping runtime still uses general storage.
+[Compact return routes](SWARM-ROUTING.md#expiry-and-cleanup) are integrated
+for incoming peer reads. Next, check mixed-version reads and relay loss on real
+Devices. Compare completion, timeouts and p99 with the earlier build before
+drawing conclusions about latency. Origin reads, watches and the wire are
+unchanged.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.

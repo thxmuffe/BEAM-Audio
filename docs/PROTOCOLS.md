@@ -37,7 +37,7 @@ A message between neighbours is built in layers.
 | `control` | | An addressed record: reads, answers, stream setup |
 | `relay` | `to` (Device key), `message` (an inner `control` frame) | A neighbour carries an addressed record onward to a Device it is not linked to |
 
-4. **Record.** The [gossip receiver](../src/session/gossip/ba_gossip.erl) accepts
+4. **Record.** The [gossip receiver](../src/session/gossip/swarm_gossip_receive.erl) accepts
    `digest`, `offer`, `want`, `announce`, `prune` and `fold` only from connected,
    unbanned direct peers. These sealed frames carry binary data in `record`
    without a separate record signature. For the other frames,
@@ -209,10 +209,16 @@ not explained in the code or design are marked **rationale unrecorded**.
 
 Source: [neighbour discovery](../src/session/ba_neighbours.erl),
 [direct path](../src/network/ba_direct_path.erl),
-[gossip](../src/session/gossip/ba_gossip.erl), and
+[gossip](../src/session/gossip/swarm_gossip.erl), and
 [Reception connection](../src/network/reception/ba_reception_connection.erl).
 
 ### Reads and graph collection
+
+Relays and responders retain the first incoming hop of each verified peer
+read in a [private route table](SWARM-ROUTING.md#expiry-and-cleanup).
+Each answer block must have a live matching route. Only a verified legacy
+request with different topic and payload IDs allows addressed fallback.
+Collection questions and watches retain their own routing rules.
 
 | Timing | Current value | Purpose and evidence |
 | --- | --- | --- |
@@ -246,7 +252,7 @@ work and native commands can still delay teardown. Sources:
 [stream host](../src/streams/ba_stream_host.erl) and [builder](../src/streams/ba_stream_builder.erl),
 [media session](../src/audio/io/ba_media_session.erl),
 [capture](../src/audio/io/ba_audio_capture.erl), and
-[gossip](../src/session/gossip/ba_gossip.erl).
+[gossip](../src/session/gossip/swarm_gossip.erl).
 
 ### Regression time limit
 

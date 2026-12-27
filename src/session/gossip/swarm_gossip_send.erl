@@ -44,27 +44,13 @@ forward_read(From,To,Packet,#{peers := Peers}=S) ->
             [send_datagram(P,Wire) || P <- Peers,P=/=From,P=/=To,ba_direct_path:connected(P)]
     end.
 
--ifdef(TEST).
--define(READ_ROUTE(Key,Records,S),fixture_route(Key,Records,S)).
-fixture_route(Key,_,#{read_routes := Routes}) ->
-    case swarm_read_routes:lookup(Routes,Key,utc()) of
-        {ok,Via} -> {ok,#{reply_via => Via}};
-        legacy -> error;
-        missing -> no_route
-    end;
-fixture_route(Key,Records,_) -> maps:find(Key,Records).
--else.
--define(READ_ROUTE(Key,Records,S),maps:find(Key,Records)).
--endif.
-
-%% Match both endpoints as well as the random read ID. Older requesters used
-%% an unrelated topic ID, so retain their original addressed delivery.
-send_answer(To,Author,<<"answer:",Id:32/binary,":",_/binary>>,Packet,#{records := Records}=S) ->
-    case ?READ_ROUTE({To,Author,<<"request:",Id/binary>>},Records,S) of
-        {ok,#{reply_via := Via}} when is_binary(Via) -> return_hop(Via,To,Packet,S);
-        no_route -> {error,no_read_route};
-        _ when Author=:=map_get(id,S) -> send_target(To,control(Packet),S);
-        _ -> try_direct(To,seal(control(Packet),S))
+%% Only a verified ID mismatch on a live request permits legacy fallback.
+send_answer(To,Author,<<"answer:",Id:32/binary,":",_/binary>>,Packet,#{read_routes := Routes}=S) ->
+    case swarm_read_routes:lookup(Routes,{To,Author,<<"request:",Id/binary>>},utc()) of
+        {ok,Via} -> return_hop(Via,To,Packet,S);
+        missing -> {error,no_read_route};
+        legacy when Author=:=map_get(id,S) -> send_target(To,control(Packet),S);
+        legacy -> try_direct(To,seal(control(Packet),S))
     end.
 
 relay(To,Packet) ->

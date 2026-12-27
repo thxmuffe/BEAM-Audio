@@ -1,4 +1,4 @@
--module(ba_gossip_work_tests).
+-module(swarm_gossip_work_tests).
 -include_lib("eunit/include/eunit.hrl").
 
 classification_keeps_controls_and_timing_immediate_test() ->
@@ -40,7 +40,7 @@ only_one_timer_and_stale_ticks_are_ignored_test() ->
 
 critical_cast_is_handled_while_bulk_waits_test() ->
     S=ba_gossip_work:put(report,waiting,#{context => ready}),
-    {noreply,Next}=ba_gossip:handle_cast(unknown_control,S),
+    {noreply,Next}=swarm_gossip:handle_cast(unknown_control,S),
     ?assertMatch(#{report_waiting := 1,processed := 0},ba_gossip_work:stats(Next)),cancel_tick(Next).
 
 peek_is_only_a_scheduling_hint_test() ->

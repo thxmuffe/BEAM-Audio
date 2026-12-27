@@ -1,4 +1,4 @@
-%% Experimental storage for verified incoming reads. The gossip owner holds
+%% Return routes and duplicate suppression for verified incoming reads. The gossip owner holds
 %% undefined while idle, otherwise one private table and one timer reference.
 -module(swarm_read_routes).
 -export([accept/5,lookup/3,expire/3,close/1]).

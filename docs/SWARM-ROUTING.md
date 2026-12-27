@@ -1,8 +1,10 @@
 # What a Swarm read costs
 
-**Keep the single return hop.** A [paired experiment](#compact-storage-experiment)
-cut relay ETS growth by 65% while preserving the previous peer. The comparison
-runs under `test/`. Live reads still use existing gossip storage.
+**Relays and responders now keep one compact return hop per incoming peer read.**
+The [gossip owner](../src/session/gossip/swarm_gossip.erl) manages a private
+table in each swarm. The [paired experiment](#compact-storage-experiment)
+measured 65% less relay ETS growth. The origin, collections and watches keep
+their existing storage. The baseline below describes the earlier relay path.
 
 ## Baseline on 27 December 2026
 
@@ -35,8 +37,8 @@ observations on read. Physical cleanup runs on the first store when a scan
 is due, then sets the next scan 60 seconds ahead. A quiet relay can retain
 expired entries indefinitely until another store or shutdown. With frequent
 stores, a 60-second record can survive close to 120 seconds depending on scan
-phase and clock alignment. The [return-hop lookup](../src/session/gossip/swarm_gossip_send.erl)
-reads the map directly without that expiry filter. Caller deadlines and
+phase and clock alignment. The original return-hop lookup
+read the map directly without that expiry filter. Caller deadlines and
 incoming record checks remain separate. The first new store took 11.4 ms
 including signing, sealing, opening, verification and removing 1,000 records.
 This single observation cannot isolate sweep latency.
@@ -87,23 +89,23 @@ so they do not supply a private response channel on their own.
 
 ## Compact storage experiment
 
-The [candidate](../test/swarm_read_routes.erl) is a private ETS set owned by
-one swarm's gossip process in the proposed design. The fixture acts as that
+The [route store](../src/session/gossip/swarm_read_routes.erl) is a private ETS set owned by
+one swarm's gossip process. The fixture acts as that
 owner. The usual row is `{{Author, Subject, RequestTopic}, ExpiresAt, PreviousPeer}`.
 Only mismatched legacy IDs require an extra lookup entry.
 The full packet is available during validation and forwarding. Afterwards the
-candidate retains neither packet nor decoded payload. One entry handles every
+store discards the packet and decoded payload. One entry handles every
 answer block. Deleting it after the first block would break larger replies.
 
 ### Consumer audit
 
 | Location | What needs to survive |
 |---|---|
-| A, origin | [make and sign_own](../src/session/gossip/ba_gossip.erl) consult prior values and revisions. The [reads server](../src/session/requests/ba_reads.erl) separately owns timers, callers and incomplete answers. Keep origin behaviour unchanged in the first integration, including looped-back requests from A. |
+| A, origin | [make and sign_own](../src/session/gossip/swarm_gossip.erl) consult prior values and revisions. The [reads server](../src/session/requests/ba_reads.erl) separately owns timers, callers and incomplete answers. Origin behaviour stays unchanged, including looped-back requests from A. |
 | B, relay | [keep and applied](../src/session/gossip/swarm_gossip_receive.erl) compare revisions before forwarding. Equal or older revisions cannot replace the first hop. A newer revision can. [send_answer](../src/session/gossip/swarm_gossip_send.erl) needs both endpoints and the request topic to recover that hop. |
 | C, responder | The Device handler consumes the validated payload. The reply handle binds the requester and request ID. C needs the same return lookup as B, including the case where the incoming hop is unavailable. |
-| Diagnostics | [trace_received](../src/session/gossip/ba_gossip_heard.erl) consults the previous revision before counting a trace. Preserve that decision when moving the entry, including duplicates after the bounded trace ring wraps. |
-| Other gossip | Reads are addressed, finite and excluded from river repair and durable storage. Lane replay selects infinite lifetimes. Current explicit replay callers request chat and publications. Collection questions and watches also have return hops, but use other delivery and renewal rules. Leave them in the existing store. |
+| Diagnostics | [trace_received](../src/session/gossip/ba_gossip_heard.erl) runs once when the private store accepts a new revision. Duplicates remain suppressed after the trace ring wraps. |
+| Other gossip | Reads are addressed, finite and excluded from river repair and durable storage. Lane replay selects infinite lifetimes. Current explicit replay callers request chat and publications. Collection questions and watches also have return hops, but use other delivery and renewal rules. They remain in the general store. |
 
 ### Initial paired results (before idle table release)
 
@@ -155,21 +157,21 @@ private entries pointed to A and B respectively.
 | Final block delayed past retry | A held block zero. The delayed signed final block from the old attempt left the new attempt empty. Both new blocks returned through B and completed the original lookup. |
 | Older sender with unrelated topic and payload IDs | C found no matching return entry and used the newly available direct path to A. |
 
-The test build selects the candidate only when the fixture supplies
-`read_routes`. The [receive hook](../src/session/gossip/swarm_gossip_receive.erl)
+After integration the fixture exercises the same code as the normal build.
+The [receiver](../src/session/gossip/swarm_gossip_receive.erl)
 uses the acceptance result to trace a new revision once. The existing map is
 immutable, whereas an ETS insert is already visible to a subsequent lookup.
-The [send hook](../src/session/gossip/swarm_gossip_send.erl) substitutes the route
-lookup. Signing, verification, forwarding, reassembly and retry use the real
+The [sender](../src/session/gossip/swarm_gossip_send.erl) looks up the
+return hop for every answer block. Signing, verification, forwarding, reassembly and retry use the real
 code. The fixture supplies transport endpoints and C's capability values.
 No live traffic, sustained load or p99 comparison was exercised.
 
 ### Expiry and cleanup
 
-The compact prototype uses the signed request revision plus the topic
+The compact store uses the signed request revision plus the topic
 lifetime (currently 60 seconds). The existing five-second capabilities wait
 and the lifetime of an answer block are separate. A fresh answer cannot
-extend the request. The [route lookup](../test/swarm_read_routes.erl) checks
+extend the request. The [route lookup](../src/session/gossip/swarm_read_routes.erl) checks
 the deadline before every block, even while the cleanup timer waits.
 
 | Evidence at the sender or relay | Compact behaviour |
@@ -182,7 +184,7 @@ This deliberately narrows compatibility. An intermediate peer that never
 saw the request cannot infer a legacy request from an answer alone. It will
 drop that answer, including after a restart. A live legacy responder can
 still send directly to the requester, as tested. No expired-ID history is
-needed. The general store retains its previous fallback behaviour.
+needed. Collection routing is unchanged.
 
 The first accepted read creates a private table and arms one timer for its
 expiry. A sweep deletes expired entries, checks again in five seconds if
@@ -201,8 +203,9 @@ The [timer tests](../test/swarm_read_routes_tests.erl) exercise two bursts,
 stale references, a surviving retry, and legacy ID expiry. The [forwarding
 fixture](../test/swarm_gossip_tests.erl) checks that neither a responder nor a
 relay sends a fresh answer to an expired request before or after a sweep.
-The fixture handles timeout messages. Connecting that handler to the live
-gossip process is a separate integration step.
+The `relay_owner_releases_idle_routes_test` case sends a signed read near
+expiry through the GenServer and checks that its own timer releases the
+private table without further traffic.
 
 ## Reproduce
 
@@ -211,7 +214,7 @@ The fixture takes about 66 seconds and is excluded from automatic EUnit runs.
 
 ```sh
 d=$(mktemp -d)
-erlc -Werror -o "$d" test/swarm_measure.erl test/swarm_read_routes*.erl &&
+erlc -Werror -o "$d" test/swarm_measure.erl test/swarm_read_routes_tests.erl &&
   erl -noshell -pa "$d" builds/intermediates/control/test/lib/*/ebin \
     -eval 'ok=eunit:test(swarm_read_routes_tests),ok=swarm_measure:lookup_cost(),ok=swarm_measure:run(),halt().'
 ```

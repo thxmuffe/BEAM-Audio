@@ -51,7 +51,7 @@ with_state(Peers,F) ->
     Lanes=[element(2,{ok,_}=ba_gossip_lane:start_link(Lane,none)) || {Lane,_,_} <- ba_gossip_owners:lanes()],
     flush(),
     put(envelope,crypto:strong_rand_bytes(32)),put(session,Session),
-    try F(#{id => Id,private => Key,context => C,peers => Peers,records => #{},
+    try F(#{id => Id,private => Key,context => C,peers => Peers,records => #{},read_routes => undefined,
             pending => #{},heard => #{},introductions => #{},neighbour_records => #{},banned => #{},river_packets => #{},river_fp => #{},greeting => #{},tree => ba_gossip_tree:new(),outbox => #{},waiting => #{},
             envelope => get(envelope),rejected => 0},
           {Session,InvKey,Ctx})
@@ -83,12 +83,12 @@ input(Via,Peer,Kind,Packet,S) ->
     {noreply,Next}=info(Event,S),Next.
 river(Peer,Packet,S) -> input(udp,Peer,<<"river">>,Packet,S).
 target(Peer,Packet,S) -> input(reception,Peer,<<"control">>,Packet,S).
-cast(M,S) -> {noreply,Next}=ba_gossip:handle_cast(M,S),drain(Next).
+cast(M,S) -> {noreply,Next}=swarm_gossip:handle_cast(M,S),drain(Next).
 
 %% Wire-behaviour assertions run after admitted background work. Scheduling
-%% itself is checked separately in ba_gossip_work_tests.
+%% itself is checked separately in swarm_gossip_work_tests.
 info(M,S) ->
-    {noreply,Next}=ba_gossip:handle_info(M,S),
+    {noreply,Next}=swarm_gossip:handle_info(M,S),
     Ready=drain(Next),
     case M=:=flush_outbox andalso map_size(maps:get(outbox,Ready,#{}))>0 of
         true -> info(flush_outbox,Ready);
@@ -96,7 +96,7 @@ info(M,S) ->
     end.
 drain(#{bulk := #{timer := Ref}}=S) when is_reference(Ref) ->
     erlang:cancel_timer(Ref),
-    {noreply,Next}=ba_gossip:handle_info({timeout,Ref,gossip_bulk},S),drain(Next);
+    {noreply,Next}=swarm_gossip:handle_info({timeout,Ref,gossip_bulk},S),drain(Next);
 drain(S) -> S.
 
 %% ---- Records ----------------------------------------------------------------------
@@ -801,8 +801,8 @@ promises_wait_for_the_session_test() ->
 %% it is never the author, and only reads are accepted.
 %% Drive three gossip states with real signatures and the real reads server.
 %% The test supplies the links and C's local capabilities.
-swarm_capabilities_via_one_relay_test() -> capabilities_read(general,connected).
-swarm_retry_after_relay_loss_test() -> capabilities_read(general,disconnected).
+swarm_capabilities_via_one_relay_test() -> capabilities_read(connected).
+swarm_retry_after_relay_loss_test() -> capabilities_read(disconnected).
 
 %% Both A and a relay are reachable. A missing route must not use either
 %% fallback, even when a fresh answer block outlives the read that caused it.
@@ -821,30 +821,22 @@ compact_expired_answer_test() ->
                 || Local <- [B,C]]
         end,
         Check(Routes),
-        receive {timeout,Ref,expire_read_routes} -> ok after 1000 -> error(no_cleanup) end,
-        undefined=Idle=swarm_read_routes:expire(Routes,Ref,now_ms()),
+        Timeout=receive {timeout,Ref,expire_read_routes}=Msg -> Msg after 1000 -> error(no_cleanup) end,
+        {noreply,#{read_routes := Idle}}=info(Timeout,S#{read_routes := Routes}),
+        ?assertEqual(undefined,Idle),
         Check(Idle),
         ?assertEqual([],pushed()),
         ?assertEqual(none,sent())
     end).
 
-compact_relay_test() -> capabilities_read(compact,connected).
-compact_relay_loss_test() -> capabilities_read(compact,disconnected).
-compact_missing_block_test() -> capabilities_read(compact,missing_block).
-general_missing_block_test() -> capabilities_read(general,missing_block).
-compact_legacy_test() -> capabilities_read(compact,legacy).
-general_legacy_test() -> capabilities_read(general,legacy).
-
-storage(general,S) -> S;
-storage(compact,S) -> S#{read_routes => undefined}.
+compact_missing_block_test() -> capabilities_read(missing_block).
+compact_legacy_test() -> capabilities_read(legacy).
 
 check_route(#{read_routes := T,records := Records},Key,Via) ->
     ?assertNot(maps:is_key(Key,Records)),
-    ?assertEqual({ok,Via},swarm_read_routes:lookup(T,Key,now_ms()));
-check_route(#{records := Records},Key,Via) ->
-    ?assertMatch(#{reply_via := Via},maps:get(Key,Records)).
+    ?assertEqual({ok,Via},swarm_read_routes:lookup(T,Key,now_ms())).
 
-capabilities_read(Store,LinkState) ->
+capabilities_read(LinkState) ->
     {A,AK}=device(),{B,BK}=device(),{C,CK}=device(),
     with_state([A,B,C],fun(S,{Session,InvKey,Ctx}) ->
         Endpoint=fun(Id,Key) ->
@@ -878,12 +870,13 @@ capabilities_read(Store,LinkState) ->
             end,
             Reader=cast(WireRequest,Endpoint(A,AK)),
             RouteKey={A,C,element(3,WireRequest)},
+            ?assertMatch(#{records := #{RouteKey := #{packet := _}},read_routes := undefined},Reader),
             true=ets:insert(ba_direct_path,Link),
-            Relay=hop(A,B,storage(Store,(Endpoint(B,BK))#{peers := [A,C]})),
+            Relay=hop(A,B,(Endpoint(B,BK))#{peers := [A,C]}),
             [ReturnLink]=ets:take(ba_direct_path,A),
-            Target=hop(B,C,storage(Store,Endpoint(C,CK))),
-            case {Store,LinkState} of
-                {compact,legacy} ->
+            Target=hop(B,C,Endpoint(C,CK)),
+            case LinkState of
+                legacy ->
                     Alias={A,C,element(3,Request)},
                     [legacy=swarm_read_routes:lookup(maps:get(read_routes,State),Alias,now_ms())
                      || State <- [Relay,Target]];
@@ -969,10 +962,7 @@ hop(From,To,S) ->
         {noreply,Next}=info({datagram,From,Wire},S),Next
     after 1000 -> error({missing_hop,From,To}) end.
 
-inspect_relay_remembers_first_hop_test() -> duplicate_read(general).
-compact_duplicate_test() -> duplicate_read(compact).
-
-duplicate_read(Store) ->
+inspect_relay_remembers_first_hop_test() ->
     {Reader,RK}=device(),{Target,TK}=device(),{Prev,_}=device(),{Next,_}=device(),
     with_state([Prev,Next],fun(S,{Session,InvKey,Ctx}) ->
         Id=binary:copy(<<"A">>,32),
@@ -984,9 +974,10 @@ duplicate_read(Store) ->
         end,
         Read=Relay(Reader,RK,Target,<<"request:",Id/binary>>,
                    #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"capabilities">>,<<"metrics">> => true}),
-        {noreply,Seen}=info({datagram,Prev,Read},storage(Store,S)),
+        {noreply,Seen}=info({datagram,Prev,Read},S),
         ?assertMatch([{[Next],#{<<"kind">> := <<"relay">>}}],pushed()),
         ?assertMatch(#{received := 1},ba_gossip_heard:trace_stats()),
+        ?assertNot(ets:member(ba_gossip,{Reader,Target,<<"request:",Id/binary>>})),
         %% Evict the first trace from the 512-entry ring. Only the request
         %% store can recognise the duplicate from a different neighbour now.
         [ba_gossip_heard:trace_received(#{author => Target,subject => Reader,
@@ -1454,9 +1445,9 @@ session_setting_overtakes_queued_reporting_test() ->
     with_state(fun(S,_) ->
         Topic= <<"collect_request:",(binary:copy(<<"A">>,32))/binary>>,
         Value=#{<<"kind">> => <<"devices">>,<<"expires_ms">> => now_ms()+10000},
-        {noreply,Queued}=ba_gossip:handle_cast({make,session,Topic,Value},S),
+        {noreply,Queued}=swarm_gossip:handle_cast({make,session,Topic,Value},S),
         ?assertMatch(#{report_waiting := 1,processed := 0},ba_gossip_work:stats(Queued)),
-        {noreply,Changed}=ba_gossip:handle_cast(
+        {noreply,Changed}=swarm_gossip:handle_cast(
             {make,session,<<"session_name">>,#{<<"name">> => <<"Current">>}},Queued),
         ?assertEqual(#{get(session) => #{<<"name">> => <<"Current">>}},ba_gossip:values(<<"session_name">>)),
         ?assertMatch(#{report_waiting := 1,processed := 0},ba_gossip_work:stats(Changed)),
@@ -1577,9 +1568,33 @@ new_path_does_not_settle_when_first_comparison_is_lost_test() ->
         ?assertEqual(#{<<"peers">> => [],<<"omitted">> => 0},ba_gossip_river:synchronization(Closed))
     end).
 
+%% Exercise the real owner mailbox with a signed read near its expiry.
+relay_owner_releases_idle_routes_test() ->
+    {C,_}=device(),
+    with_state([C],fun(S,{Session,InvKey,Ctx}) ->
+        Server=proc_lib:spawn(fun() -> gen_server:enter_loop(swarm_gossip,[],S) end),
+        try
+            {A,Key,Context}=signer(Session,InvKey,Ctx),
+            Id=ba_hex:random(16),Topic= <<"request:",Id/binary>>,
+            Read=#{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"capabilities">>,<<"metrics">> => false},
+            #{lifetime := Life}=ba_gossip_record:topic(Topic),
+            Packet=ba_gossip_record:sign(Context,A,Key,{C,Topic,Read},now_ms()-Life+500),
+            Wire=seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(C)},
+                        <<"message">> => swarm_gossip_send:control(Packet)}),
+            Server!{datagram,A,Wire},
+            receive {udp,C,_} -> ok after 1000 -> error(no_forward) end,
+            #{read_routes := {Table,Ref},records := Records}=sys:get_state(Server),
+            ?assertEqual(Server,ets:info(Table,owner)),
+            ?assertNot(maps:is_key({A,C,Topic},Records)),
+            receive after erlang:read_timer(Ref)+50 -> ok end,
+            ?assertMatch(#{read_routes := undefined},sys:get_state(Server)),
+            ?assertEqual(undefined,ets:info(Table))
+        after gen_server:stop(Server) end
+    end).
+
 live_gossip_timers_retry_and_stop_after_matching_reply_test() ->
     with_state([<<"B">>],fun(Origin,_) ->
-        Server=proc_lib:spawn(fun() -> gen_server:enter_loop(ba_gossip,[],Origin) end),
+        Server=proc_lib:spawn(fun() -> gen_server:enter_loop(swarm_gossip,[],Origin) end),
         try
             Server!{path_connected,<<"B">>},
             receive {udp,<<"B">>,_} -> ok after 1000 -> error(no_initial_comparison) end,
