@@ -99,7 +99,8 @@ spec(Root) ->
             help => "Direct neighbour paths use only TURN relays (tests the relay). Applies when this starts the Device."}],
           handler => fun(A) -> ba_cli_monitor:run(A,Root) end},
       "web" => #{arguments => [#{name => assets,long => "-assets",type => string},
-          #{name => web_port,long => "-web-port",type => {integer,[{min,0},{max,65535}]},default => 8766},
+          #{name => web_port,long => "-web-port",type => {integer,[{min,0},{max,65535}]},
+            help => "The web service's port: 8766 unless it already runs on another."},
           #{name => no_open,long => "-no-open",action => {store,true},default => false}],
           help => "Start the standard Device with the web service (if it is not running), print its URL and open it.",
           handler => fun(A) -> web(A,Root) end},
@@ -274,11 +275,21 @@ web(A,Root) ->
         _ -> ok
     end,
     #{<<"managed">> := Managed}=request(Name,#{<<"method">> => <<"snapshot">>}),
+    %% A running web service keeps the assets and port that nobody asks to change.
+    Asked=maps:from_list([{<<"assets">>,web_assets(A,Root)} || is_map_key(assets,A) orelse os:getenv("BA_WEB_ASSETS")=/=false]
+                         ++[{<<"port">>,Port} || {ok,Port} <- [maps:find(web_port,A)]]),
     URL=case Managed of
+        #{<<"web_url">> := Running} when is_binary(Running),Asked=:=#{} -> Running;
         #{<<"can_start_web">> := true} ->
-            Dir=filename:absname(web_assets(A,Root)),
-            Reply=request(Name,#{<<"method">> => <<"start_web">>,<<"assets">> => list_to_binary(Dir),
-                                 <<"port">> => maps:get(web_port,A,8766)}),
+            Web=case Managed of
+                #{<<"web_url">> := Running} when is_binary(Running) -> Asked;
+                _ -> #{<<"assets">> => web_assets(A,Root),<<"port">> => maps:get(web_port,A,8766)}
+            end,
+            Request=case Web of
+                #{<<"assets">> := Dir} -> Web#{<<"assets">> := list_to_binary(filename:absname(Dir))};
+                _ -> Web
+            end,
+            Reply=request(Name,Request#{<<"method">> => <<"start_web">>}),
             case maps:get(<<"error">>,Reply,null) of
                 null -> maps:get(<<"web_url">>,maps:get(<<"managed">>,Reply));
                 Error -> fail(1,Error)

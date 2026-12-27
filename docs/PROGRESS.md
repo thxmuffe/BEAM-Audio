@@ -1,5 +1,20 @@
 # Current implementation and validation
 
+## Windows after the folder split (2026-12-27)
+
+`beamaudio.cmd`, Reception's version script and AVOIN's `Start Web UI.cmd` still
+named the old `src/` folder, so on Windows no CLI Device started and Reception
+showed the version "unknown". Two faults in the core came up behind that:
+
+- Joining a Session just after closing it was refused as an invalid invitation
+  while the close was still going on in the background. The join now waits for it.
+- `beamaudio ui` without options moved a running web service to port 8766 and the
+  core pages. It now keeps the port and assets that nobody asks to change.
+
+`session-volume-integration.py` needs Xcode and is now registered as macOS only.
+Builds from before the split leave old modules in `builds/`, which the
+dependency check reports; a clean build removes them.
+
 ## First Session of a fresh install (2026-12-27)
 
 The Device tells its UI whether it has ever known a Session

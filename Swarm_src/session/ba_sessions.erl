@@ -148,8 +148,8 @@ handle_call({request,Command},From,#{tabs := Tabs}=S) ->
                 {replace,Selected,Start,Rewritten} ->
                     Job=#{kind => replace,ids => [Id,Selected],id => Selected,old => Id,start => Start,
                           from => From,command => Rewritten},
-                    Trees=whereis(ba_session_trees_sup),
-                    {noreply,work(Job,fun() -> replace_session(Trees,Id,Selected,Start) end,S)}
+                    Trees=whereis(ba_session_trees_sup),Closing=closing(Selected,S),
+                    {noreply,work(Job,fun() -> finished(Closing),replace_session(Trees,Id,Selected,Start) end,S)}
             end
     end;
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
@@ -172,6 +172,9 @@ finish_request(Id,Reply,Command,#{tabs := Tabs}=S) ->
 
 busy(Id,#{jobs := Jobs}) ->
     lists:any(fun(#{ids := Ids}) -> lists:member(Id,Ids) end,maps:values(Jobs)).
+%% The workers still leaving and stopping a Session whose tab is already closed.
+closing(Id,#{jobs := Jobs}) -> [Pid || #{kind := close,ids := Ids,pid := Pid} <- maps:values(Jobs),lists:member(Id,Ids)].
+finished(Pids) -> [receive {'DOWN',Ref,process,_,_} -> ok end || Ref <- [monitor(process,Pid) || Pid <- Pids]],ok.
 work(Job,Work,#{jobs := Jobs}=S) ->
     {Pid,Ref}=spawn_opt(fun() -> exit({work_result,Work()}) end,[link,monitor]),
     Owned=case Job of
@@ -269,7 +272,8 @@ prepare(Id,#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Comman
     try
         {_,#{<<"session">> := Target,<<"receptions">> := URLs}}=ba_invitation:parse_invitation(Link),
         true=lists:member(maps:get(<<"reception">>,Command,hd(URLs)),URLs),
-        false=busy(Target,S),
+        %% A Session closed a moment ago may be joined again: the join waits for its close.
+        false=busy(Target,S#{jobs := maps:filter(fun(_,#{kind := Kind}) -> Kind=/=close end,maps:get(jobs,S))}),
         Existing=[Slot || #{id := Slot}=D <- Tabs,maps:get(session,D,null)=:=Target orelse Slot=:=Target],
         case Existing of
             [Id|_] -> {ready,Id};

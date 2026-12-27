@@ -242,8 +242,16 @@ request_timeout(_) -> 20000.
 
 %% Only the local Device owner can start the optional application. Resolve
 %% executable code from the Device's own installation, never from the request.
-start_web(Root,Options) ->
-    case Options of
+%% A running service keeps what the request leaves out.
+start_web(Root,Request) ->
+    Current=case whereis(ba_device_web_sup) of
+        undefined -> #{};
+        _ -> case application:get_env(ba_device_web,options,#{}) of
+            #{assets := Dir,port := Now} -> #{<<"assets">> => list_to_binary(Dir),<<"port">> => Now};
+            _ -> #{}
+        end
+    end,
+    case maps:merge(Current,Request) of
         #{<<"assets">> := Assets,<<"port">> := Port}
                 when is_binary(Assets),is_integer(Port),Port>=0,Port=<65535 ->
             ensure_web(Root,filename:absname(binary_to_list(Assets)),Port);

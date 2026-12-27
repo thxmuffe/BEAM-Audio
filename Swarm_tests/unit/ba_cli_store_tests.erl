@@ -36,7 +36,8 @@ reserve_test() ->
 
 existing_default_identity_test() ->
     Old=os:getenv("BA_CLI_HOME"),
-    Home=filename:join("/tmp","ba-cli-rename-"++integer_to_list(erlang:unique_integer([positive]))),
+    %% As the store returns it: on Windows an absolute path names its drive.
+    Home=filename:absname("/tmp/ba-cli-rename-"++integer_to_list(erlang:unique_integer([positive]))),
     os:putenv("BA_CLI_HOME",Home),
     try
         Legacy=filename:join(Home,"OpenSound"),

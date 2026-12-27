@@ -1607,7 +1607,8 @@ browser (`--no-open` skips that; `--web-port N` picks another port). By default 
 `builds/webapp/assets`. Use `--assets` or `BA_WEB_ASSETS` for another frontend. On a running
 Device, `beamaudio ui` starts the web application in place or reopens its existing
 URL. When the requested asset directory or port differs, the CLI restarts only
-the web service to apply it; the Device itself keeps running. Run
+the web service to apply it; the Device itself keeps running. What you leave out
+stays as it is. Run
 `beamaudio monitor` to see what it is doing.
 
 ## Session diagnostics

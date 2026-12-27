@@ -58,11 +58,12 @@ def main():
                 result = call('send', text='/calibrate')
                 assert result.returncode != 0, 'Calibration ignored denied permissions'
                 error = json.loads(result.stderr)['error']
-                assert 'calibration permissions' in error.lower(), error
+                assert error == 'Calibration is disabled.', error
                 session_round = cli('--calibrate', '--all', '--devicename', 'hardware-check')
                 assert session_round.returncode != 0, 'CLI calibration ignored denied permissions'
-                assert 'calibration permissions' in json.loads(session_round.stderr)['error'].lower()
-                print('PASS: /calibrate reaches platform-independent permissions; hardware was not opened', flush=True)
+                error = json.loads(session_round.stderr)['error']
+                assert error == 'Calibration is disabled.', error
+                print('PASS: /calibrate respects a denied calibration policy; hardware was not opened', flush=True)
             finally:
                 stopped = cli('stop', 'device', '--devicename', 'hardware-check', '--timeout', '10s')
                 if stopped.returncode:
