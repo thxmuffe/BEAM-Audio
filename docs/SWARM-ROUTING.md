@@ -1,9 +1,8 @@
 # What a Swarm read costs
 
-**Keep the single return hop for now.** The larger opportunity is to separate
-short-lived reads from shared gossip storage. A relay needs to recognise the
-request and know where to send an answer. Retaining the entire signed request
-in both the gossip process and its shared ETS table deserves a closer look.
+**Keep the single return hop.** A [paired experiment](#compact-storage-experiment)
+cut relay ETS growth by 65% while preserving the previous peer. The comparison
+runs under `test/`. Live reads still use existing gossip storage.
 
 ## Baseline on 27 December 2026
 
@@ -86,16 +85,74 @@ path alone leaves full records behind if requests still use current gossip.
 GossipSub, Plumtree and HyParView address dissemination or neighbour selection,
 so they do not supply a private response channel on their own.
 
-## Next experiment
+## Compact storage experiment
 
-Audit who reads stored request records at origin, relay and responder. Compare
-a compact, independently expiring entry against the baseline under identical
-bursts. Keep the signature checks, first-arrival duplicate suppression, retry
-IDs, old-peer behaviour and Device consent. Check quiet expiry, dropped final
-blocks, simultaneous retries and B leaving. Measure retained bytes, cleanup
-time and p99 completion alongside missing replies. Keep existing routing until
-the comparison is convincing. For a third arm, test Iroh with an already
-known C, including the case where only the original neighbour graph works.
+The [candidate](../test/swarm_read_routes.erl) is a private ETS set owned by
+one swarm's gossip process in the proposed design. The fixture acts as that
+owner. Its only row is `{{Author, Subject, RequestTopic}, Revision, PreviousPeer}`.
+The full packet is available during validation and forwarding. Afterwards the
+candidate retains neither packet nor decoded payload. One entry handles every
+answer block. Deleting it after the first block would break larger replies.
+
+### Consumer audit
+
+| Location | What needs to survive |
+|---|---|
+| A, origin | [make and sign_own](../src/session/gossip/ba_gossip.erl) consult prior values and revisions. The [reads server](../src/session/requests/ba_reads.erl) separately owns timers, callers and incomplete answers. Keep origin behaviour unchanged in the first integration, including looped-back requests from A. |
+| B, relay | [keep and applied](../src/session/gossip/ba_gossip_receive.erl) compare revisions before forwarding. Equal or older revisions cannot replace the first hop. A newer revision can. [send_answer](../src/session/gossip/ba_gossip_send.erl) needs both endpoints and the request topic to recover that hop. |
+| C, responder | The Device handler consumes the validated payload. The reply handle binds the requester and request ID. C needs the same return lookup as B, including the case where the incoming hop is unavailable. |
+| Diagnostics | [trace_received](../src/session/gossip/ba_gossip_heard.erl) consults the previous revision before counting a trace. Preserve that decision when moving the entry, including duplicates after the bounded trace ring wraps. |
+| Other gossip | Reads are addressed, finite and excluded from river repair and durable storage. Lane replay selects infinite lifetimes. Current explicit replay callers request chat and publications. Collection questions and watches also have return hops, but use other delivery and renewal rules. Leave them in the existing store. |
+
+### Paired results
+
+Both stores received the same verified rows in one run on 64-bit OTP 29.
+The fixture looked up each new route and checked that it returned A. The
+private table has no second process map. The figures below compare ETS growth
+above each table's own empty size, excluding the existing process map.
+
+| Stage | General gossip ETS | Private routes ETS | Rows, general / private |
+|---|---:|---:|---:|
+| 500 first attempts | 530,488 B | 190,488 B | 500 / 500 |
+| 500 retries, then caller timeout | 1,042,488 B | 362,488 B | 1,000 / 1,000 |
+| Idle at 65.03 s | 1,042,488 B | 18,488 B | 1,000 / 0 |
+| First subsequent write | 19,512 B | 18,832 B | 1 / 1 |
+
+The private table itself initially cost 2,496 bytes. Including that fixed
+cost, the peak saving against growth of an already running gossip table was
+677,504 bytes. After cleanup the private table still occupied 20,984 bytes.
+For a very small swarm the additional table can cost more than it saves.
+Measure lazy creation and dropping an empty table before adopting it.
+
+The fixture scheduled one sweep 60 seconds after the first arrival and
+another five seconds later while entries remained. The first removed one row
+in 910 µs and the second removed 999 in 1,166 µs. General storage still held
+all 1,000 until the next write. That write took 11,476 µs including packet
+processing and both storage paths. These timings measure different operations.
+Repeated full scans under sustained load remain unmeasured.
+
+The [isolated lookup comparison](../test/ba_swarm_measure.erl) used 1,000
+keys and fresh copies for queries. Two batches of 100,000 hits each took
+9.79–9.90 ms for the existing map lookup and 14.83–15.01 ms for private ETS
+including a clock read and lifetime check. The difference was about 51 ns
+per hit. This measures a local lookup only. Neither networking nor end-to-end
+p99 latency was measured.
+
+### Integration decision
+
+Keep this isolated until a paired A–B–C test exercises actual forwarding.
+Insert after authentication, ban and freshness checks and before forwarding or
+delivery. Limit the change to incoming peer reads. Test a duplicate through a
+different neighbour, a missing final block, retry via another path and a quiet
+swarm. Compare traces, completion rates and p99 with the original path.
+
+The candidate rejects a lookup at revision + 60 seconds even before sweeping.
+Today a physically retained row can still supply a hop after that boundary.
+Treat expiry explicitly when integrating. Avoid accidentally turning expired
+routes into the compatibility fallback for older peers. Preserve the existing
+record lifetime from the protocol definition and re-arm cleanup on each new
+burst. The [focused tests](../test/swarm_read_routes_tests.erl) cover revision
+ordering, endpoint isolation, expiry and independent retry IDs.
 
 ## Reproduce
 
@@ -104,7 +161,7 @@ The fixture takes about 66 seconds and is excluded from automatic EUnit runs.
 
 ```sh
 d=$(mktemp -d)
-erlc -Werror -o "$d" test/ba_swarm_measure.erl &&
+erlc -Werror -o "$d" test/ba_swarm_measure.erl test/swarm_read_routes*.erl &&
   erl -noshell -pa "$d" builds/intermediates/control/test/lib/*/ebin \
-    -eval 'ok=ba_swarm_measure:run(),halt().'
+    -eval 'ok=eunit:test(swarm_read_routes_tests),ok=ba_swarm_measure:lookup_cost(),ok=ba_swarm_measure:run(),halt().'
 ```

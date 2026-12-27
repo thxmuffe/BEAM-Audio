@@ -1,7 +1,7 @@
-%% Opt-in unit fixture. Run in an isolated VM as described in docs/SWARM-READ.md.
+%% Opt-in unit fixture. Run in an isolated VM as described in docs/SWARM-ROUTING.md.
 %% Let real request timers and the gossip retention window elapse.
 -module(ba_swarm_measure).
--export([run/0]).
+-export([run/0,lookup_cost/0]).
 
 run() ->
     N=500,
@@ -10,7 +10,8 @@ run() ->
     A=binary:encode_hex(Pub),C=ba_hex:random(32),Session=ba_hex:random(16),
     {Inv,IK}=ba_authentication:invitation_key(ba_hex:random(16)),
     Context=#{session => Session,invitation => Inv,join => ba_authentication:join(Session,A,IK)},
-    S=#{records => #{},river_packets => #{},river_fp => #{},context => Context,
+    Routes=swarm_read_routes:new(),
+    S=#{routes => Routes,empty_words => ets:info(Routes,memory),records => #{},river_packets => #{},river_fp => #{},context => Context,
         envelope => crypto:strong_rand_bytes(32)},
     Options=[protected,set,{read_concurrency,true}],
     Table=ets:new(ba_gossip,[named_table|Options]),
@@ -30,7 +31,10 @@ run() ->
     {[],[]}=sample(timeout,T,Server,Second,Plain,Base),
     []=[X || X <- Timers++Remaining,erlang:read_timer(X)=/=false],
     []=[P || P <- Workers,is_process_alive(P)],
-    timer:sleep(61000),
+    true=2*N=:=ets:info(Routes,size),
+    %% The owner handles expiry even if no more casts arrive.
+    drain_routes(Routes,T),
+    0=ets:info(Routes,size),
     [{K,#{topic := Topic}}|_]=maps:to_list(maps:get(records,Second)),
     []=ba_gossip_table:records(Topic),
     true=ets:member(Table,K),
@@ -40,6 +44,7 @@ run() ->
     1=map_size(maps:get(records,Final)),1=ets:info(Table,size),
     io:format("next store incl signing, sealing, checking and cleanup ~p us~n",[Micros]),
     sample(next_store,T,Server,Final,Plain,Base),
+    ets:delete(Routes),
     gen_server:stop(Server),unregister(ba_gossip),ets:delete(Table),ets:delete(Plain),ok.
 
 %% Capture the same casts the origin gossip server would sign. Model one
@@ -57,14 +62,30 @@ batch(N,A,Key,Plain,#{context := Ctx,envelope := Envelope}=S) ->
     {ok,R}=ba_gossip_record:check(Packet,Ctx,Now),
     K={maps:get(author,R),maps:get(subject,R),maps:get(topic,R)},Row=R#{packet => Packet},
     ets:insert(Plain,{K,Row}),
+    Routes=maps:get(routes,S),
+    accepted=swarm_read_routes:accept(Routes,K,maps:get(revision,R),A),
+    {ok,A}=swarm_read_routes:lookup(Routes,K,Now),
     case map_size(maps:get(records,S)) of
-        0 -> io:format("signed ~p backing ~p relay ~p direct ~p bytes~n",
+        0 ->
+            erlang:send_after(60000,self(),{expire,Routes}),
+            io:format("signed ~p backing ~p relay ~p direct ~p bytes~n",
               [byte_size(Packet),binary:referenced_byte_size(Packet),byte_size(Wire),byte_size(ba_gossip_send:seal(Frame,S))]);
         _ -> ok
     end,
     batch(N-1,A,Key,Plain,ba_gossip_table:store(K,Row#{reply_via => A},S)).
 
-sample(Stage,T,Server,#{records := Records},Plain,Base) ->
+drain_routes(Routes,T) ->
+    receive {expire,Routes} ->
+        Now=erlang:system_time(millisecond),
+        {Us,Gone}=timer:tc(swarm_read_routes,sweep,[Routes,Now]),
+        io:format("~p ms compact sweep ~p rows in ~p us~n",[erlang:monotonic_time(millisecond)-T,Gone,Us]),
+        case ets:info(Routes,size) of
+            0 -> ok;
+            _ -> erlang:send_after(5000,self(),{expire,Routes}),drain_routes(Routes,T)
+        end
+    after 62000 -> error(missing_sweep) end.
+
+sample(Stage,T,Server,#{records := Records,routes := Routes,empty_words := Empty},Plain,Base) ->
     Ms=erlang:monotonic_time(millisecond)-T,
     #{waiting := W}=sys:get_state(Server),
     Timers=[Timer || #{timers := Ts} <- maps:values(W), Timer <- Ts],
@@ -76,6 +97,8 @@ sample(Stage,T,Server,#{records := Records},Plain,Base) ->
     io:format("~p ~p ms waiting ~p term ~p B live timers ~p monitors ~p workers ~p B records ~p ETS rows ~p delta ~p B~n",
         [Stage,Ms,map_size(W),Size(W),length([X || X <- Timers,erlang:read_timer(X)=/=false]),
          length(Monitors),WorkerBytes,map_size(Records),ets:info(ba_gossip,size),(ets:info(ba_gossip,memory)-Base)*Word]),
+    io:format("compact rows ~p delta ~p B (empty table ~p B)~n",
+        [ets:info(Routes,size),(ets:info(Routes,memory)-Empty)*Word,Empty*Word]),
     case Stage of
         retry ->
             [{K,R}|_]=maps:to_list(Records),
@@ -85,3 +108,22 @@ sample(Stage,T,Server,#{records := Records},Plain,Base) ->
         _ -> ok
     end,
     {Workers,Timers}.
+
+%% Isolate the per-block lookup. Use fresh copies of the keys, as a decoded
+%% answer does, and alternate the order to reduce warm-up bias.
+lookup_cost() ->
+    Routes=swarm_read_routes:new(),
+    A=ba_hex:random(32),C=ba_hex:random(32),Now=erlang:system_time(millisecond),
+    Keys=[{A,C,<<"request:",(ba_hex:random(16))/binary>>} || _ <- lists:seq(1,1000)],
+    Records=maps:from_keys(Keys,#{reply_via => A,revision => Now}),
+    [accepted=swarm_read_routes:accept(Routes,K,Now,A) || K <- Keys],
+    Queries=binary_to_term(term_to_binary(Keys)),
+    Map=fun(K) -> #{reply_via := Hop}=maps:get(K,Records),Hop end,
+    Compact=fun(K) -> {ok,Hop}=swarm_read_routes:lookup(Routes,K,erlang:system_time(millisecond)),Hop end,
+    lists:foreach(fun({Name,F}) ->
+        {Us,ok}=timer:tc(fun() ->
+            lists:foreach(fun(_) -> lists:foreach(fun(K) -> A=F(K) end,Queries) end,lists:seq(1,100))
+        end),
+        io:format("~p 100000 lookups ~p us~n",[Name,Us])
+    end,[{map,Map},{compact,Compact},{compact,Compact},{map,Map}]),
+    ets:delete(Routes),ok.

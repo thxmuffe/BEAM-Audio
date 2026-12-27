@@ -2,11 +2,11 @@
 
 ## Now
 
-The [A–B–C read](SWARM-READ.md) now uses Swarm at both ends. The
-[unanswered retry baseline and library comparison](SWARM-ROUTING.md)
-suggest keeping the previous hop. Next in step 2, audit which consumers
-need full read records before comparing compact storage and idle expiry.
-Keep the wire and live routing unchanged during that comparison.
+The [paired storage experiment](SWARM-ROUTING.md#compact-storage-experiment)
+kept the first return hop and reduced relay ETS growth by 65%. Next in step 2,
+compare the two stores in the A–B–C forwarding fixture. Include duplicate
+tracing, a missing final block, relay loss, late replies and legacy fallback.
+Keep origin reads, collection watches and live routing unchanged for this check.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.

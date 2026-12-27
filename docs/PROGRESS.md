@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Temporary read storage comparison (2026-12-27)
+
+[Compared existing and private ETS storage](SWARM-ROUTING.md#compact-storage-experiment)
+using the same 1,000 verified attempts. ETS growth fell from 1,042,488 to
+362,488 bytes. All private rows expired while idle. The empty table retained
+20,984 bytes. The private lookup including expiry cost about 51 ns more per
+hit in a local microbenchmark. Two focused EUnit tests passed and the fixture
+compiled with warnings as errors. No live routing, wire or audio change.
+The candidate has not carried real replies.
+
 ## Outstanding reads and relay storage (2026-12-27)
 
 The [opt-in measurement](SWARM-ROUTING.md) compiled with warnings as errors
