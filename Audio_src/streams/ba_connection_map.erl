@@ -18,14 +18,15 @@ session() -> collect_session(2000,10000,neighbours).
 collect_session(Idle,Max,Limit) ->
     case ba_join:published() of
         #{session := #{state := authorized}=Status} ->
-            Ref=start_collect(Idle,Max,Limit),
-            case ba_quiescence:collect(devices,Idle,Max,case Limit of N when is_integer(N) -> N;_ -> infinity end) of
-            {ok,Present} -> case finish_collect(Ref) of
-                {ok,Graph} -> {ok,assemble(Graph,Present,Status)};
-                Error -> Error
-            end;
-            Error ->
-                {Pid,Monitor,_}=Ref,unlink(Pid),exit(Pid,kill),erlang:demonitor(Monitor,[flush]),Error
+            Graph=start_collect(Idle,Max,Limit),
+            {ok,Names}=swarm:request(swarm:current(),devices,#{idle_ms => Idle,timeout_ms => Max,
+                until => case Limit of neighbours -> infinity;_ -> Limit end}),
+            %% Take both answers, also when one failed: nothing stays in the mailbox.
+            case {finish_collect(Graph),swarm:await(Names)} of
+                {{ok,Reported},{ok,Present}} ->
+                    {ok,assemble(Reported,[{swarm:peer_id(P),Name} || {P,#{name := Name}} <- Present],Status)};
+                {{error,_}=Error,_} -> Error;
+                {_,Error} -> Error
             end;
         _ -> {error,no_authorized_membership}
     end.
@@ -37,7 +38,7 @@ partial() ->
         #{session := #{state := authorized}=Status} ->
             #{graph := Rows,devices := Present}=ba_quiescence:partial(),
             case merge([Snap || #{snapshot := Snap} <- Rows]) of
-                {ok,Graph} -> {ok,assemble(Graph,Present,Status)};
+                {ok,Graph} -> {ok,assemble(Graph,[{Id,Name} || #{id := Id,name := Name} <- Present],Status)};
                 Error -> Error
             end;
         _ -> {error,no_authorized_membership}
@@ -57,8 +58,7 @@ watched(Interval,Lease) ->
     end.
 
 assemble(Graph,Present,Status) ->
-    Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Present]),
-    with_local_levels(with_presence(Graph,Names,maps:get(participants,Status,[])),ba_authentication:device_id()).
+    with_local_levels(with_presence(Graph,maps:from_list(Present),maps:get(participants,Status,[])),ba_authentication:device_id()).
 
 %% A caller can request a fixed collection window. Every call starts from
 %% empty collector state; no Session-wide reports are retained between calls.
@@ -94,24 +94,12 @@ mark_late(Levels,Speakers) ->
 %% Done when every Device a report names as a neighbour has reported too, else at Max.
 start_collect(Idle,Max) -> start_collect(Idle,Max,neighbours).
 start_collect(Idle,Max,Limit) ->
-    Parent=self(),
-    {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() ->
-        Result=try ba_quiescence:collect(monitor_graph,Idle,Max,Limit)
-               catch _:_ -> {error,connection_graph_unavailable} end,
-        Parent!{connection_snapshots,self(),Result}
-    end),
-    {Pid,Ref,erlang:monotonic_time(millisecond)+Max+2000+ba_collection_limits:wait_ms()}.
+    {ok,Ref}=swarm:request(swarm:current(),monitor_graph,#{idle_ms => Idle,timeout_ms => Max,until => Limit}),Ref.
 
-finish_collect({Pid,Ref,Deadline}) ->
-    receive
-        {connection_snapshots,Pid,{ok,Rows}} ->
-            unlink(Pid),erlang:demonitor(Ref,[flush]),
-            merge([Snap || #{snapshot := Snap} <- Rows]);
-        {connection_snapshots,Pid,{error,Reason}} ->
-            unlink(Pid),erlang:demonitor(Ref,[flush]),{error,Reason};
-        {'DOWN',Ref,process,_,_} -> {error,connection_graph_unavailable}
-    after max(0,Deadline-erlang:monotonic_time(millisecond)) ->
-        unlink(Pid),erlang:demonitor(Ref,[flush]),exit(Pid,kill),{error,timeout}
+finish_collect(Ref) ->
+    case swarm:await(Ref) of
+        {ok,Replies} -> merge([Snap || {_,#{snapshot := Snap}} <- Replies]);
+        Error -> Error
     end.
 
 with_presence(#{devices := Devices,neighbour_graph := #{nodes := Neighbours}=NeighbourGraph,

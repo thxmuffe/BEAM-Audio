@@ -1,5 +1,21 @@
 # Current implementation and validation
 
+## Asking the whole swarm (2026-12-27)
+
+`swarm:request/3` asks one peer or the whole swarm ([interface](SWARM.md)). The
+connection graph, Monitor, Device list and Session report all use it. Each Device now answers at a
+random moment within a window that grows with the Session. The wire is unchanged.
+
+With every gossip queue made ten times slower, to imitate about 1,000 Devices with
+100, 48 to 67 of 101 Devices reported without spreading and all 101 in each of
+five rounds with it, with no packet dropped or expired. A graph of three Devices
+takes about 2.2 seconds.
+
+The 100-Device load test gives all 101 reports, but its sound check is at this
+Mac's limit: listeners re-request too many audio packets while the CPU is at 100%.
+Today it failed in 2 of 5 full runs with the change and 1 of 4 without. With 60
+Devices both pass and no packet is lost.
+
 ## Windows after the folder split (2026-12-27)
 
 `beamaudio.cmd`, Reception's version script and AVOIN's `Start Web UI.cmd` still

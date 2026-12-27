@@ -426,7 +426,10 @@ command(monitor,R) ->
     Options=maps:with([<<"die_off_ms">>,<<"t_max_ms">>,<<"levels">>,<<"peer_limit">>,<<"full_graph">>],R),
     {ok,ba_monitor:snapshot(Options#{metrics => maps:get(<<"metrics">>,R,false)})};
 command(session_devices,R) ->
-    ba_quiescence:collect(devices,maps:get(<<"die_off_ms">>,R,2000),maps:get(<<"t_max_ms">>,R,10000));
+    case swarm:ask(devices,#{idle_ms => maps:get(<<"die_off_ms">>,R,2000),timeout_ms => maps:get(<<"t_max_ms">>,R,10000)}) of
+        {ok,Known} -> {ok,[Row#{id => swarm:peer_id(Peer)} || {Peer,Row} <- Known]};
+        Error -> Error
+    end;
 command(readiness,R) ->
     Snapshot=ba_device_state:snapshot(),
     {ok,readiness(Snapshot#{audio := ba_stream_host:diagnostic_snapshot()},maps:get(<<"previous">>,R,#{}))};

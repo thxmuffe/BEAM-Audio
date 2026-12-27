@@ -28,8 +28,9 @@ collect(R) ->
          andalso is_binary(Only) andalso ba_session_scope:current() of
         Session when is_binary(Session) ->
             Deadline=erlang:monotonic_time(millisecond)+?BUDGET_MS,
-            case ba_quiescence:collect(devices,2000,10000) of
-                {ok,Known} ->
+            case swarm:ask(devices,#{idle_ms => 2000,timeout_ms => 10000}) of
+                {ok,Replies} ->
+                    Known=[Row#{id => swarm:peer_id(Peer)} || {Peer,Row} <- Replies],
                     Start=string:uppercase(Only),
                     case [D || #{id := Id}=D <- Known,string:prefix(Id,Start)=/=nomatch] of
                         Asked when Only=:= <<>>;length(Asked)=:=1 ->

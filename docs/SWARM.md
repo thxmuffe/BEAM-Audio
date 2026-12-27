@@ -7,8 +7,22 @@ and the [extraction plan](PLAN.md#extracting-swarm).
 
 The [first implemented peer read](SWARM-READ.md) uses `current/0`, `peer/2`,
 `peer_id/1`, `request/3` and `reply/2` with the existing read protocol. The
-receiving adapter creates the opaque handle with `reply_handle/1`. The examples
-below describe the target API. Join and group requests remain proposals.
+receiving adapter creates the opaque handle with `reply_handle/1`.
+
+The whole swarm can be asked too. Each Device heard gives one reply event when the
+collection ends, and a final event says how it ended:
+
+```erlang
+{ok, Ref} = swarm:request(swarm:current(), devices, #{idle_ms => 2000, timeout_ms => 10000}),
+%% {swarm, Ref, {reply, Peer, #{name := Name}}} ..., then {swarm, Ref, {done, ok}}
+{ok, Replies} = swarm:await(Ref).   % or wait for all of them
+%% swarm:ask(devices, Options) does both for the current swarm.
+```
+
+The questions are those of the existing collection: `devices`, `monitor` and
+`monitor_graph`. The connection graph, Monitor, Device list and Session report use this call. A result can be partial,
+and it does not say who is missing. The examples below describe the target API.
+Join and other groups remain proposals.
 
 ## One addressing model
 

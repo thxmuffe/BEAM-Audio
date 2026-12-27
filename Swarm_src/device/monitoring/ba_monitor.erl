@@ -43,12 +43,12 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     end,
     {ReadRows,Present,CollectionError}=case maps:get(state,Session) of
         authorized ->
-            case ba_quiescence:collect(monitor,Idle,Max,
-                case GraphRead of undefined -> reply_limit(Limit);_ -> infinity end) of
+            case swarm:ask(monitor,#{idle_ms => Idle,timeout_ms => Max,
+                until => case GraphRead of undefined -> reply_limit(Limit);_ -> infinity end}) of
                 {ok,Replies} ->
-                    Heard=maps:from_list([{maps:get(id,Row),Row#{state => ok}} || Row <- Replies]),
+                    Heard=#{swarm:peer_id(Peer) => Row#{id => swarm:peer_id(Peer),state => ok} || {Peer,Row} <- Replies},
                     Peers=lists:sort(maps:keys(Heard))--[Self],
-                    Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Replies]),
+                    Names=maps:map(fun(_,#{name := Name}) -> Name end,Heard),
                     {[local_row(Self,Metrics)|[maps:get(Id,Heard) || Id <- take(Limit,Peers)]],Names,null};
                 {error,Why} -> {[local_row(Self,Metrics)],#{},Why}
             end;

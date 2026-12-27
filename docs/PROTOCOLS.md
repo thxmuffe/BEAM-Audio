@@ -224,6 +224,7 @@ Collection questions and watches retain their own routing rules.
 | --- | --- | --- |
 | Signed Device read | Retry once after 2.5 s; maximum 7 s | Bounds waiting for a signed capabilities or diagnostic answer. Exact values' rationale is unrecorded. A caller may use a shorter deadline. |
 | One-shot collection | 2 s idle, 10 s maximum by default | Collect Session answers within a bounded window. Caller can set the maximum up to 120 s. Exact defaults' rationale is unrecorded. |
+| Spread of collection answers | Random, up to Devices × packets / 400 per second, at most half the time left | Keeps the answers of a large Session from overflowing the asker, which processes 800 a second. A Device counts the Devices whose Session messages it has heard, so nothing is spread in roughly the first half minute after a mass join. A Watch spreads its reports by itself. |
 | One-shot graph | CLI default 10 s, maximum 120 s | A plain CLI read uses the full window. Incomplete results are allowed. An idle gap between blocks does not end a graph collection. |
 | Graph with `--until` | Up to 10 s per graph collection | A round can finish early when all neighbours named in the reports have reported. The CLI repeats rounds until the requested condition holds or the wait expires. |
 | Graph Watch | CLI and web UI request 5 s reports with leases of 10 s and 30 s respectively | The asker keeps the latest report per Device and renews while readers keep asking. Reading more often does not trigger a new report each time. |

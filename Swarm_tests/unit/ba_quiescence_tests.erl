@@ -46,3 +46,13 @@ cancel_one_collection_preserves_other_readers_test() ->
     ?assertEqual({noreply,#{<<"other">> => Other}},
         ba_quiescence:handle_cast({cancel,Token},#{<<"cancelled">> => C,<<"other">> => Other})),
     ?assertEqual(false,erlang:read_timer(Idle)),?assertEqual(false,erlang:read_timer(Max)).
+
+%% A small Session answers at once; a large one spreads out, but always within
+%% half the time left.
+answers_spread_with_the_size_of_the_session_test() ->
+    Spread=fun ba_quiescence:spread/3,
+    ?assert(Spread(monitor_graph,3,10000)<50),
+    ?assert(Spread(monitor_graph,100,10000)>500),
+    ?assert(Spread(devices,100,10000)<Spread(monitor_graph,100,10000)),
+    ?assertEqual(5000,Spread(monitor_graph,100000,10000)),
+    ?assertEqual(0,Spread(monitor_graph,100,-1)).

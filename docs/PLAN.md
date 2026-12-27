@@ -4,8 +4,9 @@
 
 [Direct-path retry](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
 works on two iPhones. [Two setups no longer wait for each other](SWARM-ROUTING.md#why-a-new-direct-path-takes-seconds-27-december-2026)
-after a relay is lost. Retest that on the phones with new builds. Next, let the
-Swarm API ask the whole swarm (step 2), and spread the answers over time there.
+after a relay is lost. Retest that on the phones with new builds. The Swarm API
+can ask one peer or the whole swarm (step 2), and answers spread out over time.
+Every whole-swarm question now goes through it.
 
 The core is split into `Audio_src/` and `Swarm_src/` ([layout](BUILDING.md#where-things-live)).
 Remove the calls from Swarm to Audio listed in
@@ -37,9 +38,10 @@ of packaging. They need not delay extraction. See the [evaluation criteria](PROT
 
 ## Core validation still open
 
-Spread graph reports over time before testing well beyond 100 Devices. They
-arrive at the asker in one burst, and its queue processes 800 packets a second
-and discards older ones after two seconds.
+Test graph collection in a real Session of several hundred Devices. Answers are
+spread by the number of Devices each has heard, which is unknown in roughly the
+first half minute after a mass join. A graph of 1,000 Devices needs most of a
+10-second collection, so give it longer.
 
 Measure time to first recent levels per Device and older stream coverage in a large Session after rebuilding the CLI. Compare freshness and timeouts with the same three-worker limit before increasing concurrency. Coordinate the proposed native directory move with the Windows driver integration.
 

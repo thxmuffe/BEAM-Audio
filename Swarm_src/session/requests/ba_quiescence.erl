@@ -2,18 +2,22 @@
 %% answers once; an idle timeout or the deadline ends collection, never membership.
 -module(ba_quiescence).
 -behaviour(gen_server).
--export([start_link/0,collect/1,collect/3,collect/4,partial/0,max_ms/0,request/4,decode_kind/1,answer/3,valid_request/1,valid_answer/1]).
+-export([start_link/0,collect/3,collect/4,partial/0,max_ms/0,request/4,report/4,decode_kind/1,answer/3,valid_request/1,valid_answer/1]).
 -export([graph_block/4,valid_graph_block/1,complete/2,complete_report/3]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
+-export_type([kind/0]).
 -ifdef(TEST).
--export([newest/2]).
+-export([newest/2,spread/3]).
 -endif.
--define(IDLE_MS,2000).
--define(MAX_MS,10000).
 -define(FIRST_MS,4000).
 -define(LIMIT_MS,120000).
 -define(GRAPH_BLOCK,720).
 -define(GRAPH_BLOCKS,32).
+%% Packets in a typical graph report.
+-define(REPORT_BLOCKS,4).
+%% Answers to one question aim to reach the asker at this rate, half of what
+%% its report queue can process (ba_gossip_work).
+-define(ANSWERS_PER_S,400).
 
 max_ms() -> ?LIMIT_MS.
 
@@ -24,8 +28,6 @@ decode_kind(<<"devices">>) -> devices;
 decode_kind(<<"monitor">>) -> monitor;
 decode_kind(<<"monitor_graph">>) -> monitor_graph.
 
--spec collect(kind()) -> {ok,list()}.
-collect(Kind) -> collect(Kind,?IDLE_MS,?MAX_MS).
 -spec collect(kind(),pos_integer(),pos_integer()) -> {ok,list()}.
 collect(Kind,Idle,Max) -> collect(Kind,Idle,Max,infinity).
 -spec collect(kind(),pos_integer(),pos_integer(),pos_integer() | infinity) -> {ok,list()}.
@@ -39,9 +41,26 @@ collect(Kind,Idle,Max,Limit) when is_integer(Idle),Idle>0,is_integer(Max),Max>0,
 %% What the newest running graph and device collections have heard so far; a
 %% collection keeps no state once it has finished.
 partial() -> gen_server:call(ba_session_scope:ref(?MODULE),partial).
+%% Answer a question everybody got: at a random moment, so that the answers of a
+%% large Session do not arrive in one burst. Nobody knows its size; the Devices
+%% whose messages came by give an estimate.
 -spec request(binary(),binary(),kind(),integer()) -> ok.
 request(Author,Id,Kind,Expires) ->
+    answer_after(fun() ->
+        Devices=map_size(ba_gossip_heard:authored())+1,
+        rand:uniform(spread(Kind,Devices,Expires-erlang:system_time(millisecond))+1)-1
+    end,Author,Id,Kind,Expires).
+%% Answer now: a Watch already gives each Device its own moment.
+report(Author,Id,Kind,Expires) -> answer_after(fun() -> 0 end,Author,Id,Kind,Expires).
+
+%% Never more than half the time left, so that late answers still count.
+spread(Kind,Devices,Left) ->
+    Packets=case Kind of monitor_graph -> ?REPORT_BLOCKS;_ -> 1 end,
+    max(0,min(Left div 2,Devices*Packets*1000 div ?ANSWERS_PER_S)).
+
+answer_after(Delay,Author,Id,Kind,Expires) ->
     _=ba_session_scope:spawn(fun() ->
+        timer:sleep(Delay()),
         try
             Value=local_value(Kind),
             case erlang:system_time(millisecond)<Expires of
