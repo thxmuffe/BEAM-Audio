@@ -1,10 +1,33 @@
 # Current implementation and validation
 
+## First Swarm peer read (2026-12-27)
+
+[Device facts now use Swarm](SWARM-READ.md). The existing scoped read worker,
+signatures and return hops remain. Invalid local read arguments now return
+`{error,invalid_request}`. The cache ignores stale replies. Earlier core plans
+are [archived](old-stuff/2026-12-27/PLAN.md). Product planning moved to AVOIN.
+
+Compiled with rebar3. Twelve focused EUnit checks passed across Device facts,
+read deadlines, request validation and two relay scenarios. Transport endpoints
+and local capabilities were simulated. No live network, playback or deployment
+checks. The responder still uses the existing reads implementation.
+
+## Earlier interface proposal
+
 Documented the target [Swarm interface](SWARM.md) and [gradual extraction](PLAN.md#extracting-swarm). The Erlang examples are proposals. No runtime, package or wire changes were made.
 
 Added a protocol architecture proposal and [initial CDDL](protocols/neighbour.cddl). zcbor 0.9.3 accepted four synthetic signed records from the existing local BEAM build (request, accepted, full and departure). It rejected an invalid decision. This checks structure only. No new negotiation, interoperability, runtime or deployment changes.
 
 AVOIN added local two-platform TestFlight packaging. Shell syntax, Swift parsing and entitlement generation checked. Signing, runtime behaviour and upload remain unverified.
+
+## Response time and chat in their own page modules (2026-12-27)
+
+AVOIN's `app.js` went from 837 lines to 588: `response-time.mjs` has the slider, its steps
+and the delay dots; `chat.mjs` has the messages, notices, private AI and composer. Both are
+installed like Settings and Share. Behaviour is unchanged.
+
+Checked: the browser test, web unit tests, and one temporary chat scenario with identical
+results on the old and new page. Not tried in a built app.
 
 ## Small AVOIN duplicates and unused styles (2026-12-27)
 
@@ -1838,7 +1861,7 @@ mobile recovery and hardware playback remain untested. No deployment.
 
 **Handoff, 2026-12-20.** Route stability and Fast passed local checks.
 The staged builds were isolated from the running Session. Deployment and
-the [five-Device hardware check](PLAN.md#five-simultaneous-broadcasts--2026-12-20)
+the [five-Device hardware check](old-stuff/2026-12-27/PLAN.md#five-simultaneous-broadcasts--2026-12-20)
 remain pending. No new per-channel compensation or live `/sync` command
 was implemented in this work.
 

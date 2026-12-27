@@ -1,12 +1,13 @@
-# Swarm · proposed Erlang interface
+# Swarm Erlang interface
 
 Swarm lets cooperating peers find one another, exchange information and request work.
 BEAM Audio uses those operations to deliver synchronized audio. AVOIN supplies the
 product experience. See [architecture and ownership](PROTOCOL-ARCHITECTURE.md)
 and the [extraction plan](PLAN.md#extracting-swarm).
 
-These examples describe the target API. They are not runnable against today's
-release. Each example assumes the relevant handles and application data are in scope.
+The [first implemented peer read](SWARM-READ.md) uses `current/0`, `peer/2`,
+`peer_id/1` and `request/3` with the existing read protocol. The examples below
+describe the target API. Join, group requests and responder handles remain proposals.
 
 ## One addressing model
 
@@ -174,7 +175,7 @@ swarm:request(Trucks, pickup, #{action => quote, destination => <<"Helsinki">>})
 Request quotes from the group. Dispatch only to the chosen peer, with an
 application-level idempotency key and explicit acknowledgement.
 
-## Before implementing
+## Before extending the interface
 
 Agree on the exact success and error results, reference lifetime, timeouts,
 cancellation, offer withdrawal, snapshot coverage and compatibility with older

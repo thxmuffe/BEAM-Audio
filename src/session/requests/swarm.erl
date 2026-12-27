@@ -1,0 +1,32 @@
+%% A peer in one local swarm. The existing Session runtime supplies the
+%% scope until join and leave move behind this interface.
+-module(swarm).
+-export([current/0,peer/2,peer_id/1,request/3]).
+-export_type([swarm/0,peer/0]).
+
+-opaque swarm() :: {swarm,binary() | undefined}.
+-opaque peer() :: {peer,swarm(),binary()}.
+
+-spec current() -> swarm().
+current() -> {swarm,ba_session_scope:current()}.
+
+-spec peer(swarm(),binary()) -> peer().
+peer({swarm,_}=Swarm,Id) -> {peer,Swarm,Id}.
+
+-spec peer_id(peer()) -> binary().
+peer_id({peer,_,Id}) -> Id.
+
+%% One terminal event. The local Ref survives the read's wire-level retry.
+%% Keep the blocking adapter off the caller's mailbox and in the peer's scope.
+-spec request(peer(),read,map()) -> {ok,reference()}.
+request({peer,{swarm,Scope},Id}=Peer,read,Read) ->
+    Owner=self(),Ref=make_ref(),
+    spawn(fun() ->
+        Result=ba_session_scope:run(Scope,fun() -> ba_reads:read(Id,Read,5000) end),
+        Event=case Result of
+            {ok,Value} -> {reply,Peer,Value};
+            {error,Reason} -> {done,Reason}
+        end,
+        Owner ! {swarm,Ref,Event}
+    end),
+    {ok,Ref}.

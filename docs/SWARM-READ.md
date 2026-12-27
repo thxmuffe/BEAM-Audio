@@ -1,0 +1,77 @@
+# One Swarm request through a relay
+
+A wants the name, playback offer and audio status of C. The only links are
+A ↔ B and B ↔ C. B has no reason to interpret a speaker error. The first
+[Swarm implementation](../src/session/requests/swarm.erl) keeps the existing
+request protocol and moves the asynchronous call out of the Device cache.
+
+## What A knows
+
+Previously [ba_device_facts](../src/device/ba_device_facts.erl) spawned a
+scoped worker, called `ba_reads:read(Device, Read, 5000)` and sent itself
+`{facts, Device, Result}`. Now it asks for one peer in the current swarm.
+
+```erlang
+Peer = swarm:peer(swarm:current(), Device),
+Read = #{<<"read">> => <<"capabilities">>, <<"metrics">> => false},
+{ok, Ref} = swarm:request(Peer, read, Read).
+```
+
+The cache stores the start time and Ref for Device. On
+`{swarm, Ref, {reply, Peer, Caps}}` it checks the outstanding reference for
+`swarm:peer_id(Peer)`, extracts facts and removes the pending entry. On
+`{swarm, Ref, {done, Reason}}` it keeps the existing retry interval. A later
+lookup can ask again ten seconds after the original lookup. Success is terminal
+for this single-peer operation. No second done event follows.
+
+The local Ref never travels on the wire. The handle captures the local Session
+scope while the existing runtime still owns participation. The adapter runs
+the same blocking read in a worker in that scope. This preserves the existing
+worker count. It does not implement cancellation on cache exit. The reads
+server monitors the worker, which can finish after the cache goes away.
+
+## What crosses the network
+
+| Hop | Action |
+|---|---|
+| A → B | [ba_reads](../src/session/requests/ba_reads.erl) creates a random request ID. [ba_requests](../src/session/requests/ba_requests.erl) publishes a signed `request:<id>` addressed to C. Direct delivery to C fails. [ba_gossip_send](../src/session/gossip/ba_gossip_send.erl) sends a sealed relay envelope to B. |
+| B → C | [ba_gossip_receive](../src/session/gossip/ba_gossip_receive.erl) verifies the record and stores `reply_via = A` under `{A,C,RequestTopic}` before forwarding the signed request directly to C. A duplicate revision keeps the first hop. |
+| C → B | C stores `reply_via = B`. [ba_inspection](../src/device/monitoring/ba_inspection.erl) allows the public read without metrics and obtains local capabilities. The worker encodes the result in up to 32 blocks of 720 bytes. Each signed `answer:<id>:<n>` names A as recipient. C looks up the request and relays via B. |
+| B → A | B looks up the same key using the answer recipient, signer and request ID. Its saved hop is A, so it sends the block directly. A accepts blocks from C for the outstanding ID, assembles them by number and validates the decoded result before delivery. |
+
+Only the small request can branch at an intermediate relay. At the origin,
+setup in progress, no connected relays or an oversized relay send can lead
+to Reception. With a saved return hop the answer follows it. A missing
+record has a separate compatibility path in `send_answer/5`. The responder
+can use ordinary addressed delivery and an intermediate can try direct delivery.
+
+## Failure and lifetime
+
+* **B leaves.** The stored hop can fail. The read has no immediate indication
+  that B left. At 2.5 seconds A retries an incomplete read once under a fresh
+  wire ID. A different path can win. The local Ref and original deadline stay
+  fixed. Only idempotent reads use this retry.
+* **Time runs out.** The five-second caller budget covers both attempts.
+  An incomplete result yields `{swarm, Ref, {done, timeout}}`. The waiting
+  entry and timers are cleared. Separately, C ignores requests more than
+  ten seconds from its wall clock. The gossip record lifetime is 60 seconds.
+  Ending a local wait does not erase relay state.
+* **Two replies arrive.** Blocks are keyed by number. Completing a read
+  removes its wire ID. A retry replaces the old ID and discards its blocks.
+  Replies for retired IDs and wrong signers are ignored. The cache also
+  drops a result if the Device was removed or its Ref changed.
+
+## Evidence and limits
+
+[swarm_capabilities_via_one_relay_test](../test/ba_gossip_tests.erl) drives
+three gossip states, the real reads server, signing, forwarding and the facts
+cache. It substitutes transport endpoints and C's local capabilities. The
+[deadline tests](../test/ba_reads_deadline_tests.erl) exercise expiry and
+cleanup. Live link loss, scale and physical playback remain untested here.
+
+For [20 left-surround speakers](SWARM.md#freeze-a-calibration-group), freeze
+the expected IDs once. Use a round reference and count each verified peer
+once. If 19 reply ready, a duplicate from one of them cannot fill the missing
+place. Report the missing ID and defer start. A replacement route may reach
+that same speaker. A new speaker waits for the next round. This is a design
+example only. No group request, calibration command or sweep retry was added.

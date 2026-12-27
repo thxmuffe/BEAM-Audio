@@ -799,6 +799,52 @@ promises_wait_for_the_session_test() ->
 
 %% A read travels as a record addressed to one Device: its subject is sent,
 %% it is never the author, and only reads are accepted.
+%% Drive three gossip states with real signatures and the real reads server.
+%% The test supplies the links and C's local capabilities.
+swarm_capabilities_via_one_relay_test() ->
+    {A,AK}=device(),{B,BK}=device(),{C,CK}=device(),
+    with_state([A,B,C],fun(S,{Session,InvKey,Ctx}) ->
+        Endpoint=fun(Id,Key) ->
+            Context=Ctx#{join => ba_authentication:join(Session,Id,InvKey)},
+            S#{id := Id,private := Key,context := Context,peers := [B]}
+        end,
+        Caps=#{<<"instance">> => ba_hex:random(16),<<"revision">> => 1,<<"device_name">> => <<"Studio">>},
+        Provider=spawn(fun() ->
+            receive {'$gen_call',From,capabilities} -> gen_server:reply(From,Caps) end
+        end),
+        true=register(ba_session_device_handler,Provider),
+        true=register(ba_gossip,self()),
+        {ok,Reads}=ba_reads:start_link(),
+        try
+            %% A only has B. Restore the C link for B's forwarding decision.
+            [Link]=ets:take(ba_direct_path,C),
+            {ok,Facts}=ba_device_facts:init([]),
+            {reply,#{},Pending}=ba_device_facts:handle_call({get,[C]},undefined,Facts),
+            Request=receive {'$gen_cast',{make,C,_,_}=Q} -> Q after 1000 -> error(no_read) end,
+            Reader=cast(Request,Endpoint(A,AK)),
+            true=ets:insert(ba_direct_path,Link),
+            Relay=hop(A,B,(Endpoint(B,BK))#{peers := [A,C]}),
+            [ReturnLink]=ets:take(ba_direct_path,A),
+            Target=hop(B,C,Endpoint(C,CK)),
+            Answer=receive {'$gen_cast',{direct,A,_,_}=R} -> R after 1000 -> error(no_answer) end,
+            _=cast(Answer,Target),
+            true=ets:insert(ba_direct_path,ReturnLink),
+            _=hop(C,B,Relay),
+            _=hop(B,A,Reader),
+            Event=receive {swarm,_,{reply,_,Caps}}=E -> E after 1000 -> error(no_reply) end,
+            {noreply,Ready}=ba_device_facts:handle_info(Event,Pending),
+            ?assertMatch(#{facts := #{C := #{<<"name">> := <<"Studio">>}}},Ready),
+            ?assertEqual(none,sent())
+        after
+            gen_server:stop(Reads),unregister(ba_gossip),exit(Provider,kill)
+        end
+    end).
+
+hop(From,To,S) ->
+    receive {udp,To,Wire} ->
+        {noreply,Next}=info({datagram,From,Wire},S),Next
+    after 1000 -> error({missing_hop,From,To}) end.
+
 inspect_relay_remembers_first_hop_test() ->
     {Reader,RK}=device(),{Target,TK}=device(),{Prev,_}=device(),{Next,_}=device(),
     with_state([Prev,Next],fun(S,{Session,InvKey,Ctx}) ->

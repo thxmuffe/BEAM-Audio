@@ -31,7 +31,14 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 %% {ok,Value} | {error,Reason}. Read: #{<<"read">> => <<"capabilities">>,
 %% <<"metrics">> => boolean()} or #{<<"read">> => <<"inspect">>, Query...}.
 read(Peer,Read,Timeout) when is_integer(Timeout),Timeout>0 ->
-    ok=valid(Read),true=ba_hex:valid(Peer,64),
+    %% Reject bad input before sending. An asynchronous caller needs a
+    %% terminal result even when a local argument fails validation.
+    try {valid(Read),ba_hex:valid(Peer,64)} of
+        {ok,true} -> fetch(Peer,Read,Timeout);
+        _ -> {error,invalid_request}
+    catch error:_ -> {error,invalid_request} end.
+
+fetch(Peer,Read,Timeout) ->
     Deadline=erlang:monotonic_time(millisecond)+min(Timeout,?TIMEOUT_MS),
     Token=make_ref(),Server=ba_session_scope:ref(?MODULE),
     Fetch=fun() ->

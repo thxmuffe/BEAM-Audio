@@ -7,7 +7,7 @@ still needs the owner's confirmation.
 Naming decisions so far: no "Contract"; "gossip", not "river"; "right", not "privilege"
 (the topics `privileges` and `privilege:` keep their code names until renamed); "inspect"
 is what a Monitor does, not a second name for it; "device graph" for a Device's own
-state; "Session" is to be renamed later, not now.
+state; Session describes audio participation. [Swarm](SWARM.md) names the network in the new interface.
 
 ## 1. What it is
 
@@ -127,9 +127,7 @@ with the sound; Erlang only controls it. See section 6.
 **Time.** Every Device reads UTC for itself. Listeners place each stream on their own clock
 and play it one shared Response time after it was captured. See section 5.
 
-**Leaving.** A Device may leave at any time. A failed path is not a departure. Removing an
-unwanted Device: Ban works per Session, Kick does not exist yet; see the
-[proposed plan](PLAN.md#forget-kick-ban-and-who-the-user-is--proposed-2026-12-22-not-started).
+**Leaving.** A Device may leave at any time. A failed path is not a departure. Kick asks a Device to leave. A live ban prevents rejoining while peers retain it.
 
 ## 4. Components and roles
 
@@ -814,14 +812,14 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
   link can join and read the Session. PRIVACY.md is more cautious than the code (open point 2).
 - **Trust:** rights are promises. Peers check that messages are authentic and
   admitted, not that the claimed right was truly granted.
-- **Removing Devices:** Ban refuses a Device's key, not a person; Kick does not exist yet.
+- **Removing Devices:** A kicked Device can rejoin with the invitation. A ban applies to a Device key.
 - **Peak levels:** under investigation; see the planned unit test.
 
 ### Acoustic calibration and distributed DSP (planned)
 
 Automatic Response time estimates a Session playback budget. Physical
 alignment requires measuring the sound that reaches a microphone. The
-[proposed first DSP task](PLAN.md#distributed-dsp-and-automatic-acoustic-calibration)
+[proposed first DSP task](old-stuff/2026-12-27/PLAN.md#distributed-dsp-and-automatic-acoustic-calibration)
 measures relative arrival times and levels, then verifies corrections at
 the listening position. The Device owns consent and Session scheduling.
 Native components generate, capture and analyse signals. Only control,
@@ -829,7 +827,7 @@ timing metadata and bounded results cross into Erlang.
 
 ## 9. Open points for the owner
 
-1. **Kick and Ban:** decide on the [proposed plan](PLAN.md#forget-kick-ban-and-who-the-user-is--proposed-2026-12-22-not-started).
+1. Keep live ban retention separate from saved rights and voluntary departure.
 2. **Update PRIVACY.md.** The code seals Session messages with a key Reception does not have
    (`ba_authentication`). PRIVACY.md says control messages are not necessarily hidden from the
    Reception operator, which is more cautious than the code.
@@ -936,9 +934,9 @@ timing metadata and bounded results cross into Erlang.
    helper neighbour (not the on-air Device) finds fast Devices and attracts them to the front.
    The vocabulary for lease, watch and delegation is in section 4. Attract is not built.
 7. **Synchronized source playback (planned).** The Mac tap currently leaves
-   the source app audible. The [goal](PLAN.md#synchronized-playback-on-the-source-mac)
+   the source app audible. The [goal](old-stuff/2026-12-27/PLAN.md#synchronized-playback-on-the-source-mac)
    is to suppress that immediate copy and schedule the captured audio locally
-   on the Session timeline. A [virtual output and shared native engine](PLAN.md#os-audio-driver-and-shared-engine)
+   on the Session timeline. A [virtual output and shared native engine](old-stuff/2026-12-27/PLAN.md#os-audio-driver-and-shared-engine)
    are options for integrating other applications and sharing hardware timing.
 
 8. **Wire changes only add (decided).** Names stay as they are on the wire; numbers for field names

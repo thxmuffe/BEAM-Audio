@@ -2,7 +2,7 @@
 
 See the [proposed Swarm interface and Erlang examples](SWARM.md) and [extraction plan](PLAN.md#extracting-swarm).
 
-Design proposal for review. The [existing protocol](PROTOCOLS.md), identifiers and Session behaviour remain in force. No new transport, negotiation messages or runtime dependencies are selected.
+The [first peer read](SWARM-READ.md) is implemented. The remaining boundaries are proposed. The [existing protocol](PROTOCOLS.md), identifiers and Session behaviour remain in force. No new transport, negotiation messages or runtime dependencies are selected.
 
 **Every Device should receive only the information it needs to perform its current responsibilities.** A Device can offer several services in several swarms. Decide what to exchange for each service. Avoid a swarm-wide catalogue of Devices and capabilities.
 
@@ -59,7 +59,7 @@ A caller specifies a goal, group, scope, budget and completion condition. The ne
 
 ### First contract to review
 
-These are operations, not proposed wire message names. Reuse [Publish, Request and Answer](COMMUNICATION.md) where possible.
+These are operations, not proposed wire message names. Reuse [existing signed records](COMMUNICATION.md) where possible.
 
 | Caller goal | Service responsibility | Caller responsibility |
 |---|---|---|

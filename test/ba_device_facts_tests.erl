@@ -8,12 +8,21 @@ caps() ->
       <<"audio">> => #{<<"speaker">> => #{<<"consent">> => true,<<"state">> => <<"error">>,<<"available">> => false}}}.
 
 a_read_answer_becomes_the_devices_facts_test() ->
-    {noreply,S}=ba_device_facts:handle_info({facts,<<"A">>,{ok,caps()}},#{facts => #{},asked => #{}}),
+    Peer=swarm:peer(swarm:current(),<<"A">>),Ref=make_ref(),
+    Pending=#{facts => #{},asked => #{<<"A">> => {0,Ref}}},
+    {noreply,Pending}=ba_device_facts:handle_info({swarm,make_ref(),{reply,Peer,caps()}},Pending),
+    {noreply,S}=ba_device_facts:handle_info({swarm,Ref,{reply,Peer,caps()}},Pending),
+    {noreply,S}=ba_device_facts:handle_info({swarm,Ref,{reply,Peer,#{}}},S),
     {reply,Facts,_}=ba_device_facts:handle_call({get,[<<"A">>]},undefined,S),
     ?assertEqual(#{<<"A">> => #{<<"name">> => <<"Phone">>,<<"playback_control">> => <<"ask">>,<<"audio_error">> => true}},Facts).
 
+invalid_peer_completes_without_sending_test() ->
+    Peer=swarm:peer(swarm:current(),<<"bad">>),
+    {ok,Ref}=swarm:request(Peer,read,#{<<"read">> => <<"capabilities">>,<<"metrics">> => false}),
+    receive {swarm,Ref,{done,invalid_request}} -> ok after 1000 -> error(no_error) end.
+
 a_failed_read_leaves_no_facts_test() ->
-    {noreply,S}=ba_device_facts:handle_info({facts,<<"A">>,{error,timeout}},#{facts => #{},asked => #{}}),
+    {noreply,S}=ba_device_facts:handle_info({swarm,make_ref(),{done,timeout}},#{facts => #{},asked => #{}}),
     ?assertEqual(#{},maps:get(facts,S)).
 
 facts_of_unwanted_devices_are_dropped_test() ->
