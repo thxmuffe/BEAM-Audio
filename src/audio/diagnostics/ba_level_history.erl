@@ -14,7 +14,7 @@
 -define(OUTPUTS,32).
 -define(PAGE_OUTPUTS,4).
 
-new() -> {ets:new(?MODULE,[private,ordered_set,compressed]),0,0,binary:encode_hex(crypto:strong_rand_bytes(8)),[]}.
+new() -> {ets:new(?MODULE,[private,ordered_set,compressed]),0,0,ba_hex:random(8),[]}.
 
 append({T,Last,Dropped,Id,Outputs0},Now,Levels,Timing) ->
     At=max(Last+1,Now),

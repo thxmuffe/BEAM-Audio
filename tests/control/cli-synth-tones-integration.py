@@ -12,72 +12,32 @@ and every 1/3-octave band from 40 Hz to 16 kHz within 1 dB of what was played.
 The Device's analysis (analyse_tones, analyse_sweep; native/analysis) measures it. No acoustics: see
 tests/macOS/acoustic-tones.py for a speaker and a microphone.
 """
-import json
-import os
-from pathlib import Path
-import shutil
-import socket
-import subprocess
-import sys
-import tempfile
 import time
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
-sys.path.insert(0, str(HERE.parent / "Reception"))
-import local_reception
-from local_sntp import SntpServer
+from cli_session import cli_session, SYNTH
 
-CLI = ROOT / "scripts/cli/beamaudio"
 RESPONSE_MS = 200
 
 
 def main():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    home = Path(tempfile.mkdtemp(prefix="ba-synth-tones-"))
-    sntp = SntpServer()
-    reception = local_reception.start_reception(port)
-    settings = home / "master.config"
-    settings.write_text(
-        "{runtime,#{broadcast_capture_source => <<\"synth\">>,audio_output => null,"
-        f"clock_reference => {{ntp,\"127.0.0.1\",{sntp.port}}}}}}}.\n")
-    env = dict(os.environ, BA_CLI_HOME=str(home / "devices"), BA_DEFAULT_SETTINGS=str(settings))
-    (home / "devices").mkdir(mode=0o700)
+    with cli_session("synth-tones", runtime=SYNTH) as cli:
+        run, call, wait = cli.run, cli.call, cli.wait
 
-    def run(*command, scalar=False):
-        done = subprocess.run([str(CLI), *command], cwd=ROOT, env=env, capture_output=True, text=True, timeout=90)
-        assert done.returncode == 0, (command[:3], done.stderr)
-        return done.stdout.strip() if scalar else json.loads(done.stdout)
+        def stream():
+            rows = call("listener", "audio_streams")["speakers"]
+            assert len(rows) == 1, rows
+            return rows[0]
 
-    def call(name, method, **kwargs):
-        reply = run("call", "device", "--devicename", name, "--request", json.dumps(dict(method=method, **kwargs)))
-        return reply.get("result", reply) if isinstance(reply, dict) else reply
-
-    def stream():
-        rows = call("listener", "audio_streams")["speakers"]
-        assert len(rows) == 1, rows
-        return rows[0]
-
-    try:
-        url = f"ws://127.0.0.1:{port}/reception"
-        run("new", "device", "--devicename", "sender", "--createsession", "--reception", url,
-            "--enable", "broadcast", "--timeout", "60s")
-        invitation = run("get", "invitation", "--devicename", "sender", scalar=True)
+        cli.create("sender", "broadcast")
         # A fixed Response time: an Automatic one settling mid-recording skips audio by design.
         call("sender", "offset", offset_ms=RESPONSE_MS)
-        run("new", "device", "--devicename", "listener", "--joinsession", invitation,
-            "--reception", url, "--enable", "speaker", "--timeout", "60s")
-        run("wait", "device", "--devicename", "sender,listener", "--until", "ready", "--timeout", "60s")
-        run("control", "--devicename", "sender", "--onair", "true", "--timeout", "60s")
+        cli.join("listener", "speaker")
+        cli.ready("sender", "listener")
+        cli.on_air("sender")
         run("wait", "device", "--devicename", "listener", "--until", "audio-flowing", "--timeout", "60s")
-        deadline = time.monotonic() + 15
-        while stream()["delay_ms"] != RESPONSE_MS:
-            assert time.monotonic() < deadline, ("the listener never took the fixed Response time", stream())
-            time.sleep(.5)
+        wait("the listener never took the fixed Response time", 15, stream, lambda s: s["delay_ms"] == RESPONSE_MS)
         time.sleep(2)
-        recording = home / "listener.wav"
+        recording = cli.home / "listener.wav"
         call("listener", "record_speaker", path=str(recording))
         before = stream()
         capture_before = call("sender", "audio_streams")["captures"]
@@ -107,7 +67,7 @@ def main():
             assert after[key] == before[key], (key, before, after)
         # The same for a sweep: its impulse response has one peak, one Response time after
         # the start, and the path neither boosts nor cuts any band.
-        recording = home / "listener-sweep.wav"
+        recording = cli.home / "listener-sweep.wav"
         call("listener", "record_speaker", path=str(recording))
         swept = call("sender", "synth_sweep")
         time.sleep(.5 + swept["ms"] / 1000 + RESPONSE_MS / 1000 + 2)
@@ -123,11 +83,6 @@ def main():
         assert all(abs(db) <= 1 for hz, db in bands if 40 <= hz <= 16000), "a band is boosted or cut by more than 1 dB"
         print(f"PASS: {len(sequence)} tones arrived in their slots at -12 dBFS (within 1 dB), "
               f"{arrival_ms - RESPONSE_MS:+.2f} ms from the scheduled time; no missing frames or late packets")
-    finally:
-        subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
-        reception.terminate()
-        sntp.close() if hasattr(sntp, "close") else None
-        shutil.rmtree(home, ignore_errors=True)
 
 
 if __name__ == "__main__":

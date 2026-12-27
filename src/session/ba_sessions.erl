@@ -114,10 +114,10 @@ handle_cast(_,S) -> {noreply,S}.
 handle_call({request,#{<<"method">> := <<"list_sessions">>}=Command},_,S) ->
     {reply,metadata(null,#{},S,Command),S};
 handle_call({request,#{<<"method">> := <<"new_session">>}=Command},From,S) ->
-    Nonce=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Nonce=ba_hex:random(16),
     Create=maps:get(<<"create">>,Command,false),
     Id=case Create of
-        true -> {Pub,_}=ba_authentication:identity(),ba_invitation:session_id(binary:encode_hex(Pub),Nonce);
+        true -> ba_invitation:session_id(ba_authentication:device_id(),Nonce);
         false -> Nonce
     end,
     Job=#{kind => new,ids => [Id],id => Id,from => From,command => Command,create => Create},
@@ -245,7 +245,7 @@ finish_work(#{kind := Kind},_,S) ->
 in(Id,F) -> ba_session_scope:run(Id,F).
 %% An empty tab, so the Device always has a scope for its commands.
 at_least_one(#{tabs := []}=S) ->
-    Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Id=ba_hex:random(16),
     ok=start(Id),save(S#{tabs := [#{id => Id,name => <<"New Session">>,session => null}]});
 at_least_one(S) -> save(S).
 start(Id) -> start(whereis(ba_session_trees_sup),Id).
@@ -289,8 +289,8 @@ prepare(Id,#{<<"method">> := <<"create_session">>}=Command,#{tabs := Tabs})
     case blank(Id,Tabs) of
         false -> {ready,Id};
         true ->
-            Nonce=binary:encode_hex(crypto:strong_rand_bytes(16)),
-            {Pub,_}=ba_authentication:identity(),Target=ba_invitation:session_id(binary:encode_hex(Pub),Nonce),
+            Nonce=ba_hex:random(16),
+            Target=ba_invitation:session_id(ba_authentication:device_id(),Nonce),
             {replace,Target,true,Command#{<<"nonce">> => Nonce}}
     end;
 prepare(Id,_,_) -> {ready,Id}.

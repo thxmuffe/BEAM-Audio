@@ -58,7 +58,7 @@ init([]) ->
     _=ba_published_state:open(ba_audio_handler_state),
     _=ba_published_state:open(ba_audio_control_state),
     case ba_settings:app(audio_automation,false) of true -> self() ! audio_worker;false -> ok end,
-    {ok,#{instance => fresh(),revision => 0,publishing => true},{continue,resolve_label}}.
+    {ok,#{instance => ba_hex:random(16),revision => 0,publishing => true},{continue,resolve_label}}.
 
 %% Resolving the label's OS metadata (a registry query on Windows, plus first
 %% module loads) can exceed the 100 ms capability call. Do it once at start,
@@ -274,4 +274,3 @@ capability_metrics(S,Audio) ->
 
 diagnostic_flags() -> #{<<"diagnostics.meters">> => ba_audio_diagnostics:enabled(meters),
     <<"diagnostics.analysis">> => ba_audio_diagnostics:enabled(analysis)}.
-fresh() -> binary:encode_hex(crypto:strong_rand_bytes(16)).

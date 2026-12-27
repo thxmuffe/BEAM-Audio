@@ -33,7 +33,7 @@ ask({Kind,Value}) ->
             case lists:member(Self,Hosts) orelse (Kind=:= <<"speaker">> andalso ba_privileges:has(on_air,Mine)) of
                 false -> {error,<<"Only a Device that can give rights can ask everyone to change settings.">>};
                 true ->
-                    Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
+                    Id=ba_hex:random(16),
                     ba_gossip:promise(topic(Kind),#{<<"id">> => Id,<<"value">> => Value}),
                     ba_chat:notice(config_request,Self,<<"asks every Device to ",(text(Kind,Value))/binary>>,info),
                     _=ba_session_scope:spawn(fun() -> apply_here(Self,Kind,Value,Id) end),ok

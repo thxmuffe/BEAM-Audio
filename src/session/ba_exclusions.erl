@@ -11,7 +11,7 @@ exclusions() -> ba_device_store:load(session_exclusions,[]).
 
 %% Subscribers to ba_exclusions_view (the Device's audio among them) react.
 exclude(Peer,B) when is_boolean(B) ->
-    {Public,_}=ba_authentication:identity(),Self=binary:encode_hex(Public),
+    Self=ba_authentication:device_id(),
     case ba_hex:valid(Peer,64) andalso Peer=/=Self andalso is_pid(ba_session_scope:whereis(ba_session)) of
         true ->
             Old=exclusions(),New=case B of true -> lists:usort([Peer|Old]);false -> lists:delete(Peer,Old) end,

@@ -2,60 +2,38 @@
 """Session memory through the public CLI only: two real Devices, local Reception.
 Uses disposable keys/state; no UI, capture or playback hardware.
 """
-import importlib.util
 import json
 import os
-from pathlib import Path
-import shutil
-import socket
-import subprocess
-import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parents[2]
-CLI = ROOT / 'scripts/cli/beamaudio'
-spec = importlib.util.spec_from_file_location('local_reception', ROOT / 'tests/Reception/local_reception.py')
-local_reception = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(local_reception)
-local_reception.ERL = Path(shutil.which('erl'))
+from cli_session import cli_session
 
-with socket.socket() as sock:
-    sock.bind(('127.0.0.1', 0))
-    port = sock.getsockname()[1]
 
-with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-session-memory-') as directory:
-    env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS='')
-    reception = local_reception.start_reception(port)
+def main():
+    with cli_session("session-memory") as cli:
+        def run(*args, scalar=False, ok=True):
+            if ok:
+                return cli.run(*args, '--timeout', '10s', scalar=scalar)
+            assert cli.attempt(*args, '--timeout', '10s').returncode != 0, args[:2]
 
-    def run(*args, scalar=False, ok=True):
-        result = subprocess.run([str(CLI), *args, '--timeout', '10s'], cwd=ROOT,
-                                env=env, capture_output=True, text=True, timeout=30)
-        if not ok:
-            assert result.returncode != 0, args[:2]
-            return
-        assert result.returncode == 0, (args[:2], result.stderr)
-        return result.stdout.strip() if scalar else json.loads(result.stdout)
+        def inspect(name):
+            return run('inspect', 'device', '--devicename', name)
 
-    def inspect(name):
-        return run('inspect', 'device', '--devicename', name)
+        def joined(name, session_id, peer):
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                state = inspect(name)
+                if (state['session'].get('session') == session_id and
+                        any(d['id'] == peer and d['state'] == 'authorized' for d in state['devices'])):
+                    return state
+                time.sleep(.1)
+            raise AssertionError(f'{name} did not reconnect to its peer')
 
-    def joined(name, session_id, peer):
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline:
-            state = inspect(name)
-            if (state['session'].get('session') == session_id and
-                    any(d['id'] == peer and d['state'] == 'authorized' for d in state['devices'])):
-                return state
-            time.sleep(.1)
-        raise AssertionError(f'{name} did not reconnect to its peer')
-
-    try:
-        url = f'ws://127.0.0.1:{port}/reception'
-        run('new', 'device', '--devicename', 'creator', '--createsession', '--reception', url)
+        cli.create('creator')
         creator = inspect('creator')
         assert creator['session']['activity'] == 'empty', creator['session']
         session_id = creator['session']['session']
-        invitation = run('get', 'invitation', '--devicename', 'creator', scalar=True)
+        invitation = cli.invitation
         run('new', 'device', '--devicename', 'member', '--joinsession', invitation)
         member = joined('member', session_id, creator['device'])
         assert not any(member['consent'].values())
@@ -71,14 +49,11 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-sess
         assert set(creator_row['privileges']) == {'grant', 'on_air', 'ban'}, creator_row
         assert '+♪⊘' in plain, plain
         print('PASS: CLI shows Session response time and diagnostic JSON without enabling audio or creating an observer', flush=True)
-        def call_member(**command):
-            return run('call', 'device', '--devicename', 'member', '--request', json.dumps(command))
-
-        slot = call_member(method='new_session')['session_id']
-        extra = call_member(method='create_session', session=slot, name='Second monitor Session', receptions=[url])
+        slot = cli.api('member', 'new_session')['session_id']
+        extra = cli.api('member', 'create_session', session=slot, name='Second monitor Session', receptions=[cli.url])
         extra_id = extra['session']['session']
         plain = run('monitor', '--all', '--devicename', 'member', '--once', '--details', scalar=True)
-        snapshot = Path(directory, 'member', 'monitor-snapshot.json')
+        snapshot = cli.devices / 'member' / 'monitor-snapshot.json'
         assert plain.startswith('BEAM-Audio Monitor running\nmore info: ' + str(snapshot)), plain
         assert 'Second monitor Session' in plain and plain.count('Response time:') == 2, plain
         local_id = 'ID: ' + identity[:12]
@@ -90,8 +65,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-sess
         assert all(f['device'] == identity for f in data['sessions']), data
         assert {f['session']['session']: f['session']['activity'] for f in data['sessions']} == {
             session_id: 'quiet', extra_id: 'empty'}, data
-        call_member(method='close_session', session=extra['session_id'])
-        invitation_file = Path(directory) / 'invitation.txt'
+        cli.api('member', 'close_session', session=extra['session_id'])
+        invitation_file = cli.home / 'invitation.txt'
         invitation_file.write_text(invitation + '\n')
         invitation_file.chmod(0o600)
         run('monitor', '--all', '--once', '--json', '--metrics', '--invitation-file', str(invitation_file))
@@ -100,7 +75,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-sess
         assert not any(observer['consent'].values())
         print('PASS: an independent CLI observer identifies itself as a CLI Device with audio OFF', flush=True)
 
-        memory = Path(directory) / 'monitor.json'
+        memory = cli.devices / 'monitor.json'
         if os.name != 'nt':
             assert memory.stat().st_mode & 0o077 == 0
         saved = memory.read_bytes(), memory.stat().st_mtime_ns
@@ -123,15 +98,14 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-sess
         # Off stays off, also for a Device that may give rights; the name is kept.
         for name in ('member', 'creator'):
             named = inspect(name)['session']['name']
-            run('call', 'device', '--devicename', name, '--request', '{"method":"leave_session"}')
+            cli.call(name, 'leave_session')
             run('stop', 'device', '--devicename', name)
             run('new', 'device', '--devicename', name)
             time.sleep(1)
             off = inspect(name)
             assert off['session']['state'] == 'idle', off['session']
             assert off['contacts']['sessions'][session_id]['name'] == named, off['contacts']
-            run('call', 'device', '--devicename', name, '--request',
-                json.dumps({'method': 'join_session', 'invitation': invitation}))
+            cli.call(name, 'join_session', invitation=invitation)
         joined('member', session_id, creator['device'])
         print('PASS: a Session that was left stays off after a restart and keeps its name', flush=True)
 
@@ -155,8 +129,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-sess
         returned = joined('member', session_id, creator['device'])
         assert returned['device'] == identity and session_id in returned['contacts']['sessions']
         print('PASS: explicit CLI Join remembers the same Session without changing Device identity', flush=True)
-    finally:
-        subprocess.run([str(CLI), 'stop', 'device', '--all', '--yes', '--timeout', '5s'],
-                       env=env, capture_output=True, timeout=30)
-        reception.terminate()
-        reception.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    main()

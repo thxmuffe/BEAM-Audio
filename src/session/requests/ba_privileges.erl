@@ -145,7 +145,7 @@ gossip_topic(_) -> undefined.
 held(#{<<"held">> := Held}=V) when map_size(V)=:=1 -> true=valid(Held),ok.
 ruling(#{<<"held">> := Held}=V) when map_size(V)=:=1,is_boolean(Held) -> ok;
 ruling(#{<<"held">> := Held,<<"wish_revision">> := Rev}=V)
-        when map_size(V)=:=2,is_boolean(Held),is_integer(Rev),Rev>0,Rev=<9007199254740991 -> ok.
+        when map_size(V)=:=2,is_boolean(Held) -> true=ba_json:count(Rev) andalso Rev>0,ok.
 
 gossip_event({offered,#{topic := <<"wish:",Wire/binary>>,author := Device,revision := Rev},From}) ->
     session({privilege_wish,From,Device,Wire,Rev});

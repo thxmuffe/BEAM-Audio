@@ -36,9 +36,8 @@ folded(Child,Summary) -> cast({folded,Child,Summary}).
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 init([]) ->
-    {Public,_}=ba_authentication:identity(),
     erlang:send_after(?TICK_MS,self(),tick),
-    {ok,#{self => binary:encode_hex(Public),watch => undefined,children => #{},share => undefined,dirty => false,wanted => undefined}}.
+    {ok,#{self => ba_authentication:device_id(),watch => undefined,children => #{},share => undefined,dirty => false,wanted => undefined}}.
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 

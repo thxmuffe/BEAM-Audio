@@ -132,9 +132,7 @@ connection_counters(Row,Native) ->
     [Counter || K <- [conn,old_conn], {ok,Conn} <- [maps:find(K,Row)],
         {ok,Counter} <- [maps:find(Conn,Native)]].
 
-wire(Map) -> maps:from_list([{atom_to_binary(Key),wire_value(Value)} || {Key,Value} <- maps:to_list(Map)]).
-wire_value(Value) when is_atom(Value),Value=/=true,Value=/=false -> atom_to_binary(Value);
-wire_value(Value) -> Value.
+wire(Map) -> maps:from_list([{atom_to_binary(Key),ba_json:value(Value)} || {Key,Value} <- maps:to_list(Map)]).
 
 %% This Device's fresh meters, from its local graph section.
 own_levels() ->

@@ -92,9 +92,8 @@ valid_answer(#{<<"name">> := Name,<<"expires_ms">> := End}=V)
 init([]) -> {ok,#{}}.
 handle_call({collect,Kind,Value,Idle,MaxMs,Limit,Token},From,S)
         when Kind=:= devices; Kind=:= monitor; Kind=:= monitor_graph ->
-    Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
-    {Public,_}=ba_authentication:identity(),
-    Self=binary:encode_hex(Public),
+    Id=ba_hex:random(16),
+    Self=ba_authentication:device_id(),
     Now=erlang:monotonic_time(millisecond),
     Expires=erlang:system_time(millisecond)+MaxMs,
     %% Graph blocks can arrive in bursts under load; use the full existing

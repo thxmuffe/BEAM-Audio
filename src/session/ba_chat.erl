@@ -222,14 +222,14 @@ named() ->
 %% The text completes a sentence that starts with the subject Device's name.
 info(Subject,Text,S) -> info(Subject,Text,#{},S).
 info(Subject,Text,Fields,#{messages := M}=S) ->
-    Entry=#{id => binary:encode_hex(crypto:strong_rand_bytes(16)),sender => Subject,text => Text,
+    Entry=#{id => ba_hex:random(16),sender => Subject,text => Text,
             time => erlang:system_time(second),level => info},
     S#{messages := lists:sublist([maps:merge(Entry,Fields)|M],200)}.
 %% Shown only with debug messages on; also OTP Logger at debug level.
 debug(Subject,Text,S) -> debug(Subject,Text,#{},S).
 debug(Subject,Text,Fields,#{debug := D}=S) ->
     logger:debug(#{event => session_notice,device => Subject,text => Text}),
-    Entry=#{id => binary:encode_hex(crypto:strong_rand_bytes(16)),sender => Subject,text => Text,
+    Entry=#{id => ba_hex:random(16),sender => Subject,text => Text,
             time => erlang:system_time(second),level => debug},
     S#{debug := lists:sublist([maps:merge(Fields,Entry)|D],100)}.
 terminate(_,_) ->
@@ -239,8 +239,8 @@ terminate(_,_) ->
         true -> logger:remove_handler(ba_chat);false -> ok end,ok.
 
 publish(Text,Level,S) ->
-    Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
-    {Pub,_}=ba_authentication:identity(),Self=binary:encode_hex(Pub),
+    Id=ba_hex:random(16),
+    Self=ba_authentication:device_id(),
     case ba_session:published_status() of
         #{state := authorized} ->
             Value=case Level of debug -> #{<<"level">> => <<"debug">>};message -> #{} end,
@@ -290,8 +290,8 @@ trace_timer(S) ->
     Timer=erlang:send_after(?TRACE_INTERVAL_MS,self(),flush_trace),
     S#{trace_timer => Timer,trace_at_ms => maps:get(trace_at_ms,S,erlang:monotonic_time(millisecond))}.
 publish_trace(W,S) ->
-    Text=ba_trace:text(W),Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
-    {Pub,_}=ba_authentication:identity(),Author=binary:encode_hex(Pub),
+    Text=ba_trace:text(W),Id=ba_hex:random(16),
+    Author=ba_authentication:device_id(),
     case ba_session:published_status() of
         #{state := authorized} -> ba_gossip:observe(session,<<"chat:",Id/binary>>,
             #{<<"text">> => Text,<<"level">> => <<"trace">>,<<"trace">> => W});

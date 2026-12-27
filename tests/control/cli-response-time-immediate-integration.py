@@ -5,82 +5,37 @@ Real CLI Devices: one on air (the synth), two listeners with null output. A
 fixed value must reach both listeners' speakers within a second. The
 times include starting the CLI, measured on its own and subtracted.
 """
-import json
-import os
-from pathlib import Path
-import shutil
-import socket
-import subprocess
-import sys
-import tempfile
 import threading
 import time
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
-sys.path.insert(0, str(HERE.parent / "Reception"))
-import local_reception
-from local_sntp import SntpServer
-
-CLI = ROOT / "scripts/cli" / ("beamaudio.cmd" if os.name == "nt" else "beamaudio")
+from cli_session import cli_session, SYNTH
 
 
 def main(check_steps=None, sender_env=None):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    home = Path(tempfile.mkdtemp(prefix="ba-response-now-"))
-    sntp = SntpServer()
-    reception = local_reception.start_reception(port)
-    settings = home / "master.config"
-    settings.write_text(
-        "{runtime,#{broadcast_capture_source => <<\"synth\">>,audio_output => null,"
-        f"clock_reference => {{ntp,\"127.0.0.1\",{sntp.port}}}}}}}.\n")
-    env = dict(os.environ, BA_CLI_HOME=str(home / "devices"), BA_DEFAULT_SETTINGS=str(settings))
-    (home / "devices").mkdir(mode=0o700)
+    with cli_session("response-now", runtime=SYNTH) as cli:
+        call, wait = cli.call, cli.wait
 
-    def run(*command, scalar=False, extra=None):
-        done = subprocess.run([str(CLI), *command], cwd=ROOT, env={**env, **(extra or {})}, capture_output=True, text=True, timeout=90)
-        assert done.returncode == 0, (command[:3], done.stderr)
-        return done.stdout.strip() if scalar else json.loads(done.stdout)
+        def delays():
+            found = {}
+            def read(name):
+                found[name] = [r["delay_ms"] for r in call(name, "audio_streams")["speakers"]]
+            threads = [threading.Thread(target=read, args=(n,)) for n in ("l1", "l2")]
+            [t.start() for t in threads], [t.join() for t in threads]
+            return found["l1"] + found["l2"]
 
-    def call(target, method, **kwargs):
-        reply = run("call", "device", "--devicename", target, "--request", json.dumps(dict(method=method, **kwargs)))
-        return reply.get("result", reply) if isinstance(reply, dict) else reply
+        def change(value, done, limit=20):
+            """Seconds until both listeners play at it, less one CLI call each way."""
+            call("s1", "offset", offset_ms=value, ack_only=True)
+            sent = time.monotonic()
+            while not done(now := delays()):
+                assert time.monotonic() - sent < limit, (value, now)
+            return max(0, time.monotonic() - sent - cost), now
 
-    def wait(what, seconds, read, done):
-        deadline = time.monotonic() + seconds
-        while not done(value := read()):
-            assert time.monotonic() < deadline, (what, value)
-            time.sleep(.5)
-        return value
-
-    def delays():
-        found = {}
-        def read(name):
-            found[name] = [r["delay_ms"] for r in call(name, "audio_streams")["speakers"]]
-        threads = [threading.Thread(target=read, args=(n,)) for n in ("l1", "l2")]
-        [t.start() for t in threads], [t.join() for t in threads]
-        return found["l1"] + found["l2"]
-
-    def change(value, done, limit=20):
-        """Seconds until both listeners play at it, less one CLI call each way."""
-        call("s1", "offset", offset_ms=value, ack_only=True)
-        sent = time.monotonic()
-        while not done(now := delays()):
-            assert time.monotonic() - sent < limit, (value, now)
-        return max(0, time.monotonic() - sent - cost), now
-
-    try:
-        url = f"ws://127.0.0.1:{port}/reception"
-        run("new", "device", "--devicename", "s1", "--createsession", "--reception", url,
-            "--enable", "broadcast", "--timeout", "60s", extra=sender_env)
-        invitation = run("get", "invitation", "--devicename", "s1", scalar=True)
+        cli.create("s1", "broadcast", **(sender_env or {}))
         for name in ("l1", "l2"):
-            run("new", "device", "--devicename", name, "--joinsession", invitation,
-                "--reception", url, "--enable", "speaker", "--timeout", "60s")
-        run("wait", "device", "--devicename", "s1,l1,l2", "--until", "ready", "--timeout", "60s")
-        run("control", "--devicename", "s1", "--onair", "true", "--timeout", "60s")
+            cli.join(name, "speaker")
+        cli.ready("s1", "l1", "l2")
+        cli.on_air("s1")
         call("s1", "offset", offset_ms=700)
         wait("no playback", 40, delays, lambda d: d == [700, 700])
         time.sleep(8)  # they have measured their delays
@@ -96,10 +51,6 @@ def main(check_steps=None, sender_env=None):
             check_steps(change, slow)
         assert not slow, f"changes took up to {max(slow):.1f} s"
         print("PASS: fixed settings reach all listeners within a second", flush=True)
-    finally:
-        subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
-        reception.terminate()
-        shutil.rmtree(home, ignore_errors=True)
 
 
 if __name__ == "__main__":

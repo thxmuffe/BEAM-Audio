@@ -100,7 +100,7 @@ write_json(Path,Map) ->
     end.
 %% Atomic update of a record this runtime already owns (temporary file + rename).
 replace_json(Path,Map) ->
-    Suffix=binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8))),
+    Suffix=binary_to_list(ba_hex:random(8)),
     Tmp=Path++"."++Suffix++".tmp",
     case write_json(Tmp,Map) of
         ok -> case file:rename(Tmp,Path) of ok -> ok;E -> _=file:delete(Tmp),E end;

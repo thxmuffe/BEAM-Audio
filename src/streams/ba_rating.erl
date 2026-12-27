@@ -90,8 +90,7 @@ tick(S) ->
 
 inputs(Lags) ->
     View=ba_response_time:view(),
-    {Pub,_}=ba_authentication:identity(),
-    Self=binary:encode_hex(Pub),
+    Self=ba_authentication:device_id(),
     Reports=ba_response_time:delay_reports(),
     Own=case maps:find(Self,Reports) of {ok,#{reported_delay_ms := Ms}} -> Ms;error -> none end,
     %% The group is what the writer says the listeners add up to, else what other Devices flooded.

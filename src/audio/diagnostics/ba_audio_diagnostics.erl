@@ -25,7 +25,6 @@ configure(P,From) ->
         true -> case ba_requests:approve(inspect,From) of ok -> {ok,options()};Error -> Error end;
         false -> {ok,options()}
     end.
--define(MAX_INT,9007199254740991).
 snapshot(Audio,Clock) ->
     Flags=#{<<"diagnostics.meters">> => enabled(meters),<<"diagnostics.analysis">> => enabled(analysis)},
     case enabled(analysis) of false -> Flags;true -> maps:merge(Flags,project(Audio,Clock)) end.
@@ -146,11 +145,9 @@ validate_trace(Events) ->
         Age=maps:get(<<"age_ms">>,E),true=is_integer(Age) andalso Age>=0 andalso scalar(Age)
     end,maps:values(Events)),ok.
 fields(Prefix,Keys,View,Acc) -> lists:foldl(fun(K,A) ->
-    case maps:find(K,View) of {ok,V} -> A#{key(Prefix,K) => wire(V)};error -> A end
+    case maps:find(K,View) of {ok,V} -> A#{key(Prefix,K) => ba_json:value(V)};error -> A end
 end,Acc,Keys).
 key(Prefix,K) -> <<Prefix/binary,".",(atom_to_binary(K))/binary>>.
-wire(V) when is_atom(V),V=/=true,V=/=false -> atom_to_binary(V);
-wire(V) -> V.
 failures(Prefix,D,Acc) ->
     WithLast=case maps:get(last_error,D,null) of
         null -> Acc;
@@ -159,7 +156,7 @@ failures(Prefix,D,Acc) ->
     lists:foldl(fun({K,V},A) ->
         Name=atom_to_binary(K),A#{<<Prefix/binary,".failure.",Name/binary>> => V}
     end,WithLast,lists:sublist(lists:sort(maps:to_list(maps:get(counts,D,#{}))),32)).
-scalar(V) when is_integer(V) -> abs(V)=< ?MAX_INT;
+scalar(V) when is_integer(V) -> ba_json:count(abs(V));
 scalar(V) when is_boolean(V) -> true;
 scalar(V) when is_binary(V),byte_size(V)>0,byte_size(V)=<64 ->
     re:run(V,<<"^[a-z][a-z0-9_]*$">>,[{capture,none}])=:=match;

@@ -224,6 +224,10 @@ Session ([CLI guide](../../src/cli/README.md)). The CLI keeps user settings
 and state like an app does. `cli-session-integration.py` therefore gives its test
 Devices Inspect consent through their own settings files, as a user would.
 
+Start a new check from `cli_session.py`. It runs Reception, a local time server and
+the Devices in one temporary folder, and removes everything afterwards. Its docstring
+shows the usual steps.
+
 | Check | What it proves |
 | --- | --- |
 | `cli-smoke.py` | Two idle CLI Devices start, report and stop independently |

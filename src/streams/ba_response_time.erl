@@ -60,7 +60,7 @@ gossip_event(_) -> ok.
 playback(#{<<"playing">> := Playing,<<"failed">> := Failed,<<"started">> := Started}=V)
         when map_size(V)=:=3,is_boolean(Playing),is_boolean(Failed),is_boolean(Started),(not Started orelse Playing) -> ok.
 response(#{<<"count">> := N,<<"sum_ns">> := Sum}=V) when map_size(V)=:=2,
-    is_integer(N),N>0,N=<1000000,is_integer(Sum),Sum>=0,Sum=<9007199254740991 -> ok.
+    is_integer(N),N>0,N=<1000000 -> true=ba_json:count(Sum),ok.
 delays(#{<<"listeners">> := N,<<"mean">> := Mean,<<"slowest">> := Slowest}=V) when map_size(V)=:=3,
     is_integer(N),N>0,N=<1000000,is_integer(Mean),Mean>=0,Mean=<3600000,is_integer(Slowest),Slowest>=0,Slowest=<3600000 -> ok.
 
@@ -140,12 +140,11 @@ cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 init([]) ->
     ba_session_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
-    {Pub,_}=ba_authentication:identity(),
     %% The Session publishes its setting (ba_response_setting); membership
     %% starts first and may have published it already.
     _=ba_published_state:subscribe(response_control),
     {{Ms,Auto,Revision,Ready},Writer,Margin}=gen_server:call(ba_session_scope:ref(ba_session),response_control),
-    S=save(#{self => binary:encode_hex(Pub),offset_ms => Ms,automatic => Auto,margin => Margin,revision => Revision,ready => Ready,
+    S=save(#{self => ba_authentication:device_id(),offset_ms => Ms,automatic => Auto,margin => Margin,revision => Revision,ready => Ready,
                observations => ba_observations:new(infinity),writer => Writer,requested => undefined,
                warming => true,following => undefined,analysis => undefined,calibration_until => undefined,
                playback_states => #{},active => [],started => [],failed => false,receiver => undefined,

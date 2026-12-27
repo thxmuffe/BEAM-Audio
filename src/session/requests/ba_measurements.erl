@@ -70,7 +70,7 @@ init([]) ->
 handle_call({start,Scope,I,{_,Sources}=Sampled},_,#{active := none,runs := Runs}=S) ->
     case ba_device_permission:enter(inspect) of
         {ok,Token} ->
-            Run=binary:encode_hex(crypto:strong_rand_bytes(16)),Owner=self(),Started=erlang:system_time(microsecond),
+            Run=ba_hex:random(16),Owner=self(),Started=erlang:system_time(microsecond),
             {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() ->
                 ba_session_scope:run(Scope,fun() ->
                     monitor(process,Owner),sample_loop(Owner,Run,I,Sampled,Token,erlang:monotonic_time(millisecond))

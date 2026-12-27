@@ -34,7 +34,7 @@ known({error,_},_) -> null;
 known({Rows,_},F) -> F(Rows).
 
 %% Newest first, until Wanted ends or the history does: {Rows,Rolled}.
-events(Page,Wanted) -> events(Page,Wanted,9007199254740991,[]).
+events(Page,Wanted) -> events(Page,Wanted,ba_json:max_count(),[]).
 events(Page,Wanted,Before,Acc) ->
     case Page(Before) of
         {ok,#{<<"events">> := Rows,<<"more">> := More,<<"rolled">> := Rolled}} ->

@@ -133,7 +133,7 @@ in_session(#{<<"session">> := Session},R) when is_binary(Session) -> R#{<<"sessi
 in_session(_,R) -> R.
 
 %% audio_control replies are matched to their request by id.
-with_id(<<"audio_control">>,R) -> R#{<<"request_id">> => binary:encode_hex(crypto:strong_rand_bytes(8))};
+with_id(<<"audio_control">>,R) -> R#{<<"request_id">> => ba_hex:random(8)};
 with_id(_,R) -> R.
 
 %% The command's own result. Every reply also carries the whole snapshot,

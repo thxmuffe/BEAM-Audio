@@ -11,8 +11,7 @@ chunk_size() -> ?MAX.
 ask(Device,Read) -> ask(Device,Read,?ASK_MS).
 ask(Device,Read,Timeout) ->
     ok=valid_read(Read),
-    {Self,_}=ba_authentication:identity(),
-    case binary:encode_hex(Self) of
+    case ba_authentication:device_id() of
         Device -> answer_read(Read,<<"local">>);
         _ when Timeout>0 -> ba_reads:read(Device,Read,Timeout);
         _ -> {error,timeout}
@@ -52,17 +51,16 @@ validate_request(P) ->
     ba_json:exact(P,[<<"log">>,<<"offset">>,<<"length">>]++
         case maps:is_key(<<"version">>,P) of true -> [<<"version">>];false -> [] end),
     true=lists:member(maps:get(<<"log">>,P),logs()),
-    true=uint(maps:get(<<"offset">>,P)),
+    true=ba_json:count(maps:get(<<"offset">>,P)),
     N=maps:get(<<"length">>,P),true=is_integer(N) andalso N>0 andalso N=< ?MAX,
     case maps:find(<<"version">>,P) of {ok,V} -> version(V);error -> ok end,ok.
 validate_reply(P) ->
     ba_json:exact(P,[<<"data">>,<<"next">>,<<"size">>,<<"version">>,<<"eof">>]),
     B=maps:get(<<"data">>,P),true=is_binary(B) andalso byte_size(B)=<4*((?MAX+2) div 3),
     true=byte_size(base64:decode(B))=< ?MAX,
-    true=uint(maps:get(<<"next">>,P)),true=uint(maps:get(<<"size">>,P)),
+    true=ba_json:count(maps:get(<<"next">>,P)),true=ba_json:count(maps:get(<<"size">>,P)),
     version(maps:get(<<"version">>,P)),true=is_boolean(maps:get(<<"eof">>,P)),ok.
 version(V) -> true=is_binary(V) andalso byte_size(V)>0 andalso byte_size(V)=<32,ok.
-uint(N) -> is_integer(N) andalso N>=0 andalso N=<9007199254740991.
 logs() -> [<<"runtime.log">>,<<"runtime.log.0">>,<<"runtime.log.1">>,<<"runtime.log.2">>,
            <<"audio-engine-crash.txt">>].
 error(R) -> lists:member(R,[<<"forbidden">>,<<"refused">>,<<"waiting_for_approval">>,<<"declined">>,
@@ -108,11 +106,11 @@ access(_,Requester) ->
 
 %% ---- Reads of this Device by another (ba_reads carries them) ----
 valid_read(#{<<"read">> := <<"joins">>,<<"before">> := B,<<"after_seq">> := A,<<"history_id">> := H}=R) when map_size(R)=:=4 ->
-    true=uint(B) andalso B>0 andalso uint(A) andalso ba_hex:valid(H,16),ok;
+    true=ba_json:count(B) andalso B>0 andalso ba_json:count(A) andalso ba_hex:valid(H,16),ok;
 valid_read(#{<<"read">> := Type,<<"before">> := B}=R) when map_size(R)=:=2,(Type=:=<<"joins">> orelse Type=:=<<"streams">>) ->
-    true=uint(B) andalso B>0,ok;
+    true=ba_json:count(B) andalso B>0,ok;
 valid_read(#{<<"read">> := Type,<<"from_ms">> := F,<<"to_ms">> := T}=R) when map_size(R)=:=3,(Type=:=<<"levels">> orelse Type=:=<<"summary">>) ->
-    true=uint(F) andalso uint(T) andalso F=<T,ok;
+    true=ba_json:count(F) andalso ba_json:count(T) andalso F=<T,ok;
 valid_read(#{<<"read">> := <<"state">>}=R) when map_size(R)=:=1 -> ok;
 valid_read(#{<<"read">> := <<"capabilities">>,<<"metrics">> := M}=R) when is_boolean(M),map_size(R)=:=2 -> ok;
 valid_read(#{<<"read">> := <<"inspect">>}=R) -> validate_request(maps:remove(<<"read">>,R)).
@@ -179,7 +177,7 @@ valid_capabilities(P) ->
                 Extra=[<<"error">>,<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>,<<"meter_stage">>,<<"blocks">>,<<"frames">>,<<"dropped">>],
                 ba_json:exact(Entry,[<<"consent">>,<<"state">>,<<"available">>]++[K || K <- Extra,maps:is_key(K,Entry)]),
                 [begin V=maps:get(K,Entry),true=is_number(V) andalso V>= -96 andalso V=<48 end || K <- [<<"peak_db">>,<<"rms_db">>],maps:is_key(K,Entry)],
-                [true=uint(maps:get(K,Entry)) || K <- [<<"meter_age_ms">>,<<"blocks">>,<<"frames">>,<<"dropped">>],maps:is_key(K,Entry)],
+                [true=ba_json:count(maps:get(K,Entry)) || K <- [<<"meter_age_ms">>,<<"blocks">>,<<"frames">>,<<"dropped">>],maps:is_key(K,Entry)],
                 case maps:find(<<"meter_stage">>,Entry) of error -> ok;{ok,Stage} -> true=lists:member(Stage,[<<"capture">>,<<"receive_max">>,<<"output_submitted">>]) end,
                 case maps:find(<<"error">>,Entry) of error -> ok;{ok,Error} -> text(Error,256) end,
                 true=is_boolean(maps:get(<<"consent">>,Entry)),true=is_boolean(maps:get(<<"available">>,Entry)),
@@ -187,5 +185,5 @@ valid_capabilities(P) ->
             end,Audio);
         error -> ok
     end,
-    true=ba_hex:valid(maps:get(<<"instance">>,P),32),true=uint(maps:get(<<"revision">>,P)),ok.
+    true=ba_hex:valid(maps:get(<<"instance">>,P),32),true=ba_json:count(maps:get(<<"revision">>,P)),ok.
 text(B,N) -> true=is_binary(B) andalso byte_size(B)>0 andalso byte_size(B)=<N,true=is_list(unicode:characters_to_list(B)),ok.

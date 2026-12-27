@@ -178,7 +178,7 @@ on_call({contract,Direction,Peer,Key,Id,Revision},_,#{contracts := Contracts} = 
         true = Direction=:=publish orelse Direction=:=subscribe,
         true = ba_hex:valid(Peer,64),true = ba_hex:valid(Id,32),
         true = is_binary(Key) andalso byte_size(Key)>0 andalso byte_size(Key)=<128,
-        true = is_integer(Revision) andalso Revision>0 andalso Revision=<9007199254740991,
+        true = ba_json:count(Revision) andalso Revision>0,
         ContractKey = {Direction,Peer,Key},
         true = maps:is_key(ContractKey,Contracts) orelse map_size(Contracts)<32,
         Contract = #{id => Id,revision => Revision},
@@ -609,4 +609,4 @@ publication_allowed(Key) ->
         _ -> false
     end.
 
-local_id() -> {Pub,_}=ba_authentication:identity(),binary:encode_hex(Pub).
+local_id() -> ba_authentication:device_id().

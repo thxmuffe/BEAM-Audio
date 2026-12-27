@@ -143,10 +143,9 @@ answer(controlling,_,_) -> ignore.
 init([]) ->
     process_flag(trap_exit,true),
     ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
-    {Pub,_}=ba_authentication:identity(),
     _=ba_published_state:open(ba_direct_path_state),
     notify_session(path_ready),
-    {ok,#{id => binary:encode_hex(Pub),paths => #{},agents => #{}}}.
+    {ok,#{id => ba_authentication:device_id(),paths => #{},agents => #{}}}.
 
 handle_cast(Request,S) -> publish_result(S,on_cast(Request,S)).
 handle_info(Message,S) -> publish_result(S,on_info(Message,S)).

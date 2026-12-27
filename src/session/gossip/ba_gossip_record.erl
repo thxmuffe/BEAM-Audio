@@ -181,4 +181,4 @@ path(#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidates">> := Cs,<<"to">> := To}=V)
     true=lists:sum([byte_size(C) || C <- maps:values(Cs)])=<?PATH_CANDIDATES,ok.
 
 kept(#{<<"kept">> := Kept,<<"revision">> := Rev}=V)
-        when map_size(V)=:=2,is_boolean(Kept),is_integer(Rev),Rev>0,Rev=<9007199254740991 -> ok.
+        when map_size(V)=:=2,is_boolean(Kept) -> true=ba_json:count(Rev) andalso Rev>0,ok.

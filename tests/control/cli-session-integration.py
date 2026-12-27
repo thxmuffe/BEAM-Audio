@@ -2,56 +2,35 @@
 """CLI create/join/scoped reads through a temporary loopback Reception. No audio.
 Clock reference/cadence are explicit fixtures, not production timing evidence.
 """
-import importlib.util
 import json
-import os
 from pathlib import Path
-import shutil
-import socket
-import subprocess
-import tempfile
-import time
 import signal
+import subprocess
+import time
 
-ROOT = Path(__file__).resolve().parents[2]
-CLI = ROOT / 'scripts/cli/beamaudio'
-spec = importlib.util.spec_from_file_location('local_reception', ROOT / 'tests/Reception/local_reception.py')
-local_reception = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(local_reception)
-local_reception.ERL = Path(shutil.which('erl'))
-with socket.socket() as sock:
-    sock.bind(('127.0.0.1', 0))
-    port = sock.getsockname()[1]
-with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-session-') as directory:
-    # Normal production algorithm with an explicit system reference and short
-    # sampling window for this no-audio fixture. CLI defaults remain unchanged.
-    flags = '-ba_device clock_reference system'
-    env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS='', ERL_AFLAGS=flags)
-    reception = local_reception.start_reception(port)
-    try:
+from cli_session import CLI, cli_session
+
+
+def main():
+    with cli_session("session") as cli:
         def run(*args, scalar=False):
-            result = subprocess.run([str(CLI), *args], cwd=ROOT, env=env,
-                                    capture_output=True, text=True, timeout=40)
+            result = cli.attempt(*args)
             assert result.returncode == 0, (args[:2], result.stderr)
             if args[:1] == ('monitor',):
                 assert 'Connecting CLI to the Session' in result.stderr
             return result.stdout.strip() if scalar else json.loads(result.stdout)
 
-        url = f'ws://127.0.0.1:{port}/reception'
         # The test Devices' users allow Inspect in their own settings (Always),
         # read when each Device first starts; audio consent stays off.
         for name in ('test1', 'test2'):
-            Path(directory, name).mkdir(parents=True, exist_ok=True)
-            Path(directory, name, 'device.config').write_text('{automation,#{choices => #{inspect => always}}}.\n')
-        run('new', 'device', '--devicename', 'test1', '--createsession', '--reception', url, '--timeout', '15s')
+            Path(cli.devices, name).mkdir(parents=True, exist_ok=True)
+            Path(cli.devices, name, 'device.config').write_text('{automation,#{choices => #{inspect => always}}}.\n')
+        cli.create('test1')
         session = run('get', 'session', '--devicename', 'test1', scalar=True)
-        invitation = run('get', 'invitation', '--devicename', 'test1', scalar=True)
+        invitation = cli.invitation
         assert len(session) == 32 and invitation.startswith('beamaudio://')
-        def call(device_name, **command):
-            return run('call', 'device', '--devicename', device_name, '--request', json.dumps(command))
-
         # Create the invitation first so the name can only arrive from gossip.
-        call('test1', method='rename_session', name='Renamed by admin')
+        cli.call('test1', 'rename_session', name='Renamed by admin')
         run('new', 'device', '--devicename', 'test2', '--joinsession', invitation, '--timeout', '15s')
         ready = run('wait', 'device', '--devicename', 'test1,test2', '--until', 'ready', '--timeout', '20s')
         assert ready['state'] == 'ready'
@@ -70,19 +49,12 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-sess
                    and not any(on for k, on in v['consent'].items() if k != 'inspect') for v in views), views
         member = run('inspect', 'device', '--devicename', 'test2')
         assert member['session']['name'] == 'Renamed by admin', member['session']
-        call('test1', method='grant_privilege', device=member['device'], privilege='on_air')
-        end = time.monotonic() + 8
-        while 'on_air' not in call('test2', method='snapshot')['session']['privileges']:
-            assert time.monotonic() < end, 'on-air grant did not arrive'
-            time.sleep(0.25)
-        denied = subprocess.run([str(CLI), 'call', 'device', '--devicename', 'test2', '--request',
-                                 '{"method":"rename_session","name":"On-air rename"}'],
-                                cwd=ROOT, env=env, capture_output=True, text=True, timeout=10)
-        assert denied.returncode != 0 and json.loads(denied.stderr)['error'] == 'forbidden', denied.stderr
+        cli.grant('test1', 'test2')
+        assert cli.api('test2', 'rename_session', name='On-air rename')['error'] == 'forbidden'
         scoped = run('inspect', '--devicename', 'test1', '--deviceid', member['device'][:13])
         assert scoped['error'] is None and 'instance' in scoped['result']
         monitor_invitation = invitation  # Forward the same link already used by test2.
-        invitation_file = Path(directory, 'monitor-invitation.txt')
+        invitation_file = cli.home / 'monitor-invitation.txt'
         invitation_file.write_text(monitor_invitation + '\n')
         invitation_file.chmod(0o600)
         def monitor():
@@ -121,7 +93,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-sess
         # A shell's background jobs ignore Ctrl-C; the view must not inherit that.
         signal.signal(signal.SIGINT, signal.default_int_handler)
         view = subprocess.Popen([str(CLI), 'monitor', '--all', '--json', '--interval', '500',
-                                 '--invitation-file', str(invitation_file)], env=env,
+                                 '--invitation-file', str(invitation_file)], env=cli.env,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         assert json.loads(view.stdout.readline())['state'] == 'authorized'
         # Signed Quiescence replies carry public capabilities end to end.
@@ -145,11 +117,9 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-sess
         invitation_file.unlink()
         assert monitor()['state'] == 'authorized', 'active membership required another invitation'
         run('stop', 'device', '--all', '--yes')
-        assert not list(Path(directory).glob('*/running.json'))
+        assert not list(cli.devices.glob('*/running.json'))
         print('CLI Session smoke passed: loopback admission, invitation, shared readiness, scoped inspection, teardown; no audio.')
-    finally:
-        for name in ['CLI', 'test1', 'test2', 'ba-monitor-' + locals().get('session', '')]:
-            subprocess.run([str(CLI), 'stop', 'device', '--devicename', name, '--timeout', '2s'],
-                           env=env, capture_output=True, timeout=25)
-        reception.terminate()
-        reception.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    main()

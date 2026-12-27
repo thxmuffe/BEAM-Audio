@@ -38,9 +38,8 @@ rows(Id) ->
 
 init([]) ->
     Table=ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
-    {Public,_}=ba_authentication:identity(),
     erlang:send_after(?TICK_MS,self(),tick),
-    {ok,#{table => Table,self => binary:encode_hex(Public),held => #{},asking => #{},blocks => #{}}}.
+    {ok,#{table => Table,self => ba_authentication:device_id(),held => #{},asking => #{},blocks => #{}}}.
 
 %% ---- A Device holding a Watch ----
 handle_cast({watched,Asker,Id,#{<<"interval_ms">> := Interval,<<"expires_ms">> := Until}},
@@ -75,7 +74,7 @@ handle_call({ask,Interval,Lease,Session},_,#{asking := Asking}=S) ->
     Every=min(max(Interval,?MIN_MS),?MAX_MS),
     Id=case [K || {K,#{interval := I}} <- maps:to_list(Asking),I=:=Every] of
         [Same|_] -> Same;
-        [] -> binary:encode_hex(crypto:strong_rand_bytes(16))
+        [] -> ba_hex:random(16)
     end,
     #{published := Published}=Entry=maps:get(Id,Asking,#{interval => Every,session => Session,published => undefined}),
     Granted=min(?LEASE_MS,Lease),

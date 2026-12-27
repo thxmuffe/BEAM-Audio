@@ -49,7 +49,7 @@ too_quiet(V) ->
     iolist_to_binary(io_lib:format("The volume is ~B%. Calibration needs at least ~B%: turn it up, then run /calibrate again.",[V,?MIN_VOLUME])).
 
 begin_round(Self) ->
-    Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Id=ba_hex:random(16),
     Able=[D || #{author := D} <- ba_gossip:records(<<"calibrates">>)],
     Members=lists:sublist([Self|lists:sort([D || D <- ba_direct_path:connected()--[Self],lists:member(D,Able)])],?MEMBERS),
     case join(Self,Id,Members) of

@@ -38,9 +38,9 @@ published() ->
 init([]) ->
     true = ba_settings:env("BA_IDENTITY_SEED") =/= false,
     true = ba_settings:env("BA_STATE_DIR") =/= false,
-    {Public,_} = ba_authentication:identity(),Id = binary:encode_hex(Public),
+    Id = ba_authentication:device_id(),
     _=ba_published_state:open(ba_reception_state),
-    Saved = ba_device_store:load(receptions,#{id => Id,mailbox => fresh()}),
+    Saved = ba_device_store:load(receptions,#{id => Id,mailbox => ba_hex:random(16)}),
     Id = maps:get(id,Saved),
     {ok,#{id => Id,mailbox => maps:get(mailbox,Saved),session => maps:get(session,Saved,undefined),
           primary => maps:get(primary,Saved,undefined),urls => maps:get(urls,Saved,[]),
@@ -62,7 +62,7 @@ publish(S) ->
 
 on_call(reset,_,S) ->
     [gen_server:cast(P,{detach,self()}) || P <- maps:values(ba_reception_sup:connections())],
-    {reply,ok,cancel_retry(S#{mailbox := fresh(),session := undefined,primary := undefined,
+    {reply,ok,cancel_retry(S#{mailbox := ba_hex:random(16),session := undefined,primary := undefined,
         urls := [],routes := #{},aliases := [],bound := #{}})};
 on_call({advertise,Cap},_,S) ->
     true=ba_hex:valid(Cap,32),
@@ -142,7 +142,6 @@ on_info({timeout,Ref,repair},#{retry := Ref}=S) ->
 on_info(_,S) -> {noreply,S}.
 valid_route(#{<<"reception">> := URL,<<"mailbox">> := Cap} = R,URLs) ->
     true = map_size(R) =:= 2,true = lists:member(URL,URLs),true = ba_hex:valid(Cap,32),ok.
-fresh() -> binary:encode_hex(crypto:strong_rand_bytes(16)).
 terminate(_,_) ->
     [gen_server:cast(P,{detach,self()}) || P <- maps:values(ba_reception_sup:connections())],ok.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([id,session,primary],S);(log,_) -> [];(_,_) -> redacted end,Status).

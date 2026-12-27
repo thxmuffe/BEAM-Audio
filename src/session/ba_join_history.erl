@@ -20,7 +20,7 @@ ended(Reason) ->
 init([]) ->
     ets:new(?MODULE,[named_table,protected,set]),
     {ok,#{events => ets:new(events,[ordered_set,private]),seq => 0,active => #{},
-          id => binary:encode_hex(crypto:strong_rand_bytes(8))}}.
+          id => ba_hex:random(8)}}.
 
 handle_cast({start,Session,Owner,Kind,Target,{Start,At}=Time},S) when is_binary(Session) ->
     Next=finish(Session,replaced,Time,S),

@@ -30,7 +30,7 @@ handle_call(status, _, S) ->
     {reply, #{id => maps:get(identity,S),url => maps:get(url,S),
               connected => maps:get(ready, S), online => maps:get(online, S), watched => maps:get(watch, S), error => maps:get(error, S),diagnostics => ba_diagnostics:view(S)}, S};
 handle_call({lookup,Session,Cap},From,#{ready := true,lookups := Pending}=S) when map_size(Pending)<16 ->
-    Request=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Request=ba_hex:random(16),
     case ws(#{op => <<"lookup">>,request => Request,session => Session,mailbox => Cap},S) of
         ok -> erlang:send_after(3000,self(),{lookup_timeout,Request}),
               {noreply,S#{lookups := Pending#{Request => From}}};

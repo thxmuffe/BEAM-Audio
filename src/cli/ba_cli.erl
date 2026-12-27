@@ -179,7 +179,7 @@ spec(Root) ->
               #{name => after_seq,long => "-after-seq",type => {integer,[{min,0}]},help => "Join events after this sequence, paired with --history-id."},
               #{name => history_id,long => "-history-id",type => string,help => "History generation for --after-seq. A reset returns retained history."}]),
           "streams" => Device(fun(A) -> inspect_events(streams,A) end,[Since,Pages,
-              #{name => before_seq,long => "-before-seq",type => {integer,[{min,1},{max,9007199254740991}]},
+              #{name => before_seq,long => "-before-seq",type => {integer,[{min,1},{max,ba_json:max_count()}]},
                 help => "Read stream events older than this sequence."}]),
           "levels" => Device(fun inspect_levels/1,[Pages,
               #{name => from_ms,long => "-from-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default last minute)."},
@@ -337,7 +337,7 @@ launch(A,Root) ->
         true -> fail(2,<<"Missing audio engine; run bash src/cli/build.sh (Windows: python scripts/platforms/Windows/build-engine.py).">>);
         false -> ok
     end,
-    Instance=binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(16))),
+    Instance=binary_to_list(ba_hex:random(16)),
     %% Unix uses an owner-only socket. Windows OTP has no AF_UNIX in gen_tcp, so
     %% the Device publishes a loopback port instead; every request still needs
     %% the random instance secret from the owner's private process record.
@@ -424,7 +424,7 @@ control(A) ->
 on_air(Name) ->
     lists:member(<<"on_air">>,maps:get(<<"privileges">>,maps:get(<<"session">>,request(Name,#{<<"method">> => <<"snapshot">>})),[])).
 broadcast(Name,On,Until) ->
-    Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Id=ba_hex:random(16),
     _=request(Name,#{<<"method">> => <<"audio_control">>,<<"control">> => <<"broadcast">>,<<"enabled">> => On,<<"request_id">> => Id}),
     Want=case On of true -> <<"running">>;false -> <<"disabled">> end,
     await(fun() ->
@@ -523,7 +523,7 @@ inspect_events(Type,A) ->
         _ -> fail(2,<<"Use --after-seq and --history-id together.">>)
     end,
     Since=case map_size(Cursor) of 0 -> maps:get(since_ms,A);_ -> 0 end,
-    event_pages(Type,Name,Id,maps:get(before_seq,A,9007199254740991),Since,undefined,Cursor,
+    event_pages(Type,Name,Id,maps:get(before_seq,A,ba_json:max_count()),Since,undefined,Cursor,
                 maps:get(max_pages,A,infinity)).
 
 remaining(infinity) -> infinity;
@@ -687,12 +687,12 @@ set_device(A) ->
     R=request(N,#{<<"method">> => <<"snapshot">>}),
     emit(request(N,#{<<"method">> => <<"capabilities">>,<<"consent">> => Patch,
         <<"expected_revision">> => maps:get(<<"revision">>,maps:get(<<"configuration">>,R)),
-        <<"request_id">> => binary:encode_hex(crypto:strong_rand_bytes(16))})).
+        <<"request_id">> => ba_hex:random(16)})).
 history_action(A,Method) ->
     N=one_name(A),R=request(N,#{<<"method">> => <<"snapshot">>}),
     emit(request(N,#{<<"method">> => Method,
         <<"expected_revision">> => maps:get(<<"revision">>,maps:get(<<"configuration">>,R)),
-        <<"request_id">> => binary:encode_hex(crypto:strong_rand_bytes(16))})).
+        <<"request_id">> => ba_hex:random(16)})).
 
 forget_session(A) ->
     Id=list_to_binary(maps:get(sessionid,A)),

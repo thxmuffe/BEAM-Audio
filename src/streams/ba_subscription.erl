@@ -14,7 +14,7 @@ load() ->
     end.
 save(Items) -> validate(Items),ba_device_store:save(audio_subscriptions,#{format => 1,subscriptions => Items}).
 new(Session,Device,#{name := Name,source_key := Key},channel) ->
-    #{id => binary:encode_hex(crypto:strong_rand_bytes(16)),session => Session,device => Device,
+    #{id => ba_hex:random(16),session => Session,device => Device,
       source_key => Key,name => Name,profile => channel,playing => false}.
 validate(Items) ->
     true = is_map(Items) andalso map_size(Items) =< 16,

@@ -280,7 +280,6 @@ send_feed_actions(Actions,#{ssrc := Ssrc}) ->
 neighbours() ->
     case membership() of {ok,#{neighbours := Ns}} -> Ns;_ -> [] end.
 membership() -> try ba_session:current() catch exit:_ -> {error,unavailable} end.
-fresh() -> binary:encode_hex(crypto:strong_rand_bytes(16)).
 now_ms() -> erlang:monotonic_time(millisecond).
 
 %% ---- Feeds: seek and feed through neighbours ---------------------------------
@@ -363,7 +362,7 @@ refresh_feed_paths(#{self_id := Self,subscriptions := Subs,sources := Sources}=S
     Old=maps:get(local_paths,S,#{}),
     Changed=[{Pub,Path} || {Pub,Path} <- maps:to_list(Current),maps:get(Pub,Old,[]) =/= Path],
     lists:foldl(fun({{_,Key,Inc}=Pub,Path},Acc) ->
-        [send_feed(Peer,Pub,fresh(),Path) || {{Peer,K},#{listen := #{<<"incarnation">> := I}}} <-
+        [send_feed(Peer,Pub,ba_hex:random(16),Path) || {{Peer,K},#{listen := #{<<"incarnation">> := I}}} <-
             maps:to_list(maps:get(providers,Acc,#{})),K=:=ba_stream_format:wire(Key,Inc),I=:=Inc],
         notify_seekers(Pub,Path,Acc)
     end,S#{local_paths => Current},Changed);
@@ -388,7 +387,7 @@ ensure_search({Origin,_,_}=Pub,Neighbours,S) ->
             Unsent=[P || P <- Pending,lists:member(P,Peers)]++((Peers--Pending)--maps:get(sent,R)),
             case {Unsent,Peers,maps:get(retry,R,Now)} of
                 {[],[_|_],At} when is_integer(NextAt),At=<Now ->
-                    Search=fresh(),
+                    Search=ba_hex:random(16),
                     Next=put_search(Pub,Search,0,Peers,S),
                     remember_search(Search,Next);
                 {[],[],_} ->
@@ -397,7 +396,7 @@ ensure_search({Origin,_,_}=Pub,Neighbours,S) ->
             end;
         _ when Peers=:=[] -> S;
         _ ->
-            Search=fresh(),
+            Search=ba_hex:random(16),
             put_search(Pub,Search,0,Peers,remember_search(Search,S))
     end.
 
@@ -642,7 +641,7 @@ restore_one(Id,#{subscriptions := Items}=S) ->
                 {ok,#{session := Session}} ->
                     case ba_stream_builder:backend_missing(D) of
                         true -> ba_stream_builder:put_sub(Id,R#{state := waiting_for_backend,error => ba_stream_builder:missing_backend_reason(D),retry_at := now_ms()+1000},S);
-                        false -> open(Id,R#{source => Key,incarnation => Inc,descriptor => D,source_paused => Paused,attempt => fresh()},S)
+                        false -> open(Id,R#{source => Key,incarnation => Inc,descriptor => D,source_paused => Paused,attempt => ba_hex:random(16)},S)
                     end;
                 _ -> S
             end;

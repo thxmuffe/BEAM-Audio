@@ -131,7 +131,7 @@ discard(Key,Value,#{waiting := W}=S) ->
     end,W)}.
 
 ask(Peer,Read) ->
-    Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Id=ba_hex:random(16),
     ba_requests:ask(Peer,Id,Read),Id.
 
 complete(Id,#{from := From,blocks := B,last := Last,read := Read}=R,W) when is_integer(Last) ->

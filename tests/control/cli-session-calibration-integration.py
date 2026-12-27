@@ -28,41 +28,16 @@ Frozen neighbour: the round starts with those that answered.
 Afterwards the quiet Device has calibrated, and its microphone and speaker are
 still off.
 """
-import json
 import math
 import os
-from pathlib import Path
-import shutil
 import signal
-import socket
-import subprocess
-import sys
-import tempfile
 import time
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
-sys.path.insert(0, str(HERE.parent / "Reception"))
-import local_reception
-from local_sntp import SntpServer
+from cli_session import build_room_engine, cli_session  # build_room_engine: AVOIN takes it from here
 
-CLI = ROOT / "scripts/cli/beamaudio"
 NAMES = ("d0", "d1", "d2", "d3")
 QUIET = "d3"  # microphone and speaker off
 SIMULATED_MS, APART_MS = 53, 5  # its own outputs; every other seat's arrive later
-
-
-def build_room_engine(out):
-    """The engine core from source, as scripts/platforms/macOS/build-engine.sh builds it, with the fake sound card."""
-    objects = sorted((ROOT / "native/audio_engine").glob("*/*.cpp"))
-    deps = ROOT / "builds/intermediates/engine-deps/macOS"
-    ei = subprocess.run(["erl", "-noshell", "-eval", 'io:format("~s",[code:lib_dir(erl_interface)]),halt().'],
-                        capture_output=True, text=True, check=True).stdout
-    subprocess.run(["xcrun", "clang++", "-std=c++17", "-O2", "-mmacosx-version-min=14.2",
-                    "-I", ROOT / "native/audio_engine", "-I", deps / "include", "-I", f"{ei}/include",
-                    HERE / "room_engine.cpp", *objects, "-L", deps / "lib", "-L", f"{ei}/lib",
-                    *"-lFLAC -lsrtp2 -lsamplerate -ljuice -lcpptrace -ldwarf -lzstd -lz -lei".split(),
-                    "-o", out], check=True, capture_output=True)
 
 
 def roles(neighbours):
@@ -81,66 +56,38 @@ def roles(neighbours):
 
 def main(product_env=None):
     """product_env: a calibration provider's environment for every Device; without it the core only measures."""
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    home = Path(tempfile.mkdtemp(prefix="ba-session-calibration-"))
-    build_room_engine(home / "room_engine")
-    sntp = SntpServer()
-    reception = local_reception.start_reception(port)
-    settings = home / "master.config"
-    settings.write_text(f"{{runtime,#{{neighbour_target => 1,clock_reference => {{ntp,\"127.0.0.1\",{sntp.port}}}}}}}.\n")
-    env = dict(os.environ, HOME=str(home), BA_CLI_HOME=str(home / "devices"), BA_DEFAULT_SETTINGS=str(settings),
-               BA_AUDIO_ENGINE=str(home / "room_engine"), BA_TEST_ROOM=str(home / "room"))
-    env.pop("BA_EXTENSIONS", None)
-    env.update(product_env or {})
-    (home / "devices").mkdir(mode=0o700)
+    with cli_session("session-calibration", runtime="neighbour_target => 1", room=True, **(product_env or {})) as cli:
+        run, call = cli.run, cli.call
 
-    def run(*command, scalar=False, seat=None):
-        done = subprocess.run([str(CLI), *command], cwd=ROOT, capture_output=True, text=True, timeout=90,
-                              env=env if seat is None else dict(env, BA_TEST_ROOM_SEAT=str(seat)))
-        assert done.returncode == 0, (command[:3], done.stderr)
-        return done.stdout.strip() if scalar else json.loads(done.stdout)
+        def saved(name):
+            """The Device's latest Session round, held in memory only."""
+            return call(name, "calibration_results")["session"]
 
-    def call(name, method, **kwargs):
-        reply = run("call", "device", "--devicename", name, "--request", json.dumps(dict(method=method, **kwargs)))
-        return reply.get("result", reply) if isinstance(reply, dict) else reply
+        def chat():
+            """Every Device's calibration lines, to explain a failed round."""
+            return {name: [m.get("text") for m in call(name, "snapshot").get("messages", []) if "alibrat" in str(m.get("text"))]
+                    for name in NAMES}
 
-    def saved(name):
-        """The Device's latest Session round, held in memory only."""
-        return call(name, "calibration_results")["session"]
+        def round_of(starter, previous, timeout=60):
+            """The members of the starter's next round, once every member has saved it."""
+            deadline = time.monotonic() + timeout
+            while not (saved(starter) and saved(starter)["round"] != previous):
+                assert time.monotonic() < deadline, (starter, "saved no new round", chat())
+                time.sleep(1)
+            result = saved(starter)
+            members = {name for name in NAMES if ids[name] in {p["output_device"] for p in result["pairs"]}}
+            while not all((saved(m) or {}).get("round") == result["round"] for m in members):
+                assert time.monotonic() < deadline, (starter, "members did not all save the round", members, chat())
+                time.sleep(1)
+            for m in members:
+                outputs = sorted((p["output_device"], p["output_channel"]) for p in saved(m)["pairs"])
+                assert outputs == sorted((ids[d], ch) for d in members for ch in (1, 2)), (m, "measured other outputs")
+            return result["round"], members
 
-    def chat():
-        """Every Device's calibration lines, to explain a failed round."""
-        return {name: [m.get("text") for m in call(name, "snapshot").get("messages", []) if "alibrat" in str(m.get("text"))]
-                for name in NAMES}
-
-    def round_of(starter, previous, timeout=60):
-        """The members of the starter's next round, once every member has saved it."""
-        deadline = time.monotonic() + timeout
-        while not (saved(starter) and saved(starter)["round"] != previous):
-            assert time.monotonic() < deadline, (starter, "saved no new round", chat())
-            time.sleep(1)
-        result = saved(starter)
-        members = {name for name in NAMES if ids[name] in {p["output_device"] for p in result["pairs"]}}
-        while not all((saved(m) or {}).get("round") == result["round"] for m in members):
-            assert time.monotonic() < deadline, (starter, "members did not all save the round", members, chat())
-            time.sleep(1)
-        for m in members:
-            outputs = sorted((p["output_device"], p["output_channel"]) for p in saved(m)["pairs"])
-            assert outputs == sorted((ids[d], ch) for d in members for ch in (1, 2)), (m, "measured other outputs")
-        return result["round"], members
-
-    try:
-        url = f"ws://127.0.0.1:{port}/reception"
-        run("new", "device", "--devicename", NAMES[0], "--createsession", "--reception", url,
-            "--enable", "speaker", "--timeout", "60s", seat=0)
-        invitation = run("get", "invitation", "--devicename", NAMES[0], scalar=True)
-        for seat, name in enumerate(NAMES[1:], 1):
-            enable = [] if name == QUIET else ["--enable", "speaker"]
-            run("new", "device", "--devicename", name, "--joinsession", invitation, "--reception", url,
-                *enable, "--timeout", "60s", seat=seat)
-        run("wait", "device", "--devicename", ",".join(NAMES), "--until", "ready", "--timeout", "60s")
+        for seat, name in enumerate(NAMES):
+            new = cli.join if cli.invitation else cli.create
+            new(name, None if name == QUIET else "speaker", BA_TEST_ROOM_SEAT=str(seat))
+        cli.ready(*NAMES)
         time.sleep(5)  # neighbour paths settle
         snapshots = {name: call(name, "snapshot") for name in NAMES}
         ids = {name: s["device"] for name, s in snapshots.items()}
@@ -257,12 +204,7 @@ def main(product_env=None):
         assert QUIET in members | members3, ("the quiet Device did not calibrate", members, members3)
         assert quiet_audio() == (False, False), ("calibration left the quiet Device's audio on", quiet_audio())
         print(f"PASS: {QUIET} calibrated with its microphone and speaker off, and they are still off")
-        assert not list(home.glob(".beamaudio/session-*")), "a Session round was saved to a file"
-    finally:
-        subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], cwd=ROOT, env=env, capture_output=True, timeout=60)
-        reception.terminate()
-        sntp.close() if hasattr(sntp, "close") else None
-        shutil.rmtree(home, ignore_errors=True)
+        assert not list(cli.home.glob(".beamaudio/session-*")), "a Session round was saved to a file"
 
 
 if __name__ == "__main__":

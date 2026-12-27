@@ -27,7 +27,7 @@ start(Delivery) ->
             _ -> {error,<<"Local measurement requires calibration and microphone access.">>}
         end,
         {ok,Engine} ?= ba_audio_engine:ensure(),
-        Id=binary:encode_hex(crypto:strong_rand_bytes(8)),
+        Id=ba_hex:random(8),
         case ba_audio_sup:start_analysis(Id,?MODULE,[Engine,Id,Delivery]) of
             {ok,_} -> {ok,#{id => Id}};
             {error,{already_started,_}} -> {error,<<"Local calibration is already running.">>};
@@ -141,8 +141,7 @@ save(#{pairs := Pairs,clipped := Clipped}=Result) ->
     case Clipped=:=0 andalso lists:any(fun(#{detected := D}) -> D end,Pairs) of
         false -> {ok,Result#{saved => false}};
         true ->
-            {Public,_}=ba_authentication:identity(),
-            Id=binary:encode_hex(Public),
+            Id=ba_authentication:device_id(),
             Now=calendar:system_time_to_rfc3339(erlang:system_time(millisecond),[{unit,millisecond},{offset,"Z"}]),
             Snapshot=Result#{version => 1,device => Id,device_name => ba_device_label:local(Id),
                               measured_at => list_to_binary(Now)},

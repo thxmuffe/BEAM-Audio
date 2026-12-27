@@ -48,7 +48,7 @@ create(A,Root) ->
         [] -> ok;
         Running -> fail(iolist_to_binary(["A Monitor is already running (",lists:join(", ",Running),"). Stop it first."]))
     end,
-    Name="ba-monitor-"++binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(4))),
+    Name="ba-monitor-"++binary_to_list(ba_hex:random(4)),
     _=ba_cli:new_device((maps:with([reception,timeout,relay_only],A))#{devicename => Name,createsession => true,enable => "",
         until => "admitted"},Root),
     R=ba_cli:request(Name,#{<<"method">> => <<"snapshot">>}),

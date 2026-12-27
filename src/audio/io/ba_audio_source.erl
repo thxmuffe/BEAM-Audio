@@ -6,7 +6,7 @@
 start_link(Args) -> gen_server:start_link(?MODULE,Args,[]).
 init({#{source_key := Key} = Offer,Owner}) when is_pid(Owner),node(Owner)=:=node() ->
     ok = ba_audio:validate_offer(Offer),monitor(process,Owner),
-    Inc = binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Inc = ba_hex:random(16),
     {ok,#{offer => Offer#{paused => false},source_key => Key,incarnation => Inc,owner => Owner,media => #{}}}.
 %% Stream parameters and receiver connections belong to the capture owner.
 handle_call({stream,Request},_,#{owner := Owner}=S) -> {reply,gen_server:call(Owner,{stream,Request},1000),S};
@@ -21,7 +21,7 @@ handle_call({rebind,Clock},{Owner,_},#{owner := Owner,offer := #{profiles := #{c
         when is_binary(Clock),byte_size(Clock)>0,byte_size(Clock)=<128 ->
     %% The receiver owns endpoint shutdown and sends the scoped close first.
     maps:foreach(fun(Ref,_) -> demonitor(Ref,[flush]) end,Media),
-    Inc = binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Inc = ba_hex:random(16),
     Next = Offer#{profiles := #{channel => D#{clock := Clock}}},
     ba_session_scope:whereis(ba_stream_host) ! {publication_rebound,self(),Next#{source_key => maps:get(source_key,S),incarnation => Inc}},
     {reply,ok,S#{offer := Next,incarnation := Inc,media := #{}}};

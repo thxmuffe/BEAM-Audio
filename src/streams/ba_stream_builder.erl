@@ -240,7 +240,7 @@ open_primary(Id,R,S) ->
 
 open_path(Id,Peer,R,S) ->
     Path=(maps:without([monitor,listen,answer,resend_at,error,mix_ready],R))#{
-        upstream => Peer,attempt => fresh(),initially_held => true},
+        upstream => Peer,attempt => ba_hex:random(16),initially_held => true},
     ba_stream_history:path(open_standby,held_backup,Path,#{}),
     case media(worker(receiver,Peer,Id,Path)) of
         {ok,Pid} ->
@@ -416,5 +416,4 @@ disable_output(_) -> ok.
 native_output(P,Command) -> gen_server:cast(P,Command),ok.
 
 missing_backend_reason(_) -> native_backend_unavailable.
-fresh() -> binary:encode_hex(crypto:strong_rand_bytes(16)).
 now_ms() -> erlang:monotonic_time(millisecond).

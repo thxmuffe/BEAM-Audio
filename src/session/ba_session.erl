@@ -38,10 +38,10 @@ init([]) ->
 %% Creating writes the permanent link; the creator then participates like anyone.
 boot(#{mode := create,name := Name,receptions := URLs} = Config,#{id := Id} = S) ->
     ok = ba_invitation:urls(URLs),true = ba_session_operations:valid_name(Name),
-    Nonce = maps:get(nonce,Config,fresh(16)),Session = ba_invitation:session_id(Id,Nonce),
+    Nonce = maps:get(nonce,Config,ba_hex:random(16)),Session = ba_invitation:session_id(Id,Nonce),
     case maps:find(session,Config) of {ok,Wanted} -> Session = Wanted;error -> ok end,
     I = #{<<"v">> => 1,<<"type">> => <<"invitation">>,<<"session">> => Session,<<"authority">> => Id,
-          <<"nonce">> => Nonce,<<"secret">> => fresh(16),<<"receptions">> => URLs,<<"name">> => Name},
+          <<"nonce">> => Nonce,<<"secret">> => ba_hex:random(16),<<"receptions">> => URLs,<<"name">> => Name},
     %% The link carries no name: joiners learn it from this record.
     Started=start(ba_invitation:link(I),I,maps:get(reception,Config,hd(URLs)),S),
     publish(ba_session_records:write(<<"session_name">>,#{<<"name">> => Name},Started));
@@ -265,5 +265,4 @@ chat(Event) -> case ba_session_scope:whereis(ba_chat) of undefined -> ok;Chat ->
 contacts(S) -> ba_neighbours:contacts(S).
 grant_holder_present(#{id := Self}=S) ->
     lists:any(fun(Id) -> Id=:=Self orelse lists:member(Id,maps:get(present,S)) end,ba_privileges:grant_holders(S)).
-fresh(N) -> binary:encode_hex(crypto:strong_rand_bytes(N)).
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([id,session,state],S);(log,_) -> [];(_,_) -> redacted end,Status).

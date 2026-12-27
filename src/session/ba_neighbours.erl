@@ -100,7 +100,7 @@ info(_,S) -> {noreply,S}.
 %% One admission ID per search. Initial introductions can have separate IDs.
 %% Progress extends sequential probes only. The initial split has a fixed deadline.
 search(S) ->
-    Join=fresh(16),Now=now_ms(),
+    Join=ba_hex:random(16),Now=now_ms(),
     Start=#{join => Join,until => Now+?SEARCH_MS,contact => undefined,queue => [],
             lookup => undefined,asked => [],tried => [],peers => #{},ready => [],requested => #{}},
     schedule_tick(Join),
@@ -178,7 +178,7 @@ contact_list(_,S) -> advance(S).
 %% per root and take the first 2, 1 and 1 distinct callbacks respectively.
 initial_groups(#{searched := false,target := 7,active := Active,
                  startup := #{tried := [],queue := [A,B,C|Rest]}}) when map_size(Active)=:=0 ->
-    {[A,B,C],Rest,#{A => {fresh(16),2},B => {fresh(16),1},C => {fresh(16),1}}};
+    {[A,B,C],Rest,#{A => {ba_hex:random(16),2},B => {ba_hex:random(16),1},C => {ba_hex:random(16),1}}};
 initial_groups(_) -> none.
 
 start_contacts(#{startup := #{until := Until}=Start}=S,Now) when Now<Until ->
@@ -394,5 +394,4 @@ forget(Peer,#{encountered := Seen,session := Session}=S) ->
 known(#{id := Id}=S) -> [Id|lists:delete(Id,maps:get(encountered,S))].
 contacts(#{id := Id,encountered := Seen,contacts := Contacts}) ->
     lists:delete(Id,lists:usort(Seen++Contacts)).
-fresh(N) -> binary:encode_hex(crypto:strong_rand_bytes(N)).
 now_ms() -> erlang:monotonic_time(millisecond).

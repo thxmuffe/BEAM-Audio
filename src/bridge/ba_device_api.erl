@@ -11,6 +11,10 @@
 -module(ba_device_api).
 -export([request/1,commands/0,methods/1,readiness/1,readiness/2]).
 
+%% What the user allows, and everything that has a policy (always, ask or no).
+-define(CAPABILITIES,[speaker,microphone,broadcast,inspect,calibrate_speaker,calibrate_microphone]).
+-define(POLICIES,?CAPABILITIES++[on_air_requests,rights_requests,location,playback_control,config_requests,calibration,dsp]).
+
 -type caller() :: window | host | owner.
 -type kind() :: read | action.
 -type param() :: {binary(),binary(),required | optional,binary()}.
@@ -103,10 +107,10 @@ commands() -> [
         [{<<"device">>,<<"string">>,required,<<"Device ID.">>}]},
     %% ---- This Device's settings
     {policy,window,action,<<"Set how this Device answers a kind of request.">>,
-        [{<<"key">>,<<"string">>,required,<<"speaker, microphone, broadcast, inspect, calibrate_speaker, calibrate_microphone, on_air_requests, rights_requests, location, playback_control, config_requests, calibration or dsp.">>},
+        [{<<"key">>,<<"string">>,required,one_of(?POLICIES)},
          {<<"value">>,<<"string">>,required,<<"always, ask or no.">>}]},
     {capability,window,action,<<"Allow or refuse one of this Device's capabilities.">>,
-        [{<<"capability">>,<<"string">>,required,<<"speaker, microphone, broadcast, inspect, calibrate_speaker or calibrate_microphone.">>},
+        [{<<"capability">>,<<"string">>,required,one_of(?CAPABILITIES)},
          {<<"enabled">>,<<"boolean">>,required,<<"Allowed or not.">>}]},
     {answer_consent,window,action,<<"Answer a pending request in this Device's Requests.">>,
         [{<<"key">>,<<"string">>,required,<<"What it asks for (a capability, playback_control or config_requests).">>},
@@ -311,16 +315,7 @@ command(forget_device,#{<<"device">> := Device}) -> ba_session:forget(Device);
 
 %% This Device's settings
 command(policy,#{<<"key">> := K,<<"value">> := V}=R) ->
-    Key=case K of
-        <<"on_air_requests">> -> on_air_requests;
-        <<"rights_requests">> -> rights_requests;
-        <<"location">> -> location;
-        <<"playback_control">> -> playback_control;
-        <<"config_requests">> -> config_requests;
-        <<"calibration">> -> calibration;
-        <<"dsp">> -> dsp;
-        _ -> capability_key(K)
-    end,
+    Key=named(K,?POLICIES),
     Value=case V of <<"always">> -> always;<<"ask">> -> ask;<<"no">> -> no end,
     Result=ba_device_config:policy(Key,Value,config_options(R)),
     %% Always hands the speaker back to the Session: it plays when someone is on air.
@@ -328,14 +323,14 @@ command(policy,#{<<"key">> := K,<<"value">> := V}=R) ->
     Result;
 command(capability,#{<<"capability">> := <<"broadcast">>,<<"enabled">> := B}) -> ba_audio_controls:capability(broadcast,B);
 command(capability,#{<<"capability">> := K,<<"enabled">> := B}=R) ->
-    ba_device_config:change(#{capability_key(K) => B},config_options(R));
+    ba_device_config:change(#{named(K,?CAPABILITIES) => B},config_options(R));
 %% This Device's user answers a pending Ask request for one of its own uses.
 command(answer_consent,#{<<"key">> := <<"playback_control">>,<<"id">> := Id,<<"allow">> := Allow}) when is_boolean(Allow) ->
     ba_playback_control:answer(Id,Allow);
 command(answer_consent,#{<<"key">> := <<"config_requests">>,<<"id">> := Id,<<"allow">> := Allow}) when is_boolean(Allow) ->
     ba_config_request:answer(Id,Allow);
 command(answer_consent,#{<<"key">> := K,<<"allow">> := Allow}=R) when is_boolean(Allow) ->
-    ba_device_config:answer(capability_key(K),Allow,config_options(R));
+    ba_device_config:answer(named(K,?CAPABILITIES),Allow,config_options(R));
 command(auto_accept,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->
     ba_device_config:auto_accept(Enabled,config_options(R));
 command(auto_grant,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->
@@ -437,7 +432,7 @@ command(readiness,R) ->
     {ok,readiness(Snapshot#{audio := ba_stream_host:diagnostic_snapshot()},maps:get(<<"previous">>,R,#{}))};
 command(configuration,_) -> {ok,ba_device_config:snapshot()};
 command(capabilities,#{<<"consent">> := Values}=R) ->
-    Patch=maps:from_list([{capability_key(K),B} || {K,B} <- maps:to_list(Values)]),
+    Patch=maps:from_list([{named(K,?CAPABILITIES),B} || {K,B} <- maps:to_list(Values)]),
     ba_device_config:change(Patch,config_options(R));
 command(config,#{<<"key">> := K,<<"value">> := V}) -> ba_settings:configure(K,V);
 command(config,#{<<"key">> := K}) -> ba_settings:lookup(K);
@@ -448,7 +443,7 @@ command(_,_) -> {error,<<"Unsupported request.">>}.
 
 %% Device names for a graph: this Device's own, and what it already knows of the others.
 named(Devices) ->
-    {Public,_}=ba_authentication:identity(),Self=binary:encode_hex(Public),
+    Self=ba_authentication:device_id(),
     Own=maps:get(<<"device_name">>,ba_session_device_handler:capabilities(false)),
     Facts=ba_device_facts:get(Devices--[Self]),
     maps:merge(#{Self => Own},maps:map(fun(_,#{<<"name">> := Name}) -> Name end,Facts)).
@@ -466,12 +461,11 @@ submit_audio_control(_,_) -> {error,invalid_audio_control}.
 remember_link({ok,Link}=Result) when is_binary(Link) -> ba_saved_sessions:link(Link),Result;
 remember_link(Result) -> Result.
 
-capability_key(<<"calibrate_microphone">>) -> calibrate_microphone;
-capability_key(<<"calibrate_speaker">>) -> calibrate_speaker;
-capability_key(<<"inspect">>) -> inspect;
-capability_key(<<"speaker">>) -> speaker;
-capability_key(<<"microphone">>) -> microphone;
-capability_key(<<"broadcast">>) -> broadcast.
+%% The key with this name on the wire; any other name is an invalid request.
+named(Name,Keys) -> [Key]=[K || K <- Keys,atom_to_binary(K)=:=Name],Key.
+one_of(Keys) ->
+    Names=[atom_to_binary(K) || K <- Keys],
+    iolist_to_binary([lists:join(<<", ">>,lists:droplast(Names)),<<" or ">>,lists:last(Names),<<".">>]).
 config_options(R) -> maps:from_list([{K,V} || {Wire,K} <- [{<<"request_id">>,request_id},{<<"expected_revision">>,expected_revision}],
     {ok,V} <- [maps:find(Wire,R)]]).
 

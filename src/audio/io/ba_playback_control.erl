@@ -18,8 +18,7 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 request(Peer,Direction,Incarnation) ->
     Payload=#{<<"kind">> => <<"playback_step">>,<<"direction">> => Direction,<<"incarnation">> => Incarnation},
     {playback_step,Step,_}=decode(Payload),true=ba_hex:valid(Peer,64),
-    {Public,_}=ba_authentication:identity(),
-    case Peer=:=binary:encode_hex(Public) of
+    case Peer=:=ba_authentication:device_id() of
         true -> local_step(Step,Incarnation);
         false -> send(Peer,Payload)
     end.
@@ -114,7 +113,7 @@ status(<<"automation_denied">>) -> automation_denied.
 init([]) -> {ok,#{}}.
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast({remote,{playback_step,Direction,Inc},#{peer := Peer,deadline := Until}=Context},S) ->
-    Id=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Id=ba_hex:random(16),
     Action=#{id => Id,from => Peer,scope => ba_session_scope:current(),direction => Direction,incarnation => Inc,
              context => Context,deadline => min(Until,now_ms()+30000)},
     Next=case {os:type(),eligible(Action)} of

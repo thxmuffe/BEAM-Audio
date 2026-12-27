@@ -5,7 +5,7 @@
 %% sealed with the envelope key, which Reception does not have. This proves
 %% holding the link, not privileges: those are promises nobody checks (PLAN 4d).
 -module(ba_authentication).
--export([identity/0,invitation_key/1,join/3,joined/4,envelope_key/1]).
+-export([identity/0,device_id/0,invitation_key/1,join/3,joined/4,envelope_key/1]).
 -define(INVITATION_KEY,<<"beamaudio-session-invitation-key/v1:">>).
 -define(JOIN,<<"beamaudio-session-join/v1:">>).
 -define(ENVELOPE,<<"beamaudio-session-envelope/v1:">>).
@@ -17,6 +17,9 @@ identity() ->
     Seed = binary:decode_hex(list_to_binary(Hex)),
     32 = byte_size(Seed),
     crypto:generate_key(eddsa, ed25519, Seed).
+
+%% This Device's ID, as others know it: its public key.
+device_id() -> {Public,_}=identity(),binary:encode_hex(Public).
 
 %% The invitation key is derived from the link's secret. A joining Device signs
 %% its own ID with it; any Device checks that join certificate against the

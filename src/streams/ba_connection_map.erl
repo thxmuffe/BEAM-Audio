@@ -58,8 +58,7 @@ watched(Interval,Lease) ->
 
 assemble(Graph,Present,Status) ->
     Names=maps:from_list([{Id,Name} || #{id := Id,name := Name} <- Present]),
-    {Public,_}=ba_authentication:identity(),
-    with_local_levels(with_presence(Graph,Names,maps:get(participants,Status,[])),binary:encode_hex(Public)).
+    with_local_levels(with_presence(Graph,Names,maps:get(participants,Status,[])),ba_authentication:device_id()).
 
 %% A caller can request a fixed collection window. Every call starts from
 %% empty collector state; no Session-wide reports are retained between calls.

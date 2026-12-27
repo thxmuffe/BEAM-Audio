@@ -37,7 +37,7 @@ page(Before) ->
 
 init([]) ->
     {ok,#{events => ets:new(events,[ordered_set,private,compressed]),seq => 0,checked => 0,runs => #{},
-          session => ba_session_scope:current(),id => binary:encode_hex(crypto:strong_rand_bytes(8))}}.
+          session => ba_session_scope:current(),id => ba_hex:random(8)}}.
 
 %% Slow-operation tracing shares the graph identity and rolling history, with
 %% its own rate bound so a distressed runtime cannot replace all useful rows.

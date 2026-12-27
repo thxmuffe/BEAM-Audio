@@ -27,7 +27,7 @@ start_clean(Directory) ->
                 ok ->
                     ok=file:change_mode(Directory,8#700),
                     {ok,_}=application:ensure_all_started(crypto),
-                    Seed=binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(32))),
+                    Seed=binary_to_list(ba_hex:random(32)),
                     true=os:putenv("BA_STATE_DIR",filename:absname(Directory)),
                     true=os:putenv("BA_IDENTITY_SEED",Seed),
                     start();

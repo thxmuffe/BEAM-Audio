@@ -31,7 +31,7 @@ configure(#{platform := Platform}) ->
     application:set_env(ba_device,audio_capture_sources,Sources).
 
 snapshot() ->
-    {Public,_}=ba_authentication:identity(),Id=binary:encode_hex(Public),
+    Id=ba_authentication:device_id(),
     #{session := Session,connection := Connection,broadcast := Broadcast}=ba_join:published(),
     Config=ba_device_config:published(),
     Base=#{version => unicode:characters_to_binary(ba_settings:app(build,"unknown")),profile => session_control,device => Id,device_name => ba_device_label:local(Id),device_label => ba_device_label:display(ba_device_label:name()),session => Session,connection => Connection,contacts => maps:with([sessions],ba_settings:get(saved_sessions,#{sessions => #{}})),debug => ba_settings:get(debug,false)=:=true,live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},

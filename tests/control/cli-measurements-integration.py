@@ -1,42 +1,26 @@
 #!/usr/bin/env python3
 """Opt-in measurements through beamaudio only; two Devices, no audio hardware."""
 import json
-import os
-from pathlib import Path
-import socket
-import subprocess
-import sys
-import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tests/Reception"))
-import local_reception
+from cli_session import cli_session
 
-CLI = ROOT / "scripts/cli" / ("beamaudio.cmd" if os.name == "nt" else "beamaudio")
-with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-measurements-") as directory:
-    env = dict(os.environ, BA_CLI_HOME=directory, BA_DEFAULT_SETTINGS="")
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    reception = local_reception.start_reception(port)
 
-    def run(*args, code=0):
-        done = subprocess.run([str(CLI), *args], env=env, cwd=ROOT, capture_output=True, text=True, timeout=40)
-        assert done.returncode == code, (args[:3], done.stdout, done.stderr)
-        if code == 0 and "--all-pages" in args:
-            return [json.loads(line) for line in done.stdout.splitlines()]
-        return json.loads(done.stdout if code == 0 else done.stderr)
+def main():
+    with cli_session("measurements") as cli:
+        call = cli.call
 
-    def call(name, method, **kw):
-        return run("call", "device", "--devicename", name, "--request", json.dumps(dict(method=method, **kw)))
+        def run(*args, code=0):
+            done = cli.attempt(*args)
+            assert done.returncode == code, (args[:3], done.stdout, done.stderr)
+            if code == 0 and "--all-pages" in args:
+                return [json.loads(line) for line in done.stdout.splitlines()]
+            return json.loads(done.stdout if code == 0 else done.stderr)
 
-    def measure(*args, code=0):
-        return run("measure", "--devicename", "measured", *args, code=code)
+        def measure(*args, code=0):
+            return run("measure", "--devicename", "measured", *args, code=code)
 
-    try:
-        url = f"ws://127.0.0.1:{port}/reception"
-        run("new", "device", "--devicename", "measured", "--createsession", "--reception", url, "--timeout", "30s")
+        cli.create("measured")
         denied = measure("--start", code=1)
         assert denied["error"] == "Waiting for this Device's approval in Requests.", denied
         call("measured", "policy", key="inspect", value="always")
@@ -45,9 +29,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-measurem
         assert "Stop" in measure("--read", "--all-pages", code=2)["error"]
         marker = {"frequency_hz": 1000, "description": "calibration reference 🎵"}
         measure("--record", "--name", "calibration.reference", "--value", json.dumps(marker, ensure_ascii=False))
-        invitation = call("measured", "invitation")["result"]
-        run("new", "device", "--devicename", "peer", "--joinsession", invitation,
-            "--reception", url, "--timeout", "30s")
+        cli.join("peer")
         private_text = "measurement-payload-must-not-be-recorded"
         call("measured", "send", text=private_text)
         deadline = time.monotonic() + 15
@@ -64,8 +46,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-measurem
             total = measure("--read")["run"]["records"]
             page = measure("--read", "--after", str(max(0, total - 20)), "--limit", "20")
             return [r for r in page["records"] if r["name"] == "sample"][-1]["value"]["network"]
-        run("new", "device", "--devicename", "third", "--joinsession", invitation,
-            "--reception", url, "--timeout", "30s")
+        cli.join("third")
         time.sleep(3)
         joined = network()
         assert joined["sent"] <= 60 and joined["received"] <= 60, ("gossip after three Devices joined", joined)
@@ -82,11 +63,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-measurem
         got = run("config", "get", "audio_packet_wait_experiment", "--devicename", "measured")
         assert got["value"] is True, got
         run("config", "set", "debug", "true", "--devicename", "measured")
-        assert call("measured", "debug")["result"] is True
-        fake = Path(tempfile.mkdtemp())
-        mac_env = dict(env, HOME=str(fake))
-        done = subprocess.run([str(CLI), "config", "set", "debug", "true", "--mac", "--devicename", "no-such"],
-                              cwd=ROOT, env=mac_env, capture_output=True, text=True, timeout=60)
+        assert call("measured", "debug") is True
+        fake = cli.home / "mac"
+        fake.mkdir()
+        done = cli.attempt("config", "set", "debug", "true", "--mac", "--devicename", "no-such", env={"HOME": str(fake)})
         written = fake / "Library/Application Support/beam-audio/devices/AVOIN/device.config"
         assert done.returncode == 0 and "{debug,true}." in written.read_text(), (done.stdout, done.stderr)
         # beamaudio measure --counters (alias: statistics) reports every Device of the Session with its totals.
@@ -121,8 +101,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix="ba-measurem
         assert "No measurements" in measure("--read", "--run", first["id"], code=1)["error"]
         print(f"PASS: approved opt-in sampling, send/receive metadata, {count} volatile records, "
               "custom values, pagination, stop retention, Device-kill cleanup and bounded gossip after three Devices join")
-    finally:
-        subprocess.run([str(CLI), "kill", "device", "--all", "--yes"], env=env, cwd=ROOT,
-                       capture_output=True, timeout=40)
-        reception.terminate()
-        reception.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    main()
