@@ -6,6 +6,16 @@ Added a protocol architecture proposal and [initial CDDL](protocols/neighbour.cd
 
 AVOIN added local two-platform TestFlight packaging. Shell syntax, Swift parsing and entitlement generation checked. Signing, runtime behaviour and upload remain unverified.
 
+## Small AVOIN duplicates and unused styles (2026-12-27)
+
+The iPhone app uses the shared `NetworkPathWatcher`, as the Mac app does, and
+`calibration-clock-integration.py` uses `cli_session.py`. `app.css` lost the rules whose
+class or id no page code names (212 lines): old Session tabs, toolbox, role badges and
+request banner.
+
+Checked: the clock test, web unit tests, an unsigned iPhone build, and equal computed
+styles for every element of the five preview pages, wide and narrow, light and dark.
+
 ## One ChatGPT client (2026-12-27)
 
 Mac and iPhone use `ba_chatgpt`, as Windows and the CLI do; the Swift client is gone.
