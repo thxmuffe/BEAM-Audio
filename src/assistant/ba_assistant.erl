@@ -1,18 +1,19 @@
 %% The private /ai assistant for every app host (Mac, iPhone, Windows):
-%% OpenRouter and the local Ollama server. Hosts keep only what is native to
-%% them: the saved provider key (Keychain, Credential Manager) and opening the
-%% system browser. Nothing here returns a key, provider error body or account
+%% ChatGPT (ba_chatgpt), OpenRouter and the local Ollama server. Hosts keep
+%% only what is native to them: the saved provider key (Keychain, Credential
+%% Manager) and opening the system browser. Nothing here returns a key, provider error body or account
 %% detail to the page.
 %%
 %% Request (JSON object): provider, action, argument, turns, and from the host
 %% `key` (the saved key or null) and, after a browser sign-in, `attempt`.
 %% Reply: ok, text, tools, and host instructions:
 %%   store  - save this key;    forget - delete the saved key;
-%%   open + attempt - open the URL in the system browser, then send the same
-%%   request again with that attempt (it waits for the sign-in to finish).
+%%   open   - open this URL in the system browser;
+%%   attempt - after doing the above, send the same request again with this
+%%   attempt to go on (after open, it waits for the sign-in to finish).
 %% run/2 does this for a host written in Erlang.
 -module(ba_assistant).
--export([request/1,run/2,messages/1,spec/1,tools/2,chat_tools/1,response_tools/1,tls/0]).
+-export([request/1,run/2,messages/1,spec/1,tools/2,chat_tools/1,response_tools/1,tls/0,resolve/1]).
 -ifdef(TEST).
 -export([callback/3,challenge/1]).
 -endif.
@@ -20,6 +21,7 @@
 -define(OPENROUTER,"https://openrouter.ai/api/v1/").
 -define(OLLAMA,"http://127.0.0.1:11434/v1/").
 -define(LOGIN_SECONDS,180).
+-define(HOST_SECONDS,60).  %% for an app to save a login or open the browser
 %% The page sends what the assistant may do (spec: instructions and tools,
 %% from ba_assistant_tools on this Device) with every question; replies name
 %% the tool calls the model asked for, with their arguments, for the page to run.
@@ -51,6 +53,7 @@ follow(Reply,_) -> Reply.
 request(#{<<"action">> := <<"cancel">>}) ->
     [exit(Pid,kill) || Name <- [?MODULE,ba_assistant_login],Pid <- [whereis(Name)],is_pid(Pid),Pid=/=self()],
     #{ok => true,text => <<"Cancelled.">>,tools => []};
+request(#{<<"provider">> := <<"chatgpt">>}=Request) -> chatgpt(Request);
 %% One request at a time per Device: the registered name is the lock and is
 %% released when the request process ends, however it ends.
 request(Request) when is_map(Request) ->
@@ -62,6 +65,42 @@ request(Request) when is_map(Request) ->
     catch error:badarg -> fail(<<"Another AI request is in progress.">>)
     end;
 request(_) -> fail(<<"Invalid AI request.">>).
+
+%% ChatGPT for an app, which can only send requests. ba_chatgpt runs in a
+%% process of its own, and what it asks of its host becomes a reply with an
+%% attempt; the request that brings the attempt back lets it go on. So a
+%% renewed login is saved before it is used, as with a host written in Erlang.
+chatgpt(#{<<"attempt">> := Id}) when is_binary(Id) ->
+    case whereis(?MODULE) of
+        undefined -> fail(<<"The AI request ended. Try again.">>);
+        Pid ->
+            Ref=erlang:monitor(process,Pid),
+            Pid ! {go_on,Id,self()},
+            chatgpt_reply(Pid,Ref)
+    end;
+chatgpt(Request) ->
+    App=self(),
+    {Pid,Ref}=spawn_monitor(fun() ->
+        put(app,App),
+        Load=fun() -> case maps:get(<<"key">>,Request,null) of null -> undefined;Key -> Key end end,
+        Reply=ba_chatgpt:run(Request,#{load => Load,store => fun(Key) -> ask_app(#{store => Key}) end,
+                                       open => fun(URL) -> ask_app(#{open => URL}) end}),
+        get(app) ! {self(),Reply}
+    end),
+    chatgpt_reply(Pid,Ref).
+
+chatgpt_reply(Pid,Ref) ->
+    receive
+        {Pid,Reply} -> erlang:demonitor(Ref,[flush]),Reply;
+        {'DOWN',Ref,process,Pid,_} -> fail(<<"The AI request ended. Try again.">>)
+    end.
+
+ask_app(Ask) ->
+    Id=list_to_binary(random()),
+    get(app) ! {self(),Ask#{ok => true,text => <<>>,tools => [],attempt => Id}},
+    receive {go_on,Id,App} -> put(app,App),ok
+    after ?HOST_SECONDS*1000 -> error(app_gone)
+    end.
 
 provider(Name,Request) when Name=:=<<"openrouter">>;Name=:=<<"ollama">> ->
     Provider=binary_to_atom(Name),

@@ -2,6 +2,9 @@
 %% the actual OTP app and JSON handler.
 -module(ba_ios).
 -export([main/0, resolve_host/1]).
+-ifdef(TEST).
+-export([read_line/2]).
+-endif.
 main() ->
     Root = code:root_dir(),
     code:add_paths(filelib:wildcard(filename:join([Root, "lib", "*", "ebin"]))),
@@ -26,7 +29,7 @@ main() ->
     end,
     {Address, Port} = bridge(),
     {ok, Socket} = gen_tcp:connect(Address, Port,
-                                  [binary, {packet, line}, {packet_size, 262144}, {active, false}], 10000),
+                                  [binary, {packet, line}, {active, false}], 10000),
     %% What the window shows arrives as event lines, only when it changes.
     {ok, _} = ba_view_stream:start(fun({event, Body}) -> gen_tcp:send(Socket, [Body, $\n]); (heartbeat) -> ok end),
     serve(Socket).
@@ -56,7 +59,7 @@ resolve_host(Host) ->
 %% Each request is answered by its own process, so a slow one never holds
 %% back the next; the host matches replies by request_id, in any order.
 serve(Socket) ->
-    case gen_tcp:recv(Socket, 0) of
+    case read_line(Socket, []) of
         {ok, Request} ->
             _ = spawn(fun() -> gen_tcp:send(Socket, [ba_bridge:request(Request), $\n]) end),
             serve(Socket);
@@ -65,4 +68,15 @@ serve(Socket) ->
             gen_tcp:close(Socket),
             ba_sessions:disconnect_all(),
             ok
+    end.
+
+%% A line longer than the socket's buffer arrives in pieces.
+read_line(Socket, Read) ->
+    case gen_tcp:recv(Socket, 0) of
+        {ok, Piece} ->
+            case binary:last(Piece) of
+                $\n -> {ok, [Read, Piece]};
+                _ -> read_line(Socket, [Read, Piece])
+            end;
+        Error -> Error
     end.

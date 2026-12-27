@@ -671,8 +671,10 @@ iPhone separately. Confirm private app eligibility before distribution.
 OpenRouter and Ollama now run in the Device for every app (ba_assistant,
 reached through ba_bridge's `assistant` method or Windows `/api/ai`). Hosts
 keep only the key (Keychain, Credential Manager) and open the browser.
-Windows now uses ba_chatgpt through ba_assistant's host bindings for ChatGPT
-plan sign-in, refresh, models and Responses; Apple retains its Swift client.
+Every app now uses ba_chatgpt for ChatGPT plan sign-in, refresh, models and
+Responses. Next manual check on Mac and iPhone after rebuilding: `/ai status`
+shows the account that was signed in before, then `/ai logout`,
+`/ai login chatgpt`, a question and a long question that uses tools.
 Next manual check on Windows: `/ai login chatgpt`, a question, model selection
 and logout after rebuilding and restarting. Next manual
 check on Mac, iPhone and Windows — rebuild, type `/ai`, complete OpenRouter

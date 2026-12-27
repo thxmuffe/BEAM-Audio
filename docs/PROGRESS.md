@@ -6,6 +6,18 @@ Added a protocol architecture proposal and [initial CDDL](protocols/neighbour.cd
 
 AVOIN added local two-platform TestFlight packaging. Shell syntax, Swift parsing and entitlement generation checked. Signing, runtime behaviour and upload remain unverified.
 
+## One ChatGPT client (2026-12-27)
+
+Mac and iPhone use `ba_chatgpt`, as Windows and the CLI do; the Swift client is gone.
+When the client needs a login saved or the browser opened, `ba_assistant` answers the app
+with that step and an `attempt`, and goes on when the app sends the attempt back. Logins
+the Swift client saved are read once more and converted. The iPhone bridge now reads
+requests longer than its socket buffer (about 9 KB), and app requests may be 2 MB: one
+over 64 KB used to close the Device connection.
+
+Checked with unit tests and an iPhone compile of the shared Swift code. A real sign-in on
+Mac and iPhone is still to be done by hand.
+
 ## One stream lookup and output lifecycle in the engine (2026-12-27)
 
 `Engine::find_receiver` finds a received stream by its ID, as `find_sender` does for sent

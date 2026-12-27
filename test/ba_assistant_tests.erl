@@ -107,10 +107,49 @@ sign_in() ->
     ?assertMatch(#{ok := false},ba_assistant:request(#{<<"provider">> => <<"openrouter">>,<<"action">> => <<"login">>,
                                                        <<"attempt">> => <<"unknown">>})).
 
+%% An app host: ChatGPT's client asks it to save and to open the browser, one
+%% reply at a time, and goes on only when the attempt comes back.
+chatgpt_app_test() ->
+    Login=#{<<"provider">> => <<"chatgpt">>,<<"action">> => <<"login">>,<<"key">> => null},
+    R=fun ba_assistant:request/1,
+    #{ok := true,store := Saved,attempt := Save}=First=R(Login),
+    ?assertNot(maps:is_key(open,First)),
+    ?assertMatch(#{<<"host">> := <<"urn:uuid:",_/binary>>,<<"registrations">> := []},json:decode(Saved)),
+    ?assertMatch(#{ok := false,text := <<"Another AI request is in progress.">>},R(Login)),
+    #{open := URL,attempt := Browse}=R(Login#{<<"attempt">> => Save}),
+    #{host := <<"auth.openai.com">>,query := Query}=uri_string:parse(URL),
+    Fields=maps:from_list(uri_string:dissect_query(Query)),
+    #{port := Port,path := Path}=uri_string:parse(maps:get(<<"redirect_uri">>,Fields)),
+    {ok,S}=gen_tcp:connect({127,0,0,1},Port,[binary,{active,false}],2000),
+    ok=gen_tcp:send(S,["GET ",Path,"?error=access_denied&state=",maps:get(<<"state">>,Fields),
+                       " HTTP/1.1\r\nHost: 127.0.0.1:",integer_to_list(Port),"\r\n\r\n"]),
+    ?assertEqual(#{ok => false,text => <<"Sign-in was declined or cancelled.">>,tools => []},R(Login#{<<"attempt">> => Browse})),
+    gen_tcp:close(S),
+    ?assertMatch(#{ok := false},R(Login#{<<"attempt">> => Browse})),
+    %% The saved login is what the next request reads.
+    ?assertMatch(#{ok := true,text := <<"Signed out.",_/binary>>},R(Login#{<<"action">> => <<"status">>,<<"key">> => Saved})),
+    %% Cancel while the app has the browser open frees the assistant.
+    #{attempt := _}=R(Login),
+    Ref=erlang:monitor(process,ba_assistant),
+    ?assertMatch(#{ok := true},R(#{<<"action">> => <<"cancel">>})),
+    receive {'DOWN',Ref,process,_,killed} -> ok after 1000 -> error(not_cancelled) end,
+    ?assertMatch(#{ok := true},R(Login#{<<"action">> => <<"status">>})).
+
 %% Native hosts reach the assistant through the bridge; replies keep request_id.
 bridge_test() ->
     Reply=json:decode(ba_bridge:request(json:encode(#{method => assistant,provider => other,request_id => <<"r1">>}))),
     ?assertMatch(#{<<"request_id">> := <<"r1">>,<<"ok">> := false,<<"text">> := <<"Unknown AI provider.">>},Reply).
+
+%% A question with tool results is far longer than the iPhone socket's buffer.
+long_request_test() ->
+    {ok,Listen}=gen_tcp:listen(0,[binary,{ip,{127,0,0,1}},{active,false}]),{ok,Port}=inet:port(Listen),
+    {ok,App}=gen_tcp:connect({127,0,0,1},Port,[binary,{active,false}]),
+    {ok,S}=gen_tcp:accept(Listen),ok=inet:setopts(S,[{packet,line}]),
+    Long=binary:copy(<<"a">>,500000),
+    spawn_link(fun() -> ok=gen_tcp:send(App,[Long,"\nnext\n"]) end),
+    {ok,Line}=ba_ios:read_line(S,[]),?assertEqual(<<Long/binary,"\n">>,iolist_to_binary(Line)),
+    {ok,Next}=ba_ios:read_line(S,[]),?assertEqual(<<"next\n">>,iolist_to_binary(Next)),
+    [gen_tcp:close(X) || X <- [S,App,Listen]].
 
 %% Cancel ends the request holding the lock, so the next one can start.
 cancel_test() ->

@@ -1,4 +1,4 @@
-%% ChatGPT plan access for Erlang hosts. Host owns protected storage and browser.
+%% ChatGPT plan access for every host. The host owns protected storage and browser.
 %% Access/refresh tokens never reach the page, Device API, command line or Session.
 -module(ba_chatgpt).
 -export([run/2]).
@@ -295,6 +295,7 @@ http(Method,URL,Headers,Body) ->
         {form,F} -> {binary_to_list(URL),Headers,"application/x-www-form-urlencoded",uri_string:compose_query(maps:to_list(F))};
         {json,B} -> {binary_to_list(URL),Headers,"application/json",iolist_to_binary(json:encode(B))}
     end,
+    ba_assistant:resolve(maps:get(host,uri_string:parse(URL))),
     Timeout=case URL=:=<<?API/binary,"/responses">> of true -> 120000;false -> 15000 end,
     {ok,{{_,Status,_},_,Reply}}=httpc:request(Method,Spec,[{timeout,Timeout},{connect_timeout,15000},
         {autoredirect,false},{ssl,ba_assistant:tls()}],[{body_format,binary}],?MODULE),
