@@ -8,5 +8,5 @@ init([Id]) ->
     {ok,{#{strategy => one_for_one,intensity => 5,period => 10},[
         #{id => ba_gossip_store,start => {ba_gossip_store,start_link,[]}},
         #{id => ba_reception,start => {ba_reception,start_link,[]}},
-        #{id => ba_join,start => {ba_join,start_link,[]}}
+        #{id => ba_join,start => {swarm_join,start_link,[]}}
     ]}}.

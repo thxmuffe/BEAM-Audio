@@ -4,7 +4,7 @@
 -module(ba_device_permission).
 -export([allowed/1,enter/1,valid/2]).
 allowed(broadcast) ->
-    try ba_join:broadcast() andalso lists:member(<<"on_air">>,maps:get(privileges,ba_session:status(),[]))
+    try swarm_join:broadcast() andalso lists:member(<<"on_air">>,maps:get(privileges,ba_session:status(),[]))
     catch exit:_ -> false end;
 allowed(playback) -> ba_device_config:allowed(speaker);
 allowed(record) -> ba_device_config:allowed(microphone);
@@ -20,7 +20,7 @@ key(record) -> microphone;
 key(microphone) -> microphone;
 key(K) -> K.
 enter(broadcast) ->
-    case allowed(broadcast) of true -> ba_join:broadcast_token();false -> {error,consent_required} end;
+    case allowed(broadcast) of true -> swarm_join:broadcast_token();false -> {error,consent_required} end;
 enter(Operation) ->
     try
         Registry=whereis(ba_permission_pg),Group=key(Operation),
@@ -29,5 +29,5 @@ enter(Operation) ->
         end,
         ba_device_config:token(Group)
     catch exit:_ -> {error,permission_registry_unavailable} end.
-valid(broadcast,Token) -> try allowed(broadcast) andalso ba_join:broadcast_token()=:={ok,Token} catch exit:_ -> false end;
+valid(broadcast,Token) -> try allowed(broadcast) andalso swarm_join:broadcast_token()=:={ok,Token} catch exit:_ -> false end;
 valid(Operation,Token) -> ba_device_config:token(key(Operation))=:={ok,Token}.

@@ -3,7 +3,13 @@
 %% who writes the periodic summary are set by the application at start
 %% (ba_app), so this module, used from the lowest layers, calls nothing above it.
 -module(ba_trace).
--export([sink/1,emit/2,reporter/1,report/4,wire/1,validate/1,text/1]).
+-export([reset/0,sink/1,emit/2,reporter/1,report/4,wire/1,validate/1,text/1]).
+
+%% The VM can outlive a Device and its application callbacks.
+reset() ->
+    persistent_term:erase({?MODULE,sink}),
+    persistent_term:erase({?MODULE,reporter}),
+    ok.
 
 sink(Fun) when is_function(Fun,2) -> persistent_term:put({?MODULE,sink},Fun),ok.
 emit(Reason,Fields) ->
@@ -14,6 +20,7 @@ emit(Reason,Fields) ->
 
 %% The periodic summary of a window of incidents: Fun(WindowMs,Events,
 %% Overflow,Previous) -> {Record | none,Next}. Without one, nothing is sent.
+reporter(undefined) -> persistent_term:erase({?MODULE,reporter}),ok;
 reporter(Fun) when is_function(Fun,4) -> persistent_term:put({?MODULE,reporter},Fun),ok.
 report(Window,Events,Overflow,Previous) ->
     case persistent_term:get({?MODULE,reporter},undefined) of

@@ -1,10 +1,12 @@
 %% One active Session per local Session scope. Ownership survives leaving or app shutdown.
--module(ba_join).
+-module(swarm_join).
+%% Keep the registered name used by scoped callers and process monitors.
+-define(SERVER,ba_join).
 -behaviour(gen_server).
 -export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,ended/1,broadcast/0,broadcast/1,off_air/0,broadcast_token/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([disconnect/1,forget_session/1,forget_local/1,published/0]).
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(ba_session_scope:registration(?SERVER),?MODULE,[],[]).
 %% A scoped Session's ID is derived from this Device's key and the scope's nonce.
 create(Name,Receptions,Nonce) ->
     Config=case Nonce of undefined -> #{mode => create,name => Name,receptions => Receptions};
@@ -13,33 +15,33 @@ create(Name,Receptions,Nonce) ->
 join(Link) -> join(Link,undefined).
 join(Link,undefined) -> start(#{mode => join,invitation => Link});
 join(Link,Reception) -> start(#{mode => join,invitation => Link,reception => Reception}).
-start(Config) -> gen_server:call(ba_session_scope:ref(?MODULE),{start,Config},15000).
-broadcast_token() -> gen_server:call(ba_session_scope:ref(?MODULE),broadcast_token).
-broadcast() -> gen_server:call(ba_session_scope:ref(?MODULE),broadcast).
+start(Config) -> gen_server:call(ba_session_scope:ref(?SERVER),{start,Config},15000).
+broadcast_token() -> gen_server:call(ba_session_scope:ref(?SERVER),broadcast_token).
+broadcast() -> gen_server:call(ba_session_scope:ref(?SERVER),broadcast).
 %% On air is the Device's wish, like its microphone and speaker: it applies to every
 %% Session that is on, and one turned on later follows. Each still needs its own right.
 broadcast(B) when is_boolean(B) ->
-    ok=gen_server:call(ba_session_scope:ref(?MODULE),{broadcast,B}),
-    [gen_server:cast(ba_session_scope:name(Scope,?MODULE),{broadcast,B})
-     || Scope <- ba_session_scope:scopes(?MODULE),Scope=/=ba_session_scope:current()],ok.
+    ok=gen_server:call(ba_session_scope:ref(?SERVER),{broadcast,B}),
+    [gen_server:cast(ba_session_scope:name(Scope,?SERVER),{broadcast,B})
+     || Scope <- ba_session_scope:scopes(?SERVER),Scope=/=ba_session_scope:current()],ok.
 wanted_elsewhere() ->
     lists:any(fun(Scope) -> ba_session_scope:run(Scope,fun() ->
         ba_published_state:get(ba_join_state,[broadcast],false) end) end,
-        ba_session_scope:scopes(?MODULE)--[ba_session_scope:current()]).
+        ba_session_scope:scopes(?SERVER)--[ba_session_scope:current()]).
 %% The on-air right was taken or refused (ba_privileges): stop wanting to be on
 %% air, instead of waiting for the right and going on air again when it returns.
-off_air() -> gen_server:cast(ba_session_scope:ref(?MODULE),off_air).
-status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
-connection() -> gen_server:call(ba_session_scope:ref(?MODULE),connection).
-disconnect() -> gen_server:call(ba_session_scope:ref(?MODULE),disconnect,15000).
-disconnect(Id) -> gen_server:call(ba_session_scope:name(Id,?MODULE),disconnect,15000).
-remember(Pid,Saved) -> gen_server:cast(ba_session_scope:ref(?MODULE),{remember,Pid,Saved}).
-leave() -> gen_server:call(ba_session_scope:ref(?MODULE),leave,15000).
-forget_session(Session) -> gen_server:call(ba_session_scope:ref(?MODULE),{forget_session,Session},15000).
+off_air() -> gen_server:cast(ba_session_scope:ref(?SERVER),off_air).
+status() -> gen_server:call(ba_session_scope:ref(?SERVER),status).
+connection() -> gen_server:call(ba_session_scope:ref(?SERVER),connection).
+disconnect() -> gen_server:call(ba_session_scope:ref(?SERVER),disconnect,15000).
+disconnect(Id) -> gen_server:call(ba_session_scope:name(Id,?SERVER),disconnect,15000).
+remember(Pid,Saved) -> gen_server:cast(ba_session_scope:ref(?SERVER),{remember,Pid,Saved}).
+leave() -> gen_server:call(ba_session_scope:ref(?SERVER),leave,15000).
+forget_session(Session) -> gen_server:call(ba_session_scope:ref(?SERVER),{forget_session,Session},15000).
 %% What this Device keeps for a Session: its saved link and privilege policy
 %% (ba_device_store), and its own records for it (ba_gossip_store).
 forget_local(Session) -> ok=ba_device_store:forget_session(Session),ok=ba_gossip_store:forget(Session).
-ended(Membership) -> gen_server:cast(ba_session_scope:ref(?MODULE),{ended,Membership}).
+ended(Membership) -> gen_server:cast(ba_session_scope:ref(?SERVER),{ended,Membership}).
 init([]) ->
     %% Load the record schema's atoms before binary_to_term(...,[safe]).
     {module,ba_session}=code:ensure_loaded(ba_session),
@@ -186,12 +188,13 @@ stop(S,Reason) ->
         undefined -> ok;
         _ -> try ba_gossip:observe_now(self,<<"here">>,false) catch exit:_ -> ok end
     end,
-    %% The audio worker first: it silences this Device, and stopped later it would
-    %% ask the closing runtime for a new engine and hold it up for 5 s.
-    case ba_session_scope:whereis(ba_session_device_sup) of
-        undefined -> ok;
-        Audio -> try supervisor:terminate_child(Audio,ba_session_device_worker_sup) catch exit:_ -> ok end
-    end,
+    %% Application workers that need the runtime during shutdown go first.
+    lists:foreach(fun({Parent,Child}) ->
+        case ba_session_scope:whereis(Parent) of
+            undefined -> ok;
+            Pid -> try supervisor:terminate_child(Pid,Child) catch exit:_ -> ok end
+        end
+    end,ba_settings:component(stop_before_runtime)),
     supervisor:terminate_child(ba_session_scope:ref(ba_session_sup),ba_session_runtime_sup),
     supervisor:delete_child(ba_session_scope:ref(ba_session_sup),ba_session_runtime_sup),
     _=try ba_gossip_store:flush() catch exit:_ -> ok end,
@@ -200,7 +203,7 @@ activate(Config,S) ->
     publish(S#{state := starting}),
     ba_session_scope:set_env(session_membership,Config),
     Result=supervisor:start_child(ba_session_scope:ref(ba_session_sup),#{id => ba_session_runtime_sup,
-        start => {ba_session_runtime_sup,start_link,[]},restart => temporary,
+        start => {swarm_session_runtime_sup,start_link,[]},restart => temporary,
         type => supervisor,shutdown => infinity}),
     ba_session_scope:unset_env(session_membership),
     case Result of

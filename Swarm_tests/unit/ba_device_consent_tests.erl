@@ -9,7 +9,7 @@ presets_test() ->
     Dir=filename:join("/tmp","ba-presets-"++integer_to_list(erlang:unique_integer([positive]))),
     ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$C)),
     application:unset_env(ba_device,device_default_preset),
-    {ok,Sup}=ba_device_sup:start_link(),unlink(Sup),
+    {ok,Sup}=swarm_device_sup:start_link(),unlink(Sup),
     try
         Snap=fun() -> ba_device_config:snapshot() end,Pol=fun(K) -> maps:get(K,maps:get(policies,Snap())) end,
         ?assertEqual(strict,maps:get(preset,Snap())),
@@ -85,7 +85,7 @@ device_wide_consent_test() ->
     ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$B)),
     %% These tests start from the plain defaults; the presets have their own test below.
     application:set_env(ba_device,device_default_preset,advanced),
-    {ok,Sup}=ba_device_sup:start_link(),unlink(Sup),
+    {ok,Sup}=swarm_device_sup:start_link(),unlink(Sup),
     try
         ?assertNot(maps:get(speaker,ba_audio_controls:consent())),
         A=maps:get(session_id,ba_sessions:request(#{<<"method">> => <<"new_session">>})),

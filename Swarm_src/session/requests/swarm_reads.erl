@@ -53,7 +53,7 @@ fetch(Peer,Read,Timeout) ->
         case Left>0 of
             false -> {error,timeout};
             true ->
-                try ba_stall:measure({?MODULE,read,3},fun() ->
+                try swarm_stall:measure({?MODULE,read,3},fun() ->
                     gen_server:call(Server,{read,Peer,Read,Deadline,Token},Left) end)
                 catch exit:{timeout,_} -> gen_server:cast(Server,{cancel,Token}),{error,timeout};
                       exit:_ -> gen_server:cast(Server,{cancel,Token}),{error,unavailable} end

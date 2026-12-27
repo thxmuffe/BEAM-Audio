@@ -70,7 +70,7 @@ start_link(Opts) -> gen_server:start_link(?MODULE,Opts#{owner => maps:get(owner,
 %% Returns {ok,Reply} or {error,Text}; Reply is the engine's map without id/op/event.
 command(Pid,Command) -> command(Pid,Command,5000).
 command(Pid,Command,Timeout) ->
-    ba_stall:measure({?MODULE,command,3},fun() -> gen_server:call(Pid,{command,Command},Timeout) end).
+    swarm_stall:measure({?MODULE,command,3},fun() -> gen_server:call(Pid,{command,Command},Timeout) end).
 %% For commands that may wait on the user (an OS permission prompt): the reply
 %% arrives later; match it with gen_server:check_response/2.
 send_command(Pid,Command) -> gen_server:send_request(Pid,{command,Command}).
@@ -95,7 +95,9 @@ init(Opts) ->
     %% Only the Session controller publishes into the local graph. Standalone engines
     %% report snapshots to their explicit owner, like their other events.
     case maps:get(owner,Opts) of
-        undefined -> _=ba_published_state:open(ba_audio_connection_stats);
+        undefined ->
+            _=ba_published_state:open(ba_audio_connection_stats),
+            _=ba_published_state:subscribe(clock_synced);
         _ -> ok
     end,
     Target=ba_audio_engine_transport:target(),
@@ -187,6 +189,7 @@ handle_cast({session_volume,V},S) ->
 handle_cast({clock_synced,IntervalMs},S) -> {noreply,clock_probe(1,[],IntervalMs,S)};
 handle_cast(_,S) -> {noreply,S}.
 
+handle_info({published_state,_,clock_synced,IntervalMs},S) -> handle_cast({clock_synced,IntervalMs},S);
 handle_info(trace_watchdog,#{trace_at := Last}=S) ->
     erlang:send_after(1000,self(),trace_watchdog),Now=erlang:monotonic_time(millisecond),
     case Now-Last>=3000 andalso not maps:get(trace_stalled,S,false) of
@@ -249,7 +252,7 @@ event(#{event := <<"connection_snapshot">>,connections := Rows}=E,#{owner := und
         true -> ba_trace:emit(<<"output_callbacks_stalled">>,#{stage => <<"hardware">>,confidence => <<"suspected">>,value => Now-Waiting});
         false -> ok
     end,
-    ok=ba_stall:engine(Audio),
+    ok=ba_audio_trace:engine_stall(Audio),
     ok=ba_published_state:publish(ba_audio_connection_stats,
         #{engine => self(),connections => Rows,audio => Audio,
           on_air => maps:size(maps:get(captures,S,#{}))>0},self()),

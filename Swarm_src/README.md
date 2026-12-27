@@ -18,7 +18,7 @@ the top of the repository: `Audio_src/native/audio_engine/` (C++) and `services/
 
 | Folder | Holds |
 | --- | --- |
-| `Swarm_src/` (top) | the Device runtime itself: the application, root supervisor, runtime start |
+| `Swarm_src/` (top) | Device startup and root supervisor |
 | `base/` | configuration, authentication, protocol helpers and scoped state |
 | `time/` | UTC, SNTP and clock mapping |
 | `network/` | ICE paths, network changes, local IP and Reception connections |
@@ -31,6 +31,15 @@ the top of the repository: `Audio_src/native/audio_engine/` (C++) and `services/
 | `cli/` | Device socket, selection, networking commands, measurements and graph checks |
 | `webapp/` | the web app's own rebar3 project (DeviceWeb), built into `builds/webapp` |
 | `styles/` | shared logo artwork; shared styles for tooling later |
+
+The [application description](../Audio_src/ba_device.app.src) supplies
+`runtime_children` to [the Device supervisor](swarm_device_sup.erl) and
+[the Session supervisor](session/swarm_session_runtime_sup.erl). Each list
+is inserted at a named point in startup order. A failure restarts that child
+and later children in the same supervisor. On leave, [swarm_join](session/swarm_join.erl)
+announces departure, stops the configured `stop_before_runtime` children
+while their dependencies still run, then closes the Session runtime, flushes
+gossip and resets Reception. Existing registered names stay stable.
 
 The layout and the renames still to come are in [the code layout](../docs/BUILDING.md#where-things-live).
 
@@ -52,7 +61,7 @@ a local `create_session` or `join_session` Device API command at startup.
 Tests can use `beamaudio:start_clean(Directory)` before starting a Device in
 the VM. It creates a new directory and identity and starts idle. The test owns
 the directory and its cleanup.
-`ba_join:create/3`, `join/1` and `leave/0` control participation; `ba_session:ban/2` and
+`swarm_join:create/3`, `join/1` and `leave/0` control participation; `ba_session:ban/2` and
 `forget/1` act on another Device. Membership provides
 `request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `swarm_device_api`;
 frontends submit commands and display snapshots, without owning policy.

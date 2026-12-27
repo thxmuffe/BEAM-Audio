@@ -37,8 +37,8 @@ higher part subscribes to an event ([plan](PLAN.md), "Code structure").
 | `Audio_src/{engine,io,calibration,synth,diagnostics}/` | audio | The engine host (`engine/`), capture and playback and the streams' payload (`io/`, `ba_audio_payload`), calibration and analysis, the synth, audio diagnostics |
 | `Swarm_src/device/`, `Audio_src/device/` | device | Wires the parts together on one Device: state, label, facts, monitoring; its audio Worker in `Audio_src/device/` |
 | `Swarm_src/assistant/` | assistant | The AI client and its providers; the MCP adapter for desktop AI clients (`mcp/`) |
-| `Swarm_src/bridge/`, `Swarm_src/cli/`, `Swarm_src/` root | edge | Shared Device API and what the /ai assistant may run of it (`ba_assistant_tools`), pushed views, host bridges (native host pieces in `platforms/`); the headless CLI; the application, root supervisor and entry point |
-| `Audio_src/bridge/` | edge | Device API providers for BEAM Audio controls, monitoring, readiness and owner-only maintenance |
+| `Swarm_src/bridge/`, `Swarm_src/cli/`, `Swarm_src/` root | edge | Shared Device API and what the /ai assistant may run of it (`ba_assistant_tools`), pushed views, host bridges (native host pieces in `platforms/`); network CLI commands, root supervisor and runtime entry point |
+| `Audio_src/` root, `Audio_src/cli/`, `Audio_src/bridge/` | edge | OTP application description and callback, combined CLI and Device API providers for BEAM Audio controls, monitoring, readiness and owner-only maintenance |
 | `Swarm_src/webapp/` | edge | Independently built local HTTP bridge, not the product frontend |
 | `Swarm_src/styles/` | Artwork and styles shared by the websites and WebApps |
 | `Audio_src/native/audio_engine/` | C++ media engine; OS bindings in `adapters/`, shared code grouped by responsibility |

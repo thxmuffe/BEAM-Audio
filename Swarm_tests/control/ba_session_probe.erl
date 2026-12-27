@@ -34,18 +34,18 @@ command(#{<<"op">> := <<"api">>,<<"request">> := Request},_,_) ->
     ensure_started(),follow(ba_sessions:request(Request));
 command(#{<<"op">> := <<"set_observer">>},_,_) ->
     application:set_env(ba_device,session_observer,true),#{ok => true};
-command(#{<<"op">> := <<"disconnect_app">>},_,_) -> result(ba_join:disconnect());
+command(#{<<"op">> := <<"disconnect_app">>},_,_) -> result(swarm_join:disconnect());
 command(#{<<"op">> := <<"create">>,<<"receptions">> := URLs},_,_) ->
     start(#{<<"method">> => <<"create_session">>,<<"name">> => <<"Test gathering">>,<<"receptions">> => URLs});
 command(#{<<"op">> := <<"join">>}=Request,_,_) ->
     start((maps:remove(<<"op">>,Request))#{<<"method">> => <<"join_session">>});
 command(#{<<"op">> := Op}=Request,_,_) when Op=:= <<"create_session">>;Op=:= <<"join_session">> ->
     start((maps:remove(<<"op">>,Request))#{<<"method">> => Op});
-command(#{<<"op">> := <<"leave_session">>},_,_) -> ensure_started(),result(ba_join:leave());
-command(#{<<"op">> := <<"session_status">>},_,_) -> ensure_started(),ba_join:status();
+command(#{<<"op">> := <<"leave_session">>},_,_) -> ensure_started(),result(swarm_join:leave());
+command(#{<<"op">> := <<"session_status">>},_,_) -> ensure_started(),swarm_join:status();
 command(#{<<"op">> := <<"lifecycle">>},_,_) ->
     ensure_started(),
-    #{session => ba_join:status(),transient_state => case ba_session_scope:table(ba_session_state) of undefined -> false;T -> ets:info(T,id)=/=undefined end,
+    #{session => swarm_join:status(),transient_state => case ba_session_scope:table(ba_session_state) of undefined -> false;T -> ets:info(T,id)=/=undefined end,
       connections => map_size(ba_reception_sup:connections()),
       %% The shared Reception socket may stay after Leave; its Session mailboxes may not.
       mailboxes => lists:sum([try map_size(maps:get(boxes,sys:get_state(P,1000),#{})) catch exit:_ -> 0 end

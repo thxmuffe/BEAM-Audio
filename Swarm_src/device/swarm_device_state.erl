@@ -9,7 +9,7 @@ application_snapshot() -> (ba_settings:component(device_state)):snapshot().
 configure() -> (ba_settings:component(device_state)):configure().
 configure(Options) -> (ba_settings:component(device_state)):configure(Options).
 
-network() -> network(ba_join:published()).
+network() -> network(swarm_join:published()).
 network(#{session := Session,connection := Connection}) ->
     Id=ba_authentication:device_id(),
     Base=#{version => unicode:characters_to_binary(ba_settings:app(build,"unknown")),

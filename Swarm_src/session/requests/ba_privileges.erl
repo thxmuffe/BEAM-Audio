@@ -181,7 +181,7 @@ answered(Wire,#{id := Id}=S) ->
     case ba_gossip:newest(Id,<<"privilege:",Wire/binary>>) of
         #{value := #{<<"held">> := Held}} ->
             %% Taken or declined, and not asked for again since.
-            [ba_join:off_air() || Wire=:=wire(on_air),not Held,not open(Id,Wire,S)],
+            [swarm_join:off_air() || Wire=:=wire(on_air),not Held,not open(Id,Wire,S)],
             set_held(Wire,Held,S);
         undefined -> S
     end.

@@ -265,14 +265,13 @@ the runtime timers above. See [regression usage](../Swarm_tests/control/README.m
 
 ### Stall reporting
 
-These are not deadlines the system waits for. They are the limits above which
-[ba_stall](../Swarm_src/base/ba_stall.erl) writes a debug line in chat, so a stall in Erlang, the
-engine or the page can be told apart (added 2026-12-10; thresholds are first guesses to
-be revised from phone measurements).
+[Swarm](../Swarm_src/base/swarm_stall.erl) records runtime stalls in the
+configured history and log. [Audio](../Audio_src/diagnostics/ba_audio_trace.erl)
+reports engine stalls in debug chat. The thresholds below control reporting.
 
 | Measured | Reported when | Purpose and evidence |
 | --- | --- | --- |
-| Erlang timer (100 ms tick) | Fires 250 ms or more late | Every Erlang process waited; the iPhone runs one scheduler. |
+| Erlang timer (100 ms tick) | Fires 250 ms or more late | Measures how late the observer ran. |
 | Erlang process or garbage collection | Runs 250 ms or more without a break | Names the registered process or its module, never its data. |
 | Speaker callbacks (engine) | Longest gap since the last report is 60 ms or more | Callbacks are normally 5–25 ms apart; a longer gap is audible. |
 | Packet thread turns (engine) | Longest gap since the last report is 100 ms or more | The loop wakes at least every 2 ms; decode and receive wait while it is away. |

@@ -59,7 +59,7 @@ records(Session,All) -> maps:get(records,maps:get(Session,All,#{}),#{}).
 load() -> ba_device_store:load(gossip_own,#{}).
 persist(All,All) -> ok;
 persist(_,Next) ->
-    try ba_stall:measure({ba_device_store,save,2},fun() -> ba_device_store:save(gossip_own,Next) end)
+    try swarm_stall:measure({ba_device_store,save,2},fun() -> ba_device_store:save(gossip_own,Next) end)
     catch _:Reason -> {error,Reason} end.
 
 %% ---- Own records, inside the gossip process -------------------------------------------

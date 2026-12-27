@@ -1,4 +1,4 @@
--module(ba_join_tests).
+-module(swarm_join_tests).
 -include_lib("eunit/include/eunit.hrl").
 -export([crash_child/0]).
 crash_child() -> {ok,spawn_link(fun() -> receive crash -> exit({badmatch,<<"PRIVATE_EXCEPTION">>}) end end)}.
@@ -22,6 +22,7 @@ device_startup_restores_participation_test() ->
             ba_session_scope:run(Id,fun() -> ba_device_store:load(receptions,undefined) end)),
         ok=ba_settings:flush(),
         ok=application:stop(ba_device),
+        ?assertEqual({none,previous},ba_trace:report(1000,[],0,previous)),
         {ok,_}=beamaudio:start(),
         await_restored(Id,100),
         ?assert(maps:get(speaker,ba_device_config:consent())),
@@ -50,7 +51,7 @@ session_test_() ->
          os:putenv("BA_STATE_DIR",Dir),
          os:putenv("BA_IDENTITY_SEED","0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
          %% The Device as it starts: its one empty Session tab runs ba_join.
-         {ok,Pid}=ba_device_sup:start_link(),unlink(Pid),
+         {ok,Pid}=swarm_device_sup:start_link(),unlink(Pid),
          #{session_id := Id}=ba_sessions:request(#{<<"method">> => <<"snapshot">>}),
          {Pid,Saved,Dir,Id}
      end,
@@ -81,9 +82,9 @@ create(Name) ->
     put(ba_session_scope,Id),ok.
 %% End the test's Session as a Device that forgets it: stop and drop the return link.
 end_session() ->
-    #{session := Session}=ba_join:status(),
-    ok=ba_join:forget_session(Session),
-    ?assertEqual(#{state => idle},ba_join:status()).
+    #{session := Session}=swarm_join:status(),
+    ok=swarm_join:forget_session(Session),
+    ?assertEqual(#{state => idle},swarm_join:status()).
 await_banned(Peer,0) -> error({not_banned,Peer});
 await_banned(Peer,N) ->
     case ba_gossip:banned(Peer) of true -> ok;false -> receive after 10 -> ok end,await_banned(Peer,N-1) end.
@@ -99,11 +100,11 @@ owner_name_in_connection() ->
     Saved=#{name => <<"Test">>,config => #{mode => join,invitation => Link}},
     sys:replace_state(Join,fun(S) -> S#{remembered := Saved,connection_state := unavailable} end),
     try
-        Unknown=ba_join:connection(),
+        Unknown=swarm_join:connection(),
         ?assertNotEqual(nomatch,binary:match(maps:get(message,Unknown),<<"Device ",(binary:part(Id,0,12))/binary>>)),
         Name = <<"MacBook Air | A1B2C3D4">>,
         gen_server:cast(Join,{peer_name,Id,Name}),
-        Known=ba_join:connection(),
+        Known=swarm_join:connection(),
         ?assertEqual(Name,maps:get(owner_name,Known)),
         ?assertNotEqual(nomatch,binary:match(maps:get(message,Known),Name)),
         ?assertEqual(Name,maps:get(owner_name,ba_device_store:load(session_connection,#{})))
@@ -119,8 +120,8 @@ response_time_selection_survives_rejoin_and_ignores_adjustments_when_fixed() ->
         {_,_,Revision,_}=ba_response_time:setting(),
         ok=ba_response_time:adjust_response_time(113,Revision),
         ?assertMatch({5000,false,_,true},ba_response_time:setting()),
-        ok=ba_join:leave(),
-        ok=ba_join:join(Link),
+        ok=swarm_join:leave(),
+        ok=swarm_join:join(Link),
         ?assertMatch({5000,false,_,true},ba_response_time:setting()),
         ?assertMatch(#{offset_ms := 5000,automatic := false},ba_response_time:view()),
         ok=ba_response_time:set(<<"automatic">>),
@@ -154,7 +155,7 @@ crash_notice_does_not_block_supervision() ->
 await_notice(0) -> error(no_chat_notice);
 await_notice(N) ->
     case ba_chat:history() of
-        [#{text := <<"System: ba_join_tests stopped (badmatch).">>}] -> ok;
+        [#{text := <<"System: swarm_join_tests stopped (badmatch).">>}] -> ok;
         _ -> receive after 10 -> ok end,await_notice(N-1)
     end.
 
@@ -204,19 +205,19 @@ await_lines(Expected,N) ->
     end.
 
 idle_and_lifecycle() ->
-    ?assertEqual(#{state => idle}, ba_join:status()),
+    ?assertEqual(#{state => idle}, swarm_join:status()),
     %% Ban needs a Session; the page's command says so instead of failing.
     #{<<"error">> := BanError}=ba_sessions:request(#{<<"method">> => <<"ban_device">>,
         <<"device">> => binary:copy(<<"9">>,64),<<"banned">> => true}),
     ?assert(is_binary(BanError)),
-    ?assertEqual(ok, ba_join:leave()),
+    ?assertEqual(ok, swarm_join:leave()),
     URL = <<"ws://127.0.0.1:4000/reception">>,
     ?assertEqual(ok, create(<<"Living Room Jam">>)),
-    Status = ba_join:status(),
+    Status = swarm_join:status(),
     ?assertEqual([],[<<"ban">>,<<"grant">>,<<"on_air">>]--maps:get(privileges,Status)),
     ?assertEqual(<<"Living Room Jam">>, maps:get(name, Status)),
     ?assertEqual(authorized, maps:get(state, Status)),
-    ?assertEqual({error, already_in_session}, ba_join:create(<<"Another">>,[URL],undefined)),
+    ?assertEqual({error, already_in_session}, swarm_join:create(<<"Another">>,[URL],undefined)),
     {ok, Link} = ba_session:invite(null),
     ?assert(is_binary(Link)),
     end_session().
@@ -239,10 +240,10 @@ bridge_json_protocol() ->
 
 ban_needs_its_own_privilege() ->
     ok=create(<<"Ban privilege">>),
-    Self=maps:get(id,ba_join:status()),Ban=ba_privileges:wire(ban),
+    Self=maps:get(id,swarm_join:status()),Ban=ba_privileges:wire(ban),
     Peer=binary:copy(<<"7">>,64),
     ok=ba_privileges:take(Self,Ban),
-    ?assertNot(lists:member(Ban,maps:get(privileges,ba_join:status()))),
+    ?assertNot(lists:member(Ban,maps:get(privileges,swarm_join:status()))),
     ?assertEqual({error,ban_privilege_required},ba_session:ban(Peer,true)),
     ?assertNot(ba_gossip:banned(Peer)),
     %% A grant holder's own request needs nobody else's approval.
@@ -250,29 +251,29 @@ ban_needs_its_own_privilege() ->
     ok=ba_session:ban(Peer,true),await_banned(Peer,200),
     ?assertEqual([Peer],ba_gossip:banned()),
     %% The banner stays in the Session; Unban lifts the ban.
-    ?assertEqual(authorized,maps:get(state,ba_join:status())),
+    ?assertEqual(authorized,maps:get(state,swarm_join:status())),
     ok=ba_session:ban(Peer,false),await_unbanned(Peer,200),
     end_session().
 %% Forget is local and always allowed; neither Forget nor Ban applies to this Device.
 forget_and_ban_are_about_other_devices() ->
     ok=create(<<"Forget">>),
-    Self=maps:get(id,ba_join:status()),Peer=binary:copy(<<"7">>,64),
+    Self=maps:get(id,swarm_join:status()),Peer=binary:copy(<<"7">>,64),
     ok=ba_session:forget(Peer),
     ?assertEqual({error,unknown_device},ba_session:forget(Self)),
     ?assertEqual({error,unknown_device},ba_session:ban(Self,true)),
     ?assertEqual({error,unknown_device},ba_session:ban(<<"not a device">>,true)),
-    ?assertEqual(authorized,maps:get(state,ba_join:status())),
+    ?assertEqual(authorized,maps:get(state,swarm_join:status())),
     end_session().
 leave_and_resume_owner() ->
     ok=create(<<"Remember ownership">>),
-    Before=ba_join:status(),{ok,Link}=ba_session:invite(null),
-    ok=ba_join:leave(),ok=ba_join:leave(),?assertEqual(#{state => idle},ba_join:status()),
+    Before=swarm_join:status(),{ok,Link}=ba_session:invite(null),
+    ok=swarm_join:leave(),ok=swarm_join:leave(),?assertEqual(#{state => idle},swarm_join:status()),
     #{config := #{mode := join,invitation := Link}}=ba_device_store:load(session_connection,undefined),
-    ok=ba_join:join(Link),After=ba_join:status(),
+    ok=swarm_join:join(Link),After=swarm_join:status(),
     ?assertEqual(maps:get(session,Before),maps:get(session,After)),
     ?assertEqual([],[<<"ban">>,<<"grant">>,<<"on_air">>]--maps:get(privileges,After)),
-    ok=ba_join:leave(),#{config := Config}=ba_device_store:load(session_connection,undefined),
-    ok=ba_join:start(Config),
+    ok=swarm_join:leave(),#{config := Config}=ba_device_store:load(session_connection,undefined),
+    ok=swarm_join:start(Config),
     end_session(),?assertEqual(undefined,ba_device_store:load(session_connection,undefined)).
 
 %% Startup status is now a published read while the join worker restores.

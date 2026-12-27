@@ -1,5 +1,24 @@
 # Current implementation and validation
 
+## Application lifecycle
+
+The [BEAM Audio application](../Audio_src/ba_device.app.src) supplies the
+application workers, early shutdown list, stall history destination and
+gossip lanes. Swarm runs the supervisors and sequences departure. Audio
+subscribes to clock readings and neighbour changes. The application clears
+trace callbacks at shutdown.
+
+Compared the compiled supervisor specifications with the previous commit.
+All 12 Device and 15 Session children retain their order and flags, with
+the stall worker using its renamed module. The 30 declared registered names
+and six gossip lanes matched. The test profile reported zero upward calls
+and zero static Swarm-to-Audio calls across 177 modules.
+
+41 lifecycle, recovery, consent, clock and trace tests passed. Another nine
+stall tests passed after separating engine diagnostics. The sandbox denied
+mDNS during the first run. No live discovery, native playback, packaging
+or independent Swarm build was tested.
+
 ## Shared CLI launchers
 
 The same command tree supports a host-selected UI and calibration default,

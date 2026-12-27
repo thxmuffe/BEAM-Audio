@@ -8,11 +8,11 @@
 %% caller can enable it.
 consent() ->
     case ba_device_config:published() of
-        #{consent := Consent} -> Consent#{broadcast => maps:get(broadcast,ba_join:published(),false)};
+        #{consent := Consent} -> Consent#{broadcast => maps:get(broadcast,swarm_join:published(),false)};
         _ -> #{speaker => false,microphone => false,broadcast => false,
                calibrate_microphone => false,calibrate_speaker => false,dsp => false}
     end.
-capability(broadcast,B) when is_boolean(B) -> ba_join:broadcast(B);
+capability(broadcast,B) when is_boolean(B) -> swarm_join:broadcast(B);
 capability(Key,B) when (Key=:=speaker orelse Key=:=microphone),is_boolean(B) ->
     ba_device_config:change(#{Key => B},#{});
 capability(_,_) -> {error,invalid_capability}.

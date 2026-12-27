@@ -105,7 +105,7 @@ recovery. Native owner/port/OS-process teardown and fresh engine startup passed
 for both pg faults on macOS. iOS/Windows and active hardware playback recovery
 remain untested.
 
-Sources: Swarm_src/ba_device_sup.erl, Swarm_src/bridge/ba_view_stream.erl and
+Sources: Swarm_src/swarm_device_sup.erl, Swarm_src/bridge/ba_view_stream.erl and
  Swarm_tests/unit/ba_device_recovery_tests.erl.
 
 ### Fixed: temporary work follows its local Device owner

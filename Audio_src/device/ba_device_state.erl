@@ -33,7 +33,7 @@ configure(#{platform := Platform}) ->
 
 %% One published join view for both the network rows and local consent.
 snapshot() ->
-    #{broadcast := Broadcast}=Join=ba_join:published(),
+    #{broadcast := Broadcast}=Join=swarm_join:published(),
     Network=swarm_device_state:network(Join),
     Config=ba_device_config:published(),
     Base=Network#{profile => session_control,

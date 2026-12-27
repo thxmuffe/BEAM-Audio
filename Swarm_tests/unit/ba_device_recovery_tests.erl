@@ -191,7 +191,7 @@ fixture(F) ->
     ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),
     os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$B)),os:putenv("BA_DEFAULT_SETTINGS",""),
     application:set_env(ba_device,device_default_preset,advanced),
-    {ok,Sup}=ba_device_sup:start_link(),unlink(Sup),
+    {ok,Sup}=swarm_device_sup:start_link(),unlink(Sup),
     try F() after
         _=try gen_server:stop(Sup,shutdown,5000) catch exit:noproc -> ok end,file:del_dir_r(Dir),
         [case V of false -> os:unsetenv(K);_ -> os:putenv(K,V) end || {K,V} <- Env],

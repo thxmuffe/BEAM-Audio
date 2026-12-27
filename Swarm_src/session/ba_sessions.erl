@@ -49,15 +49,15 @@ forget(Session) ->
     Scopes=lists:usort([Session|[Id || #{id := Id,session := B} <- tabs(),B=:=Session]]),
     lists:foreach(fun(Scope) ->
         in(Scope,fun() -> case ba_session_scope:whereis(ba_join) of
-            undefined -> ok=ba_join:forget_local(Session);
+            undefined -> ok=swarm_join:forget_local(Session);
             %% A scope that is closing (close_session stops it in the
             %% background) may stop during the call: forget in the store directly.
-            _ -> try ok=ba_join:forget_session(Session) catch exit:_ -> ok=ba_join:forget_local(Session) end
+            _ -> try ok=swarm_join:forget_session(Session) catch exit:_ -> ok=swarm_join:forget_local(Session) end
         end end)
     end,Scopes),ok.
 %% This Device leaving every open Session (the app or CLI is quitting).
 disconnect_all() ->
-    [try ba_join:disconnect(Id) catch exit:_ -> ok end
+    [try swarm_join:disconnect(Id) catch exit:_ -> ok end
      || #{id := Id,session := Session} <- tabs(),is_binary(Session)],ok.
 %% Tab metadata is a view, not return authority: each restored worker's
 %% snapshot supplies its current Session identity.
@@ -131,7 +131,7 @@ handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=
             %% seconds, so they run outside this process (Nothing waits).
             Trees=whereis(ba_session_trees_sup),
             Closing=work(#{kind => close,ids => [Id]},fun() ->
-                try in(Id,fun ba_join:leave/0) catch exit:_ -> ok end,stop(Trees,Id)
+                try in(Id,fun swarm_join:leave/0) catch exit:_ -> ok end,stop(Trees,Id)
             end,S),
             Next=at_least_one(Closing#{tabs := [D || D <- Tabs,maps:get(id,D)=/=Id]}),
             {reply,metadata(null,#{},Next,Command),Next}
@@ -301,7 +301,7 @@ prepare(Id,_,_) -> {ready,Id}.
 blank(Id,Tabs) -> lists:any(fun(D) -> maps:get(id,D)=:=Id andalso maps:get(session,D,null)=:=null end,Tabs).
 dispatch(Api,#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Command) ->
     {_,I}=ba_invitation:parse_invitation(Link),
-    case ba_join:status() of
+    case swarm_join:status() of
         #{session := Session} when Session=:=map_get(<<"session">>,I) ->
             swarm_saved_sessions:link(Link),Api:request(#{<<"method">> => <<"snapshot">>});
         _ -> Api:request(maps:remove(<<"session">>,Command))

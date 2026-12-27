@@ -100,11 +100,7 @@ audio_changed(S,S) -> ok;
 audio_changed(S,Next) ->
     case maps:get(active,S,undefined)=:=maps:get(active,Next,undefined) of
         true -> ok;
-        false ->
-            case ba_session_scope:whereis(ba_stream_host) of
-                Pid when is_pid(Pid) -> gen_server:cast(Pid,neighbours_changed);
-                _ -> ok
-            end
+        false -> ba_published_state:notify(neighbours_changed)
     end,
     %% Matching the input fields first skips even building the contact list on idle ticks.
     case {S,Next} of
@@ -174,7 +170,7 @@ reply({Reply,S}) -> {reply,Reply,S}.
 
 %% One action, never a saved mute. Revoke capture before waking the workers.
 silence_local(Target) ->
-    [ba_join:off_air() || Target=/= <<"microphones">>],
+    [swarm_join:off_air() || Target=/= <<"microphones">>],
     [ba_settings:put(mic_live,false) || Target=/= <<"broadcasts">>,ba_settings:get(mic_live,false)=:=true],
     ba_published_state:notify(silence,Target).
 
@@ -228,7 +224,7 @@ on_cast(_,S) -> {noreply,S}.
 %% Banned: this Device leaves, gives up its privileges and forgets the link.
 banned(S0) ->
     S = ba_privileges:promise_held(checkpoint(S0#{held := []})),
-    ba_join:ended(self()),S#{state := ended}.
+    swarm_join:ended(self()),S#{state := ended}.
 %% ---- Saving and publishing ---------------------------------------------------------------
 %% Something this Device holds or wrote changed: saved and shown.
 changed(S) -> publish(checkpoint(S)).
@@ -238,7 +234,7 @@ checkpoint(#{session := Session,link := Link,held := Held}=S) ->
         [{K,maps:get(at,V,0)} || {K,V} <- maps:to_list(maps:remove(Session,Saved))])),31)),
     Name = ba_session_operations:name(S),
     ok = save(held_privileges,(maps:with(maps:keys(Kept),Saved))#{Session => #{link => Link,held => Held,name => Name,at => erlang:system_time(second)}}),
-    ba_join:remember(self(),#{name => Name,session => Session,config => #{mode => join,invitation => Link}}),S#{named => Name}.
+    swarm_join:remember(self(),#{name => Name,session => Session,config => #{mode => join,invitation => Link}}),S#{named => Name}.
 save(Name,Data) ->
     try ba_device_store:save(Name,Data)
     catch _:_ -> exit({membership_storage_failed,Name}) end.

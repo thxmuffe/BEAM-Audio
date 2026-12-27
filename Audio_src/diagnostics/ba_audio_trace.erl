@@ -2,7 +2,7 @@
 %% the periodic audio summary that Session chat sends (report/4, registered
 %% with ba_trace by ba_app). The records themselves are ba_trace's.
 -module(ba_audio_trace).
--export([sample/2,report/4]).
+-export([sample/2,report/4,engine_stall/1]).
 -ifdef(TEST).
 -export([report/5,summary/4]).
 -endif.
@@ -110,3 +110,22 @@ summary(WindowMs,Events,Audio,Overflow) ->
     Bounded=case byte_size(Description)>200 of true -> <<(binary:part(Description,0,197))/binary,"...">>;false -> Description end,
     ba_trace:wire(#{reason => <<"audio_status">>,stage => <<"device">>,description => Bounded,count => 1}).
 
+
+-define(CALLBACK_MS,60).  % speaker callbacks are normally 5-25 ms apart
+-define(PACKET_MS,100).
+
+%% The engine's per-second counters (ba_audio_engine): report what exceeds a limit.
+engine_stall(#{render_gap_ms := Render,packet_gap_ms := Packet,report_wait_ms := Wait}) ->
+    case [{T,Ms} || {T,Ms,Limit} <- [{"speaker callbacks",Render,?CALLBACK_MS},{"packet thread",Packet,?PACKET_MS},
+                                     {"engine report",Wait,?PACKET_MS}],Ms>=Limit] of
+        [] -> ok;
+        Late -> note(["Audio engine waited: ",lists:join(", ",[io_lib:format("~s ~p ms",[T,Ms]) || {T,Ms} <- Late]),"."])
+    end;
+engine_stall(_) -> ok.
+
+%% Engine diagnostics still carry information absent from the graph.
+note(Text) ->
+    Line=iolist_to_binary(["System: ",Text]),
+    logger:warning("~s",[Line]),
+    [Chat ! {ba_debug_notice,Line} || Chat <- ba_session_scope:all(ba_chat)],
+    ok.

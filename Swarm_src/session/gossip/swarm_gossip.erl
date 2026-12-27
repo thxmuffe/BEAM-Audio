@@ -95,7 +95,7 @@ sign_own(Subject,Topic,Value,Via,#{id := Id,records := R}=S) ->
     sign_revision(Subject,Topic,Value,Via,Rev,S).
 sign_revision(Subject,Topic,Value,Via,Rev,#{id := Id,context := C,private := Private}=S) ->
     Key={Id,Subject,Topic},
-    try ba_stall:measure({ba_gossip_record,sign,5},fun() ->
+    try swarm_stall:measure({ba_gossip_record,sign,5},fun() ->
         ba_gossip_record:sign(C,Id,Private,{Subject,Topic,Value},Rev) end) of
         Packet ->
             Record=(ba_gossip_record:new(Id,Subject,Topic,Value,Rev))#{packet => Packet},
@@ -275,7 +275,7 @@ bulk_batch(N,S) ->
             {noreply,Ready}=handle_cast_now(Message,Next),bulk_batch(N-1,Ready);
         {work,{incoming,Via,Peer,Payload},Next} ->
             bulk_batch(N-1,swarm_gossip_receive:opened(Via,Peer,Payload,Next));
-        {work,repair,Next} -> bulk_batch(N-1,ba_stall:measure({swarm_gossip_river,check_neighbour,1},
+        {work,repair,Next} -> bulk_batch(N-1,swarm_stall:measure({swarm_gossip_river,check_neighbour,1},
             fun() -> swarm_gossip_river:check_neighbour(Next) end))
     end.
 

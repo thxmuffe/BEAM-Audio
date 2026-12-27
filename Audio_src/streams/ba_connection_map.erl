@@ -16,7 +16,7 @@ local() ->
 session() -> collect_session(2000,10000,neighbours).
 
 collect_session(Idle,Max,Limit) ->
-    case ba_join:published() of
+    case swarm_join:published() of
         #{session := #{state := authorized}=Status} ->
             Graph=start_collect(Idle,Max,Limit),
             {ok,Names}=swarm:request(swarm:current(),devices,#{idle_ms => Idle,timeout_ms => Max,
@@ -34,7 +34,7 @@ collect_session(Idle,Max,Limit) ->
 %% The graph of the collection now running, from the reports that have arrived;
 %% asking changes nothing in the collection or on the network.
 partial() ->
-    case ba_join:published() of
+    case swarm_join:published() of
         #{session := #{state := authorized}=Status} ->
             #{graph := Rows,devices := Present}=swarm_collection:partial(),
             case merge([Snap || #{snapshot := Snap} <- Rows]) of
@@ -47,7 +47,7 @@ partial() ->
 %% The graph the Devices of a Watch (swarm_watch) have reported so far, with this Device's own report;
 %% asking again keeps the Watch going. Names are the caller's to add.
 watched(Interval,Lease) ->
-    case {ba_join:published(),ba_device_report:snapshot()} of
+    case {swarm_join:published(),ba_device_report:snapshot()} of
         {#{session := #{state := authorized}=Status},{ok,#{<<"session">> := Session}=Own}} ->
             Reports=swarm_watch:rows(swarm_watch:ask(Interval,Lease,Session)),
             case merge([Own|[Report || {_,Report,_} <- Reports]]) of

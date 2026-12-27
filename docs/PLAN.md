@@ -9,11 +9,10 @@ can ask one peer or the whole swarm (step 2), and answers spread out over time.
 Every whole-swarm question now goes through it.
 
 The core is split into `Audio_src/` and `Swarm_src/` ([layout](BUILDING.md#where-things-live)).
-[The Device API and CLI](#removing-swarm-dependencies-on-audio) now combine
-Swarm and application commands. Product launchers reuse the CLI command
-tree. Next, separate application startup,
-supervision and teardown, including the remaining static dependency from
-`ba_app` to `ba_audio_trace`.
+[Swarm has no static calls to Audio](#removing-swarm-dependencies-on-audio).
+The combined application still supplies its workers, gossip owners and
+providers. Next, compile Swarm without Audio and exercise two peers with
+a network-only configuration.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.
@@ -56,7 +55,7 @@ after each step. Count module pairs, not individual call sites.
 4. **Done.** Separate runtime and network sampling from audio and playback clock sampling.
 5. **Done.** Compose the Device API from network and application commands.
 6. **Done.** Keep the combined CLI and isolate generic networking commands.
-7. Separate application startup, supervision and teardown. Check configured
+7. **Done.** Separate application startup, supervision and teardown. Check configured
    gossip owners, registered workers and shutdown order outside static xref.
 8. Compile without Audio, then run two silent peers through discovery, join,
    request/reply, recovery and leave. Verify a non-audio request independently.
