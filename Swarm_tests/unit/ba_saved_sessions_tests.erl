@@ -22,7 +22,8 @@ contacts_test_() ->
       fun a_session_keeps_its_name/0]}.
 
 starts_empty() ->
-    ?assertEqual(#{sessions => #{}}, ba_saved_sessions:list()).
+    ?assertEqual(#{sessions => #{}}, ba_saved_sessions:list()),
+    ?assertMatch(#{fresh := true},ba_saved_sessions:view(#{})).
 
 %% A Session not remembered is not created by a background update.
 touch_does_not_create_a_session() ->
@@ -40,4 +41,8 @@ a_session_keeps_its_name() ->
     ba_saved_sessions:touch(Session,<<"Summer house">>),
     ba_saved_sessions:touch(Session,undefined),
     ba_saved_sessions:link(Link),
-    ?assertEqual(<<"Summer house">>,Name()).
+    ?assertEqual(<<"Summer house">>,Name()),
+    #{sessions := Known}=ba_saved_sessions:list(),
+    ?assertEqual(#{sessions => Known,fresh => false},ba_saved_sessions:view(#{sessions => Known})),
+    %% Forgetting the last one does not make the Device new again.
+    ?assertMatch(#{fresh := false},ba_saved_sessions:view(#{sessions => #{},forgotten_sessions => #{Session => true}})).

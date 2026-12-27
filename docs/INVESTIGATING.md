@@ -4,6 +4,11 @@ For anyone, person or AI, who asks why a Session behaved as it did.
 
 ## How to work
 
+- Devices missing from a graph are not proof of a split Session. Compare with
+  `beamaudio list`, whose answers are one small packet each, and read `dropped`
+  and `expired` in the asking Device's `gossip_scheduling`. Asking each Device for
+  its own neighbours (`inspect --state`) shows whether the Session is whole.
+
 - For an unnamed or apparently partial Session, inspect `gossip_synchronization`
   in each Device's graph. Compare last attempt/comparison, next retry and local
   inventory change times with the Device's neighbours. An equal inventory with

@@ -36,6 +36,10 @@ of packaging. They need not delay extraction. See the [evaluation criteria](PROT
 
 ## Core validation still open
 
+Spread graph reports over time before testing well beyond 100 Devices. They
+arrive at the asker in one burst, and its queue processes 800 packets a second
+and discards older ones after two seconds.
+
 Measure time to first recent levels per Device and older stream coverage in a large Session after rebuilding the CLI. Compare freshness and timeouts with the same three-worker limit before increasing concurrency. Coordinate the proposed native directory move with the Windows driver integration.
 
 Verify playback, microphone and system capture on hardware after the native engine split. Check volume keys and output route changes on each hardware adapter.

@@ -1,5 +1,31 @@
 # Current implementation and validation
 
+## First Session of a fresh install (2026-12-27)
+
+The Device tells its UI whether it has ever known a Session
+(`ba_saved_sessions:view/0`). A fresh install creates and switches on
+"<device name>'s group" unless it opens with an invitation. Forgetting every
+Session does not count as fresh. Unit and browser tests pass; no packaged app
+or phone has been tried.
+
+## Why 100 Devices do not all report (2026-12-27)
+
+The 100-Device load test failed at "graph joined" before and after the folder
+split: 61 of 101 Devices reported before it, 52 to 75 after it. The Session itself was whole:
+asked one by one, all 101 Devices formed one connected graph with 4 to 8
+neighbours each. A `list`, one small answer per Device, reached all 101.
+
+Graph reports take several packets each and arrive at the asker in one burst.
+Its report queue in `ba_gossip_work` held 128 packets; the Monitor dropped 861
+and no reporting Device dropped any. One lost packet loses that Device's report.
+A scratch copy with only that limit raised to 4,096 passed the complete test,
+with all 101 reports in 14 seconds.
+
+The limit is now 1,600: what the queue can process, 800 packets a second,
+before its two-second age limit. The complete 100-Device test passes with it:
+all 101 reports in 10 seconds and no packet dropped. 55 packets expired in the
+queues while audio started, without losing a report in the final graph.
+
 ## Audio and Swarm folders (2026-12-27)
 
 The core is split at the top into `Audio_src/`, `Swarm_src/`, `Audio_tests/` and

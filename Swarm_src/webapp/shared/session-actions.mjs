@@ -58,6 +58,12 @@ export function installSessionActions({selection,makeCurrent,request,absorb,comm
   document.querySelector('label[for="create-reception"]').hidden=joining;
  }
  $('create-name').addEventListener('input',updateSessionEntry);
+ // One tap (or a fresh install) makes and switches on a Session with the suggested name.
+ async function createSuggested(){
+  if(pending.has('create'))return;
+  pending.add('create');schedule();
+  try{await createSession(newSessionName());}finally{pending.delete('create');schedule();}
+ }
  function newSessionName(){const {state,config}=selection();return suggestSessionName(state,config?.device_name);}
  function openCreate(after){
   createAfter=after||null;$('create-error').textContent='';$('create-name').value=newSessionName();updateSessionEntry();
@@ -78,11 +84,10 @@ export function installSessionActions({selection,makeCurrent,request,absorb,comm
  function handleSessionClick(ev,b,closeMenu){
   if(b.dataset.current){closeMenu();showSessions(false);makeCurrent(b.dataset.current);return true;}
   if(b.dataset.leaveSwitch){ev.preventDefault();const id=b.dataset.leaveSwitch;run('leave_session',{},'leave-'+id,id);return true;}
-  if(b.hasAttribute('data-create-switch')){ev.preventDefault();if(pending.has('create'))return true;
-   pending.add('create');schedule();createSession(newSessionName()).catch(err=>fail(err.message)).finally(()=>{pending.delete('create');schedule();});return true;}
+  if(b.hasAttribute('data-create-switch')){ev.preventDefault();createSuggested().catch(err=>fail(err.message));return true;}
   if(b.dataset.joinSwitch){ev.preventDefault();switchOn(b.dataset.joinSwitch).catch(err=>fail(err.message));return true;}
   if(b.hasAttribute('data-new-session')){showSessions(false);openCreate();return true;}
   return false;
  }
- return {openCreate,joinLink,handleSessionClick};
+ return {openCreate,joinLink,createSuggested,handleSessionClick};
 }

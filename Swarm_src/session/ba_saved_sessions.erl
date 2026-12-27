@@ -3,8 +3,11 @@
 %% who is in a Session, and who is banned, is known only while it runs.
 -module(ba_saved_sessions).
 -behaviour(gen_server).
--export([start_link/0,list/0,touch/2,link/1,forget_session/1,forgotten/1]).
+-export([start_link/0,view/0,list/0,touch/2,link/1,forget_session/1,forgotten/1]).
 -export([load_profile/2,save_profile/3]).
+-ifdef(TEST).
+-export([view/1]).
+-endif.
 %% Only the person removes an entry; nothing is forgotten automatically.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 %% The Device took part in this Session now (a Session without a saved link is not kept).
@@ -12,6 +15,12 @@
 touch(Session,Name) -> gen_server:cast(?MODULE,{touch,Session,Name}).
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 list() -> gen_server:call(?MODULE,list).
+%% What the UI shows. fresh: this Device has never known a Session, so its app
+%% may start the first one; a person who forgot them all does not get a new one.
+view() -> view(ba_settings:get(saved_sessions,#{})).
+view(S) ->
+    Sessions=maps:get(sessions,S,#{}),
+    #{sessions => Sessions,fresh => map_size(Sessions)=:=0 andalso map_size(maps:get(forgotten_sessions,S,#{}))=:=0}.
 link(Link) -> gen_server:cast(?MODULE,{link,Link}).
 forget_session(Session) -> gen_server:call(?MODULE,{forget_session,Session}).
 %% Keep only the ID of a forgotten Session, so background updates and

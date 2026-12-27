@@ -12,12 +12,13 @@ classification_keeps_controls_and_timing_immediate_test() ->
     ?assertEqual(repair,ba_gossip_work:payload(#{<<"kind">> => <<"digest">>})).
 
 bounded_queues_and_fair_service_test() ->
-    S=lists:foldl(fun(N,A) -> ba_gossip_work:put(report,N,A) end,#{},lists:seq(1,200)),
-    ?assertMatch(#{report_waiting := 128,dropped := 72},ba_gossip_work:stats(S)),
+    #{per_queue_limit := Limit}=ba_gossip_work:stats(#{}),Left=Limit-1,
+    S=lists:foldl(fun(N,A) -> ba_gossip_work:put(report,N,A) end,#{},lists:seq(1,Limit+72)),
+    ?assertMatch(#{report_waiting := Limit,dropped := 72},ba_gossip_work:stats(S)),
     B=ba_gossip_work:put(repair,repair_work,S),
     {work,1,C}=ba_gossip_work:take(B),
     {work,repair_work,D}=ba_gossip_work:take(C),
-    ?assertMatch(#{report_waiting := 127,repair_waiting := 0,processed := 2},ba_gossip_work:stats(D)),
+    ?assertMatch(#{report_waiting := Left,repair_waiting := 0,processed := 2},ba_gossip_work:stats(D)),
     cancel_tick(D).
 
 context_change_discards_old_work_test() ->

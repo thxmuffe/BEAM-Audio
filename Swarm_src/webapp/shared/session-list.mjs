@@ -14,7 +14,7 @@ export const joinedSessions=()=>sessionList().filter(s=>s.joined);
 
 // Every Session this Device knows, latest first, each with a switch, on Home and
 // behind the logo in this Device's row. On joins it, off leaves it; several can be on.
-// With none yet, Home's switch creates one named after this Device.
+// With none, Home's switch creates this Device's own group.
 export function knownSessions(state){
  const live=joinedSessions().map(s=>{const snap=s.snapshot||{},others=(snap.devices||[]).filter(d=>!d.local&&d.state==='authorized');
   return {key:snap.session?.session||s.id,slot:s.id,name:sessionName(snap,s.name),at:snap.contacts?.sessions?.[snap.session?.session]?.last||Infinity,
@@ -36,9 +36,10 @@ export function sessionSwitch(joined,data,name,busy,reason=''){
  return `<button type="button" class="toggle session-switch" role="switch" aria-checked="${busy?'mixed':joined}" aria-label="${e(name)}" title="${e(hint)}" ${data} ${reason||busy?'disabled':''}></button>`;
 }
 
-// A new Session is named after this Device, with the date when that name is taken.
+// The first Session is this Device's group; later ones carry its name, with the date when that is taken.
 export function suggestSessionName(state,deviceName,all=knownSessions(state)){
  const p=nameParts(state.device_name||deviceName),name=p.given||[p.model,p.kind].filter(Boolean).join(' ')||'My Session';
+ if(!all.length)return name+"'s group";
  const taken=new Set(all.map(s=>s.name)),dated=name+' '+new Date().toLocaleDateString([],{day:'numeric',month:'short'});
  for(let n=1;;n++){const next=n===1?name:n===2?dated:`${dated} (${n-1})`;if(!taken.has(next))return next;}
 }
