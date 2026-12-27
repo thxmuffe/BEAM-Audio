@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Chat commands and configuration policy
+
+`swarm_chat_command` dispatches local commands and preserves ordinary text.
+`swarm_config_request` handles gossip, approval, expiry and replies. Audio
+owns the command vocabulary, settings policy and device actions. Existing
+topic names, result values and saved request IDs are unchanged.
+
+The compiled test profile has 19 Swarm-to-Audio module pairs, down from 24,
+and zero upward calls. All 49 focused EUnit tests passed, including plain
+text, unknown commands, private prompts, the speaker privilege exception
+and declining then accepting separate settings requests. No live Device
+or hardware check of deferred volume or speaker switching.
+
 ## Device state and summaries
 
 `swarm_device_state` builds network rows and exposes the configured

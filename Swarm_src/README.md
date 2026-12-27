@@ -57,6 +57,20 @@ the directory and its cleanup.
 `request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `swarm_device_api`;
 frontends submit commands and display snapshots, without owning policy.
 
+`swarm_chat_command:submit/1` offers locally typed slash commands to the
+`chat_commands` provider. Ordinary messages and unrecognized commands retain
+their original text. Received chat never enters command dispatch.
+[`ba_chat_command`](../Audio_src/bridge/ba_chat_command.erl) handles BEAM Audio
+commands locally, including keeping private `/ai` prompts out of gossip.
+
+`swarm_config_request` owns the existing `config_request:` and `config_result:`
+topics, the one-hour lifetime, recent request IDs, receiver approval and
+replies. The `config_policy` provider
+[`ba_config_request`](../Audio_src/device/ba_config_request.erl) checks sender
+privileges on submission, validates settings and results, describes changes
+and applies them after consent. A deferred change returns `pending`.
+The volume handler calls `swarm_config_request:report/3` when it finishes.
+
 `swarm_device_state:network/0` reads local membership, connection state,
 privileges and gossip activity without asking peers for audio capabilities.
 This is a local view including saved contacts. Remote inspection uses its own

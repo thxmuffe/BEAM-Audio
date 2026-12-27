@@ -110,7 +110,7 @@ volume_followed(Result,#{round := Round,from := From,volume := V,tries := Tries,
         #{round => Round,volume_pct => V}) || Done],
     case Result of
         _ when Result=:=set;Result=:=no_knob;Late ->
-            ba_config_request:report(From,{<<"volume">>,V},case Result of set -> done;no_knob -> no_volume_control;_ -> failed end),
+            swarm_config_request:report(From,{<<"volume">>,V},case Result of set -> done;no_knob -> no_volume_control;_ -> failed end),
             ba_device_config:volume_request(none),
             maps:remove(volume_request,S);
         _ ->

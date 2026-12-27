@@ -300,7 +300,7 @@ command(playback_step,#{<<"device">> := Peer,<<"direction">> := Direction,<<"inc
 
 %% Chat
 command(send,#{<<"text">> := Text,<<"level">> := <<"debug">>}) when is_binary(Text) -> ba_chat:send(Text,debug);
-command(send,#{<<"text">> := Text}) when is_binary(Text) -> ba_chat_command:submit(Text);
+command(send,#{<<"text">> := Text}) when is_binary(Text) -> swarm_chat_command:submit(Text);
 
 %% People and rights
 command(request_privilege,#{<<"privilege">> := Name}) -> ba_privileges:request(ba_privileges:parse(Name));
@@ -328,7 +328,7 @@ command(capability,#{<<"capability">> := K,<<"enabled">> := B}=R) ->
 command(answer_consent,#{<<"key">> := <<"playback_control">>,<<"id">> := Id,<<"allow">> := Allow}) when is_boolean(Allow) ->
     ba_playback_control:answer(Id,Allow);
 command(answer_consent,#{<<"key">> := <<"config_requests">>,<<"id">> := Id,<<"allow">> := Allow}) when is_boolean(Allow) ->
-    ba_config_request:answer(Id,Allow);
+    swarm_config_request:answer(Id,Allow);
 command(answer_consent,#{<<"key">> := K,<<"allow">> := Allow}=R) when is_boolean(Allow) ->
     ba_device_config:answer(named(K,?CAPABILITIES),Allow,config_options(R));
 command(auto_accept,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->

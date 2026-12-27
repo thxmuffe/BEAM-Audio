@@ -1,4 +1,4 @@
--module(ba_chat_tests).
+-module(swarm_chat_tests).
 -include_lib("eunit/include/eunit.hrl").
 %% Users see joins, on-air starts and granted privileges other than on air;
 %% presence, requests, on-air grants, removals, losses and off-air are debug
@@ -7,15 +7,6 @@
 texts(#{messages := M}) -> [{maps:get(sender,E),maps:get(text,E)} || E <- lists:reverse(M)].
 debug_texts(#{debug := D}) -> [{maps:get(sender,E),maps:get(text,E)} || E <- lists:reverse(D)].
 step(Message,S) -> {noreply,Next}=ba_chat:handle_info(Message,S),Next.
-
-local_commands_test() ->
-    ?assertEqual(calibrate,ba_chat_command:decode(<<"/calibrate">>)),
-    ?assertEqual(calibrate,ba_chat_command:decode(<<" /calbirate\n">>)),
-    [?assertEqual(ai,ba_chat_command:decode(Line)) ||
-        Line <- [<<"/ai">>,<<" /AI login">>,<<"/ai\tprivate">>,<<"/ai\nprivate">>]],
-    ?assertMatch({error,_},ba_chat_command:submit(<<"/ai login">>)),
-    lists:foreach(fun(Text) -> ?assertEqual({message,Text},ba_chat_command:decode(Text)) end,
-                  [<<" /unknown ">>,<<"/calibrate all">>,<<"Try /calibrate">>,<<"/air">>]).
 
 visible_notices_test() ->
     {ok,Graph}=ba_local_graph:start_link(),
@@ -101,3 +92,16 @@ errors_are_marked_test() ->
         S2=step({chat_line,<<"B">>,binary:copy(<<"D">>,32),<<"System: ba_x stopped (badmatch).">>,message,1},S1),
         ?assertMatch([#{level := error,sender := <<"B">>},#{level := error,topic := calibration,sender := <<"A">>}],maps:get(messages,S2))
     after unlink(Graph),exit(Graph,shutdown) end.
+
+%% A plain message or an unrecognized command reaches the chat owner unchanged.
+local_text_test() ->
+    true=register(ba_chat,self()),
+    try
+        lists:foreach(fun(Text) ->
+            {Pid,Ref}=spawn_monitor(fun() -> ok=swarm_chat_command:submit(Text) end),
+            receive
+                {'$gen_call',From,{send,Text,message}} -> gen_server:reply(From,ok)
+            after 1000 -> error(no_chat_message) end,
+            receive {'DOWN',Ref,process,Pid,normal} -> ok after 1000 -> error(no_reply) end
+        end,[<<" plain text  ">>,<<" /unknown command  ">>])
+    after unregister(ba_chat) end.

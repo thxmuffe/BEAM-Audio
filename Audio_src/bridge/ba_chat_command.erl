@@ -1,7 +1,8 @@
 %% Only the local Device API submits text here. Incoming and replayed chat
 %% records go directly to ba_chat and cannot execute commands.
 -module(ba_chat_command).
--export([submit/1]).
+-behaviour(swarm_chat_command).
+-export([command/1]).
 -ifdef(TEST).
 -export([decode/1]).
 -endif.
@@ -9,8 +10,12 @@
 -type command() :: calibrate | {offset,float()} | ai | {ask,{binary(),term()}} | {usage,binary()} | {message,binary()}.
 -type reply() :: ok | {error,term()}.
 
--spec submit(binary()) -> reply().
-submit(Text) -> execute(decode(Text)).
+-spec command(binary()) -> reply() | unhandled.
+command(Text) ->
+    case decode(Text) of
+        {message,_} -> unhandled;
+        Command -> execute(Command)
+    end.
 
 %% The wire vocabulary is closed. Keep all other text, including whitespace.
 -spec decode(binary()) -> command().
@@ -67,8 +72,7 @@ offset_usage() -> {usage,<<"Use /offset 5 to play 5 ms later than now on this De
 volume_usage() -> {usage,<<"Use /volume 1% to /volume 100%.">>}.
 
 -spec execute(command()) -> reply().
-execute({message,Text}) -> ba_chat:send(Text);
-execute({ask,Request}) -> ba_config_request:ask(Request);
+execute({ask,Request}) -> swarm_config_request:ask(Request);
 execute({usage,Help}) -> {error,Help};
 %% A correction says how late the speaker is, so a larger one plays earlier. The
 %% next calibration measures the whole delay again and replaces this.

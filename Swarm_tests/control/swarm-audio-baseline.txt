@@ -1,15 +1,10 @@
 ba_app -> ba_audio_trace
-ba_chat_command -> ba_audio_engine
-ba_chat_command -> ba_calibration
 ba_cli -> ba_audio_engine
 ba_cli -> ba_level_history
 ba_cli -> ba_stream_metrics
 ba_cli_device -> ba_audio_engine
 ba_cli_graph -> ba_meter
 ba_cli_monitor -> ba_connection_map
-ba_config_request -> ba_audio_device
-ba_config_request -> ba_audio_engine
-ba_config_request -> ba_session_device_handler
 ba_measurement_sources -> ba_response_time
 swarm_device_api -> ba_audio_controls
 swarm_device_api -> ba_audio_device
