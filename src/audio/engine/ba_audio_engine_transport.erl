@@ -3,7 +3,7 @@
 -module(ba_audio_engine_transport).
 -export([target/0,connect/2,send/3,close/2,hello/1]).
 -ifdef(TEST).
--export([windows_capture_environment/1]).
+-export([windows_capture_environment/1,windows_engine_host/1]).
 -endif.
 
 %% An extension advertises a short-lived endpoint in its private App Group.
@@ -45,7 +45,16 @@ connect(program,Opts) ->
     Args=["--crash-file",Crash,"--output",atom_to_list(Output)]++case os:type() of
         {win32,_} -> ["--parent-pid",os:getpid()];_ -> []
     end,
-    PortOptions=[{packet,4},binary,exit_status,use_stdio,hide,{args,Args}]++
+    {Program,ProgramArgs}=case os:type() of
+        {win32,_} ->
+            Host=windows_engine_host(Exe),
+            case filelib:is_regular(Host) of
+                true -> {Host,["--launch",Exe|Args]};
+                false -> error({windows_audio_host_missing,Host})
+            end;
+        _ -> {Exe,Args}
+    end,
+    PortOptions=[{packet,4},binary,exit_status,use_stdio,hide,{args,ProgramArgs}]++
         case os:type() of
             {win32,_} ->
                 Mode=case ba_settings:app(windows_system_capture) of
@@ -55,7 +64,7 @@ connect(program,Opts) ->
                 windows_capture_environment(Mode);
             _ -> []
         end,
-    {program,open_port({spawn_executable,Exe},PortOptions),Crash};
+    {program,open_port({spawn_executable,Program},PortOptions),Crash};
 connect({loopback,Port},_) -> socket(Port,ba_settings:env("BA_AUDIO_ENGINE_CRASH_FILE"));
 %% A socket file in the app's private folder: on Android every app can reach 127.0.0.1.
 connect({local,File},_) ->
@@ -71,6 +80,9 @@ windows_capture_environment(cable) -> [{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","cable
 windows_capture_environment("cable") -> [{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","cable"}]}];
 windows_capture_environment(<<"cable">>) -> [{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","cable"}]}];
 windows_capture_environment(Mode) -> error({invalid_windows_system_capture,Mode}).
+
+windows_engine_host(Exe) ->
+    filename:join(filename:dirname(Exe),"ba_audio_engine_host.exe").
 
 socket(Port,Crash) ->
     {ok,Socket}=gen_tcp:connect({127,0,0,1},Port,[binary,{packet,4},{active,true},{nodelay,true}],2000),
