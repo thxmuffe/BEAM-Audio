@@ -5,7 +5,7 @@
 -module(ba_device_summary).
 -export([own/2,validate/1]).
 -ifdef(TEST).
--export([levels/3,playback/3,changes/2,joining/1]).
+-export([levels/3,playback/3,changes/2]).
 -endif.
 -define(WORST,10).
 -define(MAX_BYTES,16384).
@@ -20,11 +20,11 @@
 -define(COUNTS,[<<"missing_frames">>,<<"late">>,<<"jumps">>,<<"packets">>]).
 
 own(From,To) ->
-    Streams=events(fun ba_stream_history:page/1,fun(#{<<"at_ms">> := At}) -> At>=From-?ROW_MS end),
-    Joins=events(fun(B) -> ba_join_history:page(ba_session_scope:current(),B) end,fun(_) -> true end),
+    Streams=swarm_device_summary:events(fun ba_stream_history:page/1,fun(#{<<"at_ms">> := At}) -> At>=From-?ROW_MS end),
+    Join=swarm_device_summary:latest_join(),
     Levels=samples(From,To,{[],[],0,null}),
     Lost=[Name || {Name,true} <- [{<<"streams">>,lost(Streams)},{<<"levels">>,level_loss(Levels,From)}]],
-    #{<<"now">> => current(),<<"join">> => known(Joins,fun joining/1),
+    #{<<"now">> => current(),<<"join">> => Join,
       <<"playback">> => known(Streams,fun(Rows) -> playback(Rows,From,To) end),
       <<"changes">> => known(Streams,fun(Rows) -> changes(Rows,From) end),
       <<"levels">> => case Levels of {error,_} -> null;{Rows,Outputs,_,_} -> (levels(lists:reverse(Rows),From,To))#{<<"output">> => output(Outputs)} end,
@@ -33,19 +33,6 @@ own(From,To) ->
 known({error,_},_) -> null;
 known({Rows,_},F) -> F(Rows).
 
-%% Newest first, until Wanted ends or the history does: {Rows,Rolled}.
-events(Page,Wanted) -> events(Page,Wanted,ba_json:max_count(),[]).
-events(Page,Wanted,Before,Acc) ->
-    case Page(Before) of
-        {ok,#{<<"events">> := Rows,<<"more">> := More,<<"rolled">> := Rolled}} ->
-            Fit=lists:takewhile(Wanted,Rows),
-            case More andalso length(Fit)=:=length(Rows) of
-                true -> events(Page,Wanted,maps:get(<<"seq">>,lists:last(Rows)),[Fit|Acc]);
-                %% Rolled only matters if the range reached the oldest row.
-                false -> {lists:append(lists:reverse([Fit|Acc])),Rolled andalso length(Fit)=:=length(Rows)}
-            end;
-        Error -> Error
-    end.
 lost({_,Rolled}) when is_boolean(Rolled) -> Rolled;
 lost(_) -> false.
 
@@ -142,22 +129,11 @@ changes(Rows,From) ->
                     [<<"details">> || maps:get(<<"action">>,R)=:= <<"runtime_stall">>],R) || #{<<"at_ms">> := At}=R <- Rows,At>=From,Changed(R)],
     #{<<"count">> => length(Found),<<"latest">> => lists:sublist(Found,?WORST)}.
 
-%% The newest attempt to join, also when it began before the range.
-joining([]) -> null;
-joining([#{<<"attempt">> := Attempt}=Last|_]=Rows) ->
-    Seen=lists:reverse(lists:takewhile(fun(#{<<"attempt">> := A}) -> A=:=Attempt end,Rows)),
-    First=case lists:splitwith(fun(#{<<"count">> := N}) -> N=:=0 end,Seen) of
-        {[_|_],[#{<<"elapsed_ms">> := Ms}|_]} -> Ms;
-        _ -> null
-    end,
-    (maps:with([<<"target">>,<<"half_ms">>,<<"full_ms">>,<<"started_ms">>],Last))#{<<"first_neighbour_ms">> => First}.
-
 current() ->
     try
         {ok,#{devices := Devices}}=ba_connection_map:local(),
-        [#{<<"neighbours">> := Neighbours}=Row]=maps:values(Devices),
-        #{<<"neighbours">> => length(Neighbours),<<"on_air">> => maps:get(<<"on_air">>,maps:get(<<"audio">>,Row,#{}),null),
-          <<"build">> => maps:get(<<"version">>,maps:get(<<"build">>,Row,#{}),null)}
+        [Row]=maps:values(Devices),
+        (swarm_device_summary:current(Row))#{<<"on_air">> => maps:get(<<"on_air">>,maps:get(<<"audio">>,Row,#{}),null)}
     catch _:_ -> null end.
 
 %% The requester relies on the numbers it sorts by and on the size.

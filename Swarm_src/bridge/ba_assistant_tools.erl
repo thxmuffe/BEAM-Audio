@@ -122,7 +122,7 @@ validate(Call,Method,Params,Spec) ->
     end,
     case {Unknown,Missing} of
         {[],[]} when Method=:=<<"inspect">>,is_map_key(<<"log">>,Params) ->
-            ba_assistant_log:read(Params,Read);
+            swarm_assistant_log:read(Params,Read);
         {[],[]} -> Read(Params);
         {[_|_],_} -> {error,<<"unknown_params: ",(join(Unknown))/binary>>};
         {_,_} -> {error,<<"missing_params: ",(join(Missing))/binary>>}

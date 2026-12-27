@@ -28,9 +28,9 @@ levels_test() ->
 joining_test() ->
     Row=fun(Seq,Attempt,Count,Ms) -> #{<<"seq">> => Seq,<<"attempt">> => Attempt,<<"count">> => Count,<<"elapsed_ms">> => Ms,
         <<"started_ms">> => 1,<<"target">> => 7,<<"half_ms">> => null,<<"full_ms">> => null} end,
-    ?assertMatch(#{<<"first_neighbour_ms">> := 900},ba_device_summary:joining([Row(5,3,2,950),Row(4,3,1,900),Row(3,3,0,0),Row(2,1,1,5)])),
+    ?assertMatch(#{<<"first_neighbour_ms">> := 900},swarm_device_summary:joining([Row(5,3,2,950),Row(4,3,1,900),Row(3,3,0,0),Row(2,1,1,5)])),
     %% Its beginning is gone: unknown.
-    ?assertMatch(#{<<"first_neighbour_ms">> := null},ba_device_summary:joining([Row(4,3,1,900)])).
+    ?assertMatch(#{<<"first_neighbour_ms">> := null},swarm_device_summary:joining([Row(4,3,1,900)])).
 
 merge_test() ->
     P=ba_device_summary:playback([run(40000,42000,<<"missing_frames">>,7)],0,100000),

@@ -9,9 +9,9 @@ can ask one peer or the whole swarm (step 2), and answers spread out over time.
 Every whole-swarm question now goes through it.
 
 The core is split into `Audio_src/` and `Swarm_src/` ([layout](BUILDING.md#where-things-live)).
-[Inspection and monitoring](#removing-swarm-dependencies-on-audio) are split.
-Next, trace the callers of `ba_device_state` and `ba_device_summary` before
-moving the combined application views to Audio.
+[Inspection, monitoring, Device state and summaries](#removing-swarm-dependencies-on-audio)
+are split. Next, separate application chat commands and configuration policy
+from gossip delivery and approval handling.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.
@@ -49,7 +49,7 @@ after each step. Count module pairs, not individual call sites.
 1. **Done.** Separate inspection and monitoring. Keep peer names, join history, network
    state, transport counters and request delivery in Swarm. Use the existing
    configured providers for application reads and reports.
-2. Move combined Device state and summaries to Audio. Keep a network-only view.
+2. **Done.** Move combined Device state and summaries to Audio. Keep a network-only view.
 3. Move application chat commands and configuration policy to Audio.
 4. Separate runtime and network sampling from audio and playback clock sampling.
 5. Compose the Device API from network and application commands.

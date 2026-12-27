@@ -1,5 +1,5 @@
 %% Only AI reads use this projection. Ordinary Inspect downloads are unchanged.
--module(ba_assistant_log).
+-module(swarm_assistant_log).
 -export([read/2]).
 
 read(#{<<"log">> := Name}=Params,Read) ->

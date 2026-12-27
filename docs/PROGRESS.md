@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Device state and summaries
+
+`swarm_device_state` builds network rows and exposes the configured
+application view. `swarm_device_summary` owns join timing, history paging
+and network report fields. The combined Device snapshot and playback
+summary now live in Audio. Renamed the log reader to `swarm_assistant_log`.
+
+The test profile has 24 Swarm-to-Audio module pairs, down from 34, with
+zero upward calls. All 58 focused EUnit tests passed. Tests covered a
+network view without audio workers and the combined view with published
+membership. The network fixture supplies its own Reception URL. No packaged
+app or hardware test. Application startup still selects the Audio provider.
+
 ## Inspection and monitoring split
 
 Swarm keeps network observations, join history and request delivery.

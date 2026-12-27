@@ -45,9 +45,9 @@ log_summary(Module) ->
     end,
     Expected=#{<<"reason">> => <<"badmatch">>,<<"module">> => Module,
                <<"frames">> => [File]},
-    ?assertEqual({ok,#{<<"errors">> => [Expected]}},ba_assistant_log:read(Params,Read)),
-    ?assertEqual({error,<<"refused">>},ba_assistant_log:read(Params,fun(_) -> {error,<<"refused">>} end)),
-    ?assertEqual({error,<<"unsupported_log">>},ba_assistant_log:read(Params#{<<"log">> := <<"other">>},Read)).
+    ?assertEqual({ok,#{<<"errors">> => [Expected]}},swarm_assistant_log:read(Params,Read)),
+    ?assertEqual({error,<<"refused">>},swarm_assistant_log:read(Params,fun(_) -> {error,<<"refused">>} end)),
+    ?assertEqual({error,<<"unsupported_log">>},swarm_assistant_log:read(Params#{<<"log">> := <<"other">>},Read)).
 
 manual_test() ->
     {ok,#{entries := Entries}}=ba_manual:search(#{<<"query">> => <<"ba_reception_connection:resolve_ice/1">>}),
@@ -57,4 +57,4 @@ manual_test() ->
 turn_log_test() ->
     Read=fun(_) -> {ok,#{<<"data">> => base64:encode(<<"invalid_turn_server SECRET invalid_turn_server">>)}} end,
     ?assertEqual({ok,#{<<"errors">> => [#{<<"reason">> => <<"invalid_turn_server">>,<<"count">> => 2}]}},
-                 ba_assistant_log:read(#{<<"log">> => <<"runtime.log">>},Read)).
+                 swarm_assistant_log:read(#{<<"log">> => <<"runtime.log">>},Read)).

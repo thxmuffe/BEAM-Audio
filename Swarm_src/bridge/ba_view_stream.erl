@@ -121,7 +121,7 @@ look_session(Send,Id,Kind,Sent) ->
             {_,undefined} -> Sent;
             {chat,_} -> chat(Send,Id,public(ba_chat:history()),Sent);
             {view,_} ->
-                Snap=ba_device_state:snapshot(),
+                Snap=swarm_device_state:application_snapshot(),
                 Viewed=changed(Send,{session,Id},#{type => session,session_id => Id,
                     snapshot => view(public(maps:remove(messages,Snap)))},Sent),
                 AsOf=Viewed#{{expiry,Id} => ba_gossip_heard:view_expiry()},

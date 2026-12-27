@@ -12,6 +12,7 @@
     %% What another Device may read of this one (swarm_reads).
     %% What streams carry (ba_stream_payload).
     {env, [{network_events, swarm_network_events},
+           {device_state, ba_device_state},
            {private_reads, ba_inspection},
            {stream_payload, ba_audio_payload},
            {session_reports, ba_monitor},

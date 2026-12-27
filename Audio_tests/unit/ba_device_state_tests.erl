@@ -111,3 +111,27 @@ android_configuration_offers_no_audio_test() ->
 engine_program_has_the_platform_suffix_test() ->
     Expected=case os:type() of {win32,_} -> "ba_audio_engine.exe";_ -> "ba_audio_engine" end,
     ?assertEqual(filename:join(["b","CLI",Expected]),ba_audio_engine:program("b")).
+
+combined_snapshot_preserves_network_rows_test() ->
+    Old=os:getenv("BA_IDENTITY_SEED"),
+    try
+        os:putenv("BA_IDENTITY_SEED",binary_to_list(ba_hex:random(32))),
+        ba_test_consent:with(#{},fun() ->
+            Self=ba_authentication:device_id(),
+            ?assertMatch(#{devices := [],audio := #{},session_volume := null},swarm_device_state:application_snapshot()),
+            Publish=fun(Key,Value) ->
+                ok=ba_published_state:open(Key),
+                ba_local_graph:publish(Key,Value,Value)
+            end,
+            Publish(ba_join_state,#{state => active,broadcast => true}),
+            Publish(ba_membership_state,#{status => #{state => authorized,members => [Self]},privileges => #{}}),
+            #{devices := [Peer]}=swarm_device_state:network(),
+            View=swarm_device_state:application_snapshot(),
+            ?assertNot(maps:is_key(connected_neighbours,View)),
+            ?assertMatch(#{consent := #{broadcast := true},session := #{activity := empty},
+                devices := [#{id := Self,playback := #{playing := false},playback_control := null,has_error := false}]},View),
+            ?assertEqual(Peer,maps:with(maps:keys(Peer),hd(maps:get(devices,View))))
+        end)
+    after
+        case Old of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",Old) end
+    end.

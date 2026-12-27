@@ -57,6 +57,16 @@ the directory and its cleanup.
 `request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `swarm_device_api`;
 frontends submit commands and display snapshots, without owning policy.
 
+`swarm_device_state:network/0` reads local membership, connection state,
+privileges and gossip activity without asking peers for audio capabilities.
+This is a local view including saved contacts. Remote inspection uses its own
+allowlist. `swarm_device_summary` summarizes join history and extracts network
+fields from a graph row. The `device_state` provider
+[`ba_device_state`](../Audio_src/device/ba_device_state.erl) configures the
+platform and assembles the combined snapshot for callers of
+`swarm_device_state:application_snapshot/0`. BEAM Audio adds playback,
+ratings, volume and the application-specific capability fields.
+
 `swarm_inspection:ask/2,3` reads this Device or another. Swarm handles join
 history, the network portion of the state view and log chunk bounds.
 `swarm_reads` delivers signed requests and reassembles private replies.

@@ -51,7 +51,7 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
     end,
     Reports=ba_response_time:delay_reports(),
     Privileges=case maps:get(state,Session) of
-        authorized -> ba_device_state:device_privileges();
+        authorized -> swarm_device_state:device_privileges();
         _ -> #{}
     end,
     Devices=[maps:merge(named(Row#{privileges => maps:get(Id,Privileges,[])}),maps:get(Id,Reports,#{}))

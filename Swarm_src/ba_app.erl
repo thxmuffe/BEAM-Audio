@@ -18,7 +18,7 @@ start_device() ->
     %% to 100 a second while a network is gone (Mac log, 2026-11-29). Info.
     ok=logger:set_primary_config(level,info),
     %% Configure the platform before starting any restore/audio owners.
-    ba_device_state:configure(),
+    swarm_device_state:configure(),
     %% Incidents go to the measurements and the Session chat; audio writes
     %% the periodic summary.
     ok=ba_trace:sink(fun ba_chat:incident/2),

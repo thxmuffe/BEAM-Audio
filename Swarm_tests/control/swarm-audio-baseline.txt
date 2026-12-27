@@ -10,16 +10,6 @@ ba_cli_monitor -> ba_connection_map
 ba_config_request -> ba_audio_device
 ba_config_request -> ba_audio_engine
 ba_config_request -> ba_session_device_handler
-ba_device_state -> ba_audio_controls
-ba_device_state -> ba_audio_diagnostics
-ba_device_state -> ba_rating
-ba_device_state -> ba_response_time
-ba_device_state -> ba_session_device_handler
-ba_device_state -> ba_session_volume
-ba_device_state -> ba_stream_host
-ba_device_summary -> ba_audio_observer
-ba_device_summary -> ba_connection_map
-ba_device_summary -> ba_stream_history
 ba_measurement_sources -> ba_response_time
 swarm_device_api -> ba_audio_controls
 swarm_device_api -> ba_audio_device

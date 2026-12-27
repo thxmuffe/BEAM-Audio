@@ -218,11 +218,11 @@ answer(offset,#{<<"ack_only">> := true,<<"offset_ms">> := Offset}=Request) ->
 %% requests are decided by ba_requests instead.
 answer(Method,Request) ->
     Reply=try run(Method,Request) of
-        {ok,Data} -> (ba_device_state:snapshot())#{<<"error">> => null,<<"result">> => Data};
-        ok -> (ba_device_state:snapshot())#{<<"error">> => null};
-        null -> (ba_device_state:snapshot())#{<<"error">> => null};
-        {error,R} -> (ba_device_state:snapshot())#{<<"error">> => printable(R)}
-    catch _:_ -> (ba_device_state:snapshot())#{<<"error">> => <<"Invalid request or unavailable worker.">>} end,
+        {ok,Data} -> (swarm_device_state:application_snapshot())#{<<"error">> => null,<<"result">> => Data};
+        ok -> (swarm_device_state:application_snapshot())#{<<"error">> => null};
+        null -> (swarm_device_state:application_snapshot())#{<<"error">> => null};
+        {error,R} -> (swarm_device_state:application_snapshot())#{<<"error">> => printable(R)}
+    catch _:_ -> (swarm_device_state:application_snapshot())#{<<"error">> => <<"Invalid request or unavailable worker.">>} end,
     maps:merge(Reply,maps:with([<<"request_id">>],Request)).
 
 %% Measurement and test commands are ba_maintenance_api's.
@@ -431,7 +431,7 @@ command(session_devices,R) ->
         Error -> Error
     end;
 command(readiness,R) ->
-    Snapshot=ba_device_state:snapshot(),
+    Snapshot=swarm_device_state:application_snapshot(),
     {ok,readiness(Snapshot#{audio := ba_stream_host:diagnostic_snapshot()},maps:get(<<"previous">>,R,#{}))};
 command(configuration,_) -> {ok,ba_device_config:snapshot()};
 command(capabilities,#{<<"consent">> := Values}=R) ->
