@@ -548,7 +548,7 @@ event_pages(Type,Name,Id,Before,Since,Previous,Cursor,Left) ->
     Query=maps:merge(#{<<"method">> => <<"inspect">>,<<"device">> => Id,Field => Before},Cursor),
     case request(Name,Query) of
         #{<<"error">> := null,<<"result">> := #{<<"events">> := Rows,<<"more">> := More}=Page} ->
-            {ok,Page}=ba_inspection:check_reply(#{<<"read">> => Read,<<"before">> => Before},#{<<"ok">> => Page}),
+            {ok,Page}=swarm_reads:check_reply(#{<<"read">> => Read,<<"before">> => Before},#{<<"ok">> => Page}),
             History=maps:get(<<"history_id">>,Page),
             Previous=:=undefined orelse Previous=:=History orelse fail(1,<<"History restarted.">>),
             Graph=case Type of
@@ -604,7 +604,7 @@ inspect_device(A) ->
             Reply=request(Name,#{<<"method">> => <<"inspect">>,<<"device">> => Id,<<"state">> => State}),
             case {State,Reply} of
                 {true,#{<<"error">> := null,<<"result">> := View}} ->
-                    try ba_inspection:validate_state(View)
+                    try {ok,View}=swarm_reads:check_reply(#{<<"read">> => <<"state">>},#{<<"ok">> => View})
                     catch error:_ -> fail(1,<<"The runtime did not return a Device state view; rebuild and restart it.">>) end,
                     emit(View);
                 {true,#{<<"error">> := Error}} -> fail(1,Error);
@@ -641,7 +641,7 @@ download_log(A) ->
     Text=case maps:find(deviceid,A) of {ok,Id} -> Id;error -> fail(2,<<"Supply --deviceid.">>) end,
     Name=inspect_origin(A),Peer=inspect_id(Name,Text),
     Query=#{<<"method">> => <<"inspect">>,<<"device">> => Peer,<<"log">> => list_to_binary(maps:get(log,A)),
-            <<"offset">> => 0,<<"length">> => ba_inspection:chunk_size()},
+            <<"offset">> => 0,<<"length">> => swarm_inspection:chunk_size()},
     Metadata=log_chunk(Name,Query),Size=maps:get(<<"size">>,Metadata),
     Offset=max(0,Size-maps:get(tail,A,Size)),
     StartQuery=Query#{<<"offset">> := Offset,<<"version">> => maps:get(<<"version">>,Metadata)},
@@ -660,7 +660,7 @@ download_log(A) ->
     end.
 log_chunk(Name,Query) ->
     case request(Name,Query) of
-        #{<<"error">> := null,<<"result">> := Data} -> ok=ba_inspection:validate_reply(Data),Data;
+        #{<<"error">> := null,<<"result">> := Data} -> ok=swarm_inspection:validate_reply(Data),Data;
         #{<<"error">> := Error} -> fail(1,Error)
     end.
 copy_log(Name,Query,Chunk,F,Size,Version) ->
@@ -674,7 +674,7 @@ copy_log(Name,Query,Chunk,F,Size,Version) ->
     case Next>=Size of
         true -> ok;
         false when Count>0 ->
-            Q=Query#{<<"offset">> := Next,<<"length">> := min(ba_inspection:chunk_size(),Size-Next),<<"version">> => Version},
+            Q=Query#{<<"offset">> := Next,<<"length">> := min(swarm_inspection:chunk_size(),Size-Next),<<"version">> => Version},
             copy_log(Name,Q,log_chunk(Name,Q),F,Size,Version);
         false -> fail(1,<<"Log ended before its reported size; retry.">>)
     end.

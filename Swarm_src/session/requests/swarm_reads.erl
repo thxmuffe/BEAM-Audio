@@ -17,8 +17,15 @@
 %% each answer is built in its own process.
 -module(swarm_reads).
 -behaviour(gen_server).
--export([start_link/0,read/3,execute/3,answered/4,valid/1,lane/1]).
+-export([start_link/0,read/3,execute/3,answered/4,valid/1,lane/1,check_reply/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
+%% The application owns the request schema, access policy and result.
+-callback valid_read(map()) -> ok.
+-callback read_lane(map()) -> atom().
+-callback answer_read(map(),binary()) -> {ok,term()} | {error,term()}.
+-callback handle_read(map(),binary(),swarm:request()) -> ok.
+-callback check_reply(map(),map()) -> {ok,term()} | {error,term()}.
+
 %% Data per block: a signed record of at most 1090 bytes keeps this much.
 -define(BLOCK,720).
 -define(BLOCKS,32).
@@ -56,6 +63,7 @@ fetch(Peer,Read,Timeout) ->
 
 %% The request's payload, as a record carries it.
 valid(R) -> (reads()):valid_read(R).
+check_reply(Read,Reply) -> (reads()):check_reply(Read,Reply).
 
 %% The gossip lane of what a read is about.
 lane(R) -> (reads()):read_lane(R).
@@ -160,7 +168,7 @@ complete(Id,#{from := From,blocks := B,last := Last,read := Read}=R,W) when is_i
         false -> W#{Id => R};
         true ->
             cleanup(R),
-            gen_server:reply(From,try (reads()):check_reply(Read,ba_cose:decode(iolist_to_binary([maps:get(N,B) || N <- lists:seq(0,Last)])))
+            gen_server:reply(From,try check_reply(Read,ba_cose:decode(iolist_to_binary([maps:get(N,B) || N <- lists:seq(0,Last)])))
                 catch _:_ -> {error,invalid_reply} end),
             maps:remove(Id,W)
     end;

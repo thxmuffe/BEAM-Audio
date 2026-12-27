@@ -64,7 +64,10 @@ init([]) ->
 %% module loads) can exceed the 100 ms capability call. Do it once at start,
 %% so a peer's first capability read after authorization gets its answer.
 handle_continue(resolve_label,#{instance := Instance}=S) ->
-    _=ba_device_label:local(Instance),{noreply,publish(playback_seen(S))}.
+    _=ba_device_label:local(Instance),
+    ok=ba_published_state:open(swarm_label_instance),
+    ok=ba_published_state:publish(swarm_label_instance,Instance),
+    {noreply,publish(playback_seen(S))}.
 
 handle_call(audio_worker,_,S) -> {reply,maps:get(audio_worker,S,undefined),S};
 handle_call(capability_metrics,_,S0) -> S=playback_seen(S0),{reply,capability_metrics(S),S};

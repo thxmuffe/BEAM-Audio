@@ -9,7 +9,7 @@ read(#{<<"log">> := Name}=Params,Read) ->
             case Read(Params) of
                 {ok,#{<<"eof">> := false,<<"size">> := Size,<<"version">> := V}}
                         when not is_map_key(<<"offset">>,Params) ->
-                    Limit=ba_inspection:chunk_size(),
+                    Limit=swarm_inspection:chunk_size(),
                     summary(Read(Params#{<<"offset">> => max(0,Size-Limit),<<"length">> => Limit,<<"version">> => V}));
                 Result -> summary(Result)
             end
@@ -26,7 +26,7 @@ summary({ok,#{<<"data">> := Encoded}=Chunk}) ->
     Summary=#{<<"errors">> => Network ++ lists:nthtail(max(0,length(Errors)-4),Errors)},
     Start=maps:get(<<"next">>,Chunk,0)-byte_size(Bytes),
     case Start>0 of
-        true -> {ok,Summary#{<<"previous_offset">> => max(0,Start-ba_inspection:chunk_size())}};
+        true -> {ok,Summary#{<<"previous_offset">> => max(0,Start-swarm_inspection:chunk_size())}};
         false -> {ok,Summary}
     end.
 

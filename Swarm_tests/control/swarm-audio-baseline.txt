@@ -20,13 +20,6 @@ ba_device_state -> ba_stream_host
 ba_device_summary -> ba_audio_observer
 ba_device_summary -> ba_connection_map
 ba_device_summary -> ba_stream_history
-ba_inspection -> ba_audio_diagnostics
-ba_inspection -> ba_audio_observer
-ba_inspection -> ba_level_history
-ba_inspection -> ba_meter
-ba_inspection -> ba_session_device_handler
-ba_inspection -> ba_stream_history
-ba_inspection -> ba_stream_host
 ba_measurement_sources -> ba_response_time
 swarm_device_api -> ba_audio_controls
 swarm_device_api -> ba_audio_device
@@ -39,9 +32,3 @@ swarm_device_api -> ba_playback_control
 swarm_device_api -> ba_response_time
 swarm_device_api -> ba_session_device_handler
 swarm_device_api -> ba_stream_host
-swarm_monitor -> ba_audio_diagnostics
-swarm_monitor -> ba_connection_map
-swarm_monitor -> ba_device_report
-swarm_monitor -> ba_meter
-swarm_monitor -> ba_response_time
-swarm_monitor -> ba_session_device_handler

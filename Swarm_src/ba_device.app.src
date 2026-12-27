@@ -14,7 +14,7 @@
     {env, [{network_events, swarm_network_events},
            {private_reads, ba_inspection},
            {stream_payload, ba_audio_payload},
-           {session_reports, swarm_monitor},
+           {session_reports, ba_monitor},
            {gossip_lanes, [%% The Device lane, the main one: the gossip process itself.
                            {ba_gossip, none, [ba_requests]},
                            {ba_chat_lane, none, [ba_chat]},

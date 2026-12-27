@@ -1,6 +1,13 @@
 -module(swarm_monitor_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+network_view_excludes_application_and_private_state_test() ->
+    View=swarm_inspection:network_state(#{device => <<"self">>,device_name => <<"local">>,
+        session => #{neighbours => [<<"peer">>],invitation => hidden},
+        devices => [#{playback => running}],audio => #{},clock => #{},contacts => []}),
+    ?assertEqual(#{neighbours => [<<"peer">>]},maps:get(session,View)),
+    ?assertEqual(#{},maps:without([device,device_name,observed_at_ms,session,direct,excluded],View)).
+
 rate_includes_bursts_between_refreshes_and_uses_actual_elapsed_time_test() ->
     F=fun(Total) -> #{<<"device">> => <<"D">>,<<"session">> => #{<<"session">> => <<"S">>},
         <<"gossip_stats">> => #{<<"received">> => Total,<<"last_second">> => 1,<<"rejected">> => 0}} end,
@@ -71,8 +78,8 @@ session_graph_says_how_many_devices_rate_slow_or_busy_test() ->
 silent_monitor_uses_broadcaster_report_test() ->
     Session=#{state => authorized,activity => quiet},
     Row=fun(State) -> #{capabilities => #{<<"audio">> => #{<<"broadcast">> => #{<<"state">> => State}}}} end,
-    ?assertEqual(Session,swarm_monitor:reported_session(Session,[Row(<<"disabled">>)])),
-    ?assertMatch(#{activity := on_air},swarm_monitor:reported_session(Session,[#{},Row(<<"running">>)])).
+    ?assertEqual(Session,ba_monitor:reported_session(Session,[Row(<<"disabled">>)])),
+    ?assertMatch(#{activity := on_air},ba_monitor:reported_session(Session,[#{},Row(<<"running">>)])).
 
 device_session_activity_test() ->
     Running=#{audio => #{broadcast => #{state => running}}},

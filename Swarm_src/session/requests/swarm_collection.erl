@@ -6,8 +6,12 @@
 -export([graph_block/4,valid_graph_block/1,complete/2,complete_report/3]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -export_type([kind/0]).
+-callback answer(monitor | monitor_graph) -> map().
+-callback encode(map()) -> binary().
+-callback decode(binary(),binary(),binary()) -> {ok,map()} | error.
+-callback valid_capabilities(map()) -> ok.
 -ifdef(TEST).
--export([newest/2,spread/3]).
+-export([newest/2,spread/3,local_value/1]).
 -endif.
 -define(FIRST_MS,4000).
 -define(LIMIT_MS,120000).
@@ -86,8 +90,14 @@ send_answer(To,_,Id,Value,Expires) ->
 split(Bin) when byte_size(Bin)=< ?GRAPH_BLOCK -> [Bin];
 split(<<Block:?GRAPH_BLOCK/binary,Rest/binary>>) -> [Block|split(Rest)].
 
-%% What this Device answers, and how a graph report travels, belong to the
-%% Device (application environment session_reports: answer/1, encode/1, decode/3).
+%% Device lists need no application capabilities. Use the same label as the
+%% current capability publisher, or the Device identity without a publisher.
+local_value(devices) ->
+    Instance=case ba_published_state:read(swarm_label_instance) of
+        {ok,#{value := Id}} -> Id;
+        unknown -> ba_authentication:device_id()
+    end,
+    #{<<"name">> => ba_device_label:local(Instance)};
 local_value(Kind) -> (reports()):answer(Kind).
 reports() -> ba_settings:component(session_reports).
 

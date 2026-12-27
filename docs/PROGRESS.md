@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Inspection and monitoring split
+
+Swarm keeps network observations, join history and request delivery.
+BEAM Audio provides inspection policy, capabilities, combined reports and
+meter data through the existing application configuration. Device lists
+can resolve names without asking an audio worker. The wire format is unchanged.
+
+The compiled test profile has 34 Swarm-to-Audio module pairs, down from 47,
+and zero upward calls. All 63 focused EUnit tests passed, including scoped
+Device labels and the inspection field allowlist. No packaged app or live
+Device test. Combined Device state, summaries and startup still depend on Audio.
+
 ## Swarm names (2026-12-27)
 
 Swarm modules drop the `ba_` prefix as they are worked on; it stays for audio.

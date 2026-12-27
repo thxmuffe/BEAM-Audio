@@ -36,7 +36,7 @@ collect(R) ->
                         Asked when Only=:= <<>>;length(Asked)=:=1 ->
                             From=To-Minutes*60000,
                             Read=#{<<"read">> => <<"summary">>,<<"from_ms">> => From,<<"to_ms">> => To},
-                            Ask=fun(Id) -> ba_inspection:ask(Id,Read,Deadline-erlang:monotonic_time(millisecond)) end,
+                            Ask=fun(Id) -> swarm_inspection:ask(Id,Read,Deadline-erlang:monotonic_time(millisecond)) end,
                             {ok,(merge([{D,A} || {D,A} <- parallel(Ask,Asked)],length(Known),From,To))#{session => Session}};
                         _ -> {error,unknown_device}
                     end;

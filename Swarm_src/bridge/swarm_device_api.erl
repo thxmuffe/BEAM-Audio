@@ -261,20 +261,20 @@ command(set_spatial,R) -> ba_calibration:request({place,R});
 command(calibration_results,_) -> ba_calibration:request(results);
 command(session_report,R) -> swarm_session_report:collect(R);
 command(inspect,#{<<"device">> := Device,<<"streams_before">> := B}) ->
-    ba_inspection:ask(Device,#{<<"read">> => <<"streams">>,<<"before">> => B});
+    swarm_inspection:ask(Device,#{<<"read">> => <<"streams">>,<<"before">> => B});
 command(inspect,#{<<"device">> := Device,<<"joins_before">> := B}=R) ->
-    ba_inspection:ask(Device,(maps:with([<<"after_seq">>,<<"history_id">>],R))#{<<"read">> => <<"joins">>,<<"before">> => B});
+    swarm_inspection:ask(Device,(maps:with([<<"after_seq">>,<<"history_id">>],R))#{<<"read">> => <<"joins">>,<<"before">> => B});
 command(inspect,#{<<"device">> := Device,<<"from_ms">> := F,<<"to_ms">> := T}) ->
-    ba_inspection:ask(Device,#{<<"read">> => <<"levels">>,<<"from_ms">> => F,<<"to_ms">> => T});
+    swarm_inspection:ask(Device,#{<<"read">> => <<"levels">>,<<"from_ms">> => F,<<"to_ms">> => T});
 command(inspect,R) when is_map_key(<<"from_ms">>,R);is_map_key(<<"to_ms">>,R) -> {error,invalid_request};
 command(inspect,#{<<"device">> := Device,<<"log">> := _}=R) ->
-    Whole=#{<<"offset">> => 0,<<"length">> => ba_inspection:chunk_size()},
+    Whole=#{<<"offset">> => 0,<<"length">> => swarm_inspection:chunk_size()},
     Asked=maps:with([<<"log">>,<<"offset">>,<<"length">>,<<"version">>],R),
-    ba_inspection:ask(Device,(maps:merge(Whole,Asked))#{<<"read">> => <<"inspect">>});
+    swarm_inspection:ask(Device,(maps:merge(Whole,Asked))#{<<"read">> => <<"inspect">>});
 command(inspect,#{<<"device">> := Device,<<"state">> := true}) ->
-    ba_inspection:ask(Device,#{<<"read">> => <<"state">>});
+    swarm_inspection:ask(Device,#{<<"read">> => <<"state">>});
 command(inspect,#{<<"device">> := Device}) ->
-    ba_inspection:ask(Device,#{<<"read">> => <<"capabilities">>,<<"metrics">> => true});
+    swarm_inspection:ask(Device,#{<<"read">> => <<"capabilities">>,<<"metrics">> => true});
 %% The window's own state (which page is open) is a Device setting like the rest.
 command(ui_get,_) -> {ok,ba_settings:get(ui,#{})};
 

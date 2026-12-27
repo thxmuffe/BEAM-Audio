@@ -9,8 +9,9 @@ can ask one peer or the whole swarm (step 2), and answers spread out over time.
 Every whole-swarm question now goes through it.
 
 The core is split into `Audio_src/` and `Swarm_src/` ([layout](BUILDING.md#where-things-live)).
-Remove the calls from Swarm to Audio listed in
-`Swarm_tests/control/swarm-audio-baseline.txt` as step 8 below approaches.
+[Inspection and monitoring](#removing-swarm-dependencies-on-audio) are split.
+Next, trace the callers of `ba_device_state` and `ba_device_summary` before
+moving the combined application views to Audio.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.
@@ -37,6 +38,26 @@ At every step, compare behaviour against the existing implementation. Keep the
 wire unchanged until a separately reviewed protocol revision is necessary.
 Library comparisons, spatial features and infrastructure work are independent
 of packaging. They need not delay extraction. See the [evaluation criteria](PROTOCOL-ARCHITECTURE.md#how-to-decide-whether-to-reuse-a-library).
+
+## Removing Swarm dependencies on Audio
+
+Work in reviewable steps within the two source trees. BEAM Audio assembles the
+application. Swarm owns networking. Keep wire formats, permissions, CLI responses
+and lifecycle ordering stable. Recheck the [dependency baseline](../Swarm_tests/control/swarm-audio-baseline.txt)
+after each step. Count module pairs, not individual call sites.
+
+1. **Done.** Separate inspection and monitoring. Keep peer names, join history, network
+   state, transport counters and request delivery in Swarm. Use the existing
+   configured providers for application reads and reports.
+2. Move combined Device state and summaries to Audio. Keep a network-only view.
+3. Move application chat commands and configuration policy to Audio.
+4. Separate runtime and network sampling from audio and playback clock sampling.
+5. Compose the Device API from network and application commands.
+6. Keep the combined CLI and isolate generic networking commands.
+7. Separate application startup, supervision and teardown. Check configured
+   gossip owners, registered workers and shutdown order outside static xref.
+8. Compile without Audio, then run two silent peers through discovery, join,
+   request/reply, recovery and leave. Verify a non-audio request independently.
 
 ## Core validation still open
 

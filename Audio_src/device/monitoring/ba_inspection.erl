@@ -2,21 +2,9 @@
 %% Only named diagnostic files; never arbitrary paths, identity or settings files.
 -module(ba_inspection).
 -include_lib("kernel/include/file.hrl").
--export([ask/2,ask/3,chunk_size/0,validate_request/1,validate_reply/1,error/1,validate_state/1]).
+-behaviour(swarm_reads).
+-export([validate_request/1,error/1,validate_state/1]).
 -export([valid_read/1,read_lane/1,handle_read/3,answer_read/2,check_reply/2,valid_public_capabilities/1]).
--define(MAX,8192).
--define(ASK_MS,8000).
-chunk_size() -> ?MAX.
-%% Read a Device, this one or another. Both go through answer_read/2, here or there.
-ask(Device,Read) -> ask(Device,Read,?ASK_MS).
-ask(Device,Read,Timeout) ->
-    ok=valid_read(Read),
-    case ba_authentication:device_id() of
-        Device -> answer_read(Read,<<"local">>);
-        _ when Timeout>0 -> swarm_reads:read(Device,Read,Timeout);
-        _ -> {error,timeout}
-    end.
-
 %% Another Device sees meters only in collected graph reports.
 capabilities(<<"local">>) -> ba_session_device_handler:capabilities(true);
 capabilities(_) ->
@@ -31,11 +19,7 @@ capabilities(_) ->
 %% Never include saved invitations, contacts, settings, credentials or workers.
 state() ->
     S=ba_device_state:snapshot(),
-    View=#{device => maps:get(device,S),device_name => maps:get(device_name,S),
-      observed_at_ms => erlang:system_time(millisecond),
-      session => maps:with([state,session,neighbours,participants,neighbour_discovery,neighbour_search],maps:get(session,S,#{})),
-      devices => maps:get(devices,S,[]),direct => swarm_direct_path:diagnostic_status(),
-      excluded => maps:get(excluded,S,[]),clock => maps:get(clock,S,#{}),
+    View=(swarm_inspection:network_state(S))#{devices => maps:get(devices,S,[]),clock => maps:get(clock,S,#{}),
       audio => ba_stream_host:published_snapshot()},
     Wire=json:decode(iolist_to_binary(json:encode(View))),
     try ok=validate_state(Wire),{ok,Wire} catch error:_ -> {error,unavailable} end.
@@ -52,15 +36,8 @@ validate_request(P) ->
         case maps:is_key(<<"version">>,P) of true -> [<<"version">>];false -> [] end),
     true=lists:member(maps:get(<<"log">>,P),logs()),
     true=ba_json:count(maps:get(<<"offset">>,P)),
-    N=maps:get(<<"length">>,P),true=is_integer(N) andalso N>0 andalso N=< ?MAX,
-    case maps:find(<<"version">>,P) of {ok,V} -> version(V);error -> ok end,ok.
-validate_reply(P) ->
-    ba_json:exact(P,[<<"data">>,<<"next">>,<<"size">>,<<"version">>,<<"eof">>]),
-    B=maps:get(<<"data">>,P),true=is_binary(B) andalso byte_size(B)=<4*((?MAX+2) div 3),
-    true=byte_size(base64:decode(B))=< ?MAX,
-    true=ba_json:count(maps:get(<<"next">>,P)),true=ba_json:count(maps:get(<<"size">>,P)),
-    version(maps:get(<<"version">>,P)),true=is_boolean(maps:get(<<"eof">>,P)),ok.
-version(V) -> true=is_binary(V) andalso byte_size(V)>0 andalso byte_size(V)=<32,ok.
+    N=maps:get(<<"length">>,P),true=is_integer(N) andalso N>0 andalso N=< swarm_inspection:chunk_size(),
+    case maps:find(<<"version">>,P) of {ok,V} -> swarm_inspection:version(V);error -> ok end,ok.
 logs() -> [<<"runtime.log">>,<<"runtime.log.0">>,<<"runtime.log.1">>,<<"runtime.log.2">>,
            <<"audio-engine-crash.txt">>].
 error(R) -> lists:member(R,[<<"forbidden">>,<<"refused">>,<<"waiting_for_approval">>,<<"declined">>,
@@ -105,9 +82,8 @@ access(_,Requester) ->
     end.
 
 %% ---- Reads of this Device by another (swarm_reads carries them) ----
-valid_read(#{<<"read">> := <<"joins">>,<<"before">> := B,<<"after_seq">> := A,<<"history_id">> := H}=R) when map_size(R)=:=4 ->
-    true=ba_json:count(B) andalso B>0 andalso ba_json:count(A) andalso ba_hex:valid(H,16),ok;
-valid_read(#{<<"read">> := Type,<<"before">> := B}=R) when map_size(R)=:=2,(Type=:=<<"joins">> orelse Type=:=<<"streams">>) ->
+valid_read(#{<<"read">> := <<"joins">>}=Read) -> swarm_inspection:valid_joins(Read);
+valid_read(#{<<"read">> := <<"streams">>,<<"before">> := B}=R) when map_size(R)=:=2 ->
     true=ba_json:count(B) andalso B>0,ok;
 valid_read(#{<<"read">> := Type,<<"from_ms">> := F,<<"to_ms">> := T}=R) when map_size(R)=:=3,(Type=:=<<"levels">> orelse Type=:=<<"summary">>) ->
     true=ba_json:count(F) andalso ba_json:count(T) andalso F=<T,ok;
@@ -133,9 +109,7 @@ answer_read(Read,Peer) ->
     end.
 
 value(#{<<"read">> := <<"streams">>,<<"before">> := Before},_) -> ba_stream_history:page(Before);
-value(#{<<"read">> := <<"joins">>,<<"before">> := Before}=Read,Peer) ->
-    Scope=case Peer of <<"local">> -> all;_ -> ba_session_scope:current() end,
-    ba_join_history:page(Scope,Before,maps:get(<<"after_seq">>,Read,0),maps:get(<<"history_id">>,Read,undefined));
+value(#{<<"read">> := <<"joins">>}=Read,Peer) -> swarm_inspection:joins(Read,Peer);
 value(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T},_) -> ba_audio_observer:level_history(F,T);
 value(#{<<"read">> := <<"summary">>,<<"from_ms">> := F,<<"to_ms">> := T},_) -> {ok,ba_device_summary:own(F,T)};
 value(#{<<"read">> := <<"state">>},_) -> state();
@@ -147,17 +121,12 @@ value(#{<<"read">> := <<"inspect">>}=Read,_) -> read_log(Read).
 check_reply(_,#{<<"error">> := Reason}) -> true=?MODULE:error(Reason),{error,binary_to_existing_atom(Reason)};
 check_reply(#{<<"read">> := <<"streams">>,<<"before">> := Before},#{<<"ok">> := V}) ->
     ok=ba_stream_history:validate(V,Before),{ok,V};
-check_reply(#{<<"read">> := <<"joins">>,<<"before">> := Before,<<"after_seq">> := A,<<"history_id">> := H},#{<<"ok">> := V}) ->
-    Expected=case maps:get(<<"history_id">>,V)=:=H of true -> A;false -> 0 end,
-    true=maps:get(<<"after_seq">>,V)=:=Expected,
-    ok=ba_join_history:validate(V,Before),{ok,V};
-check_reply(#{<<"read">> := <<"joins">>,<<"before">> := Before},#{<<"ok">> := V}) ->
-    ok=ba_join_history:validate(V,Before),{ok,V};
+check_reply(#{<<"read">> := <<"joins">>}=Read,Reply) -> swarm_inspection:check_joins(Read,Reply);
 check_reply(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T},#{<<"ok">> := V}) ->
     ok=ba_level_history:validate(V,F,T),{ok,V};
 check_reply(#{<<"read">> := <<"summary">>},#{<<"ok">> := V}) -> ok=ba_device_summary:validate(V),{ok,V};
 check_reply(#{<<"read">> := <<"state">>},#{<<"ok">> := V}) -> ok=validate_state(V),{ok,V};
-check_reply(#{<<"read">> := <<"inspect">>},#{<<"ok">> := V}) -> ok=validate_reply(V),{ok,V};
+check_reply(#{<<"read">> := <<"inspect">>},#{<<"ok">> := V}) -> ok=swarm_inspection:validate_reply(V),{ok,V};
 check_reply(#{<<"read">> := <<"capabilities">>},#{<<"ok">> := V}) -> ok=valid_capabilities(V),{ok,V}.
 
 %% Session-wide replies are limited to the public capability fields.

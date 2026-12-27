@@ -27,7 +27,7 @@ logs_require_inspect_for_every_chunk_test() ->
             ?assertEqual({error,waiting_for_approval},read(Q,<<"CLI">>)),
             ok=ba_device_config:answer(inspect,true,#{}),
             {ok,First}=read(Q,<<"CLI">>),
-            ?assertEqual(ok,ba_inspection:validate_reply(First)),
+            ?assertEqual(ok,swarm_inspection:validate_reply(First)),
             ?assertEqual(binary:part(Data,0,8192),base64:decode(maps:get(<<"data">>,First))),
             Next=Q#{<<"offset">> := 8192,<<"version">> => maps:get(<<"version">>,First)},
             ok=ba_device_config:policy(inspect,no,#{}),
@@ -65,7 +65,7 @@ own_reads_stay_here_test() ->
         {Public,_}=ba_authentication:identity(),
         Read=#{<<"read">> => <<"levels">>,<<"from_ms">> => 0,<<"to_ms">> => 10},
         ok=ba_device_config:policy(inspect,no,#{}),
-        ?assertEqual({error,refused},ba_inspection:ask(binary:encode_hex(Public),Read,0)),
-        ?assertEqual({error,timeout},ba_inspection:ask(binary:copy(<<"A">>,64),Read,0)),
-        ?assertException(error,_,ba_inspection:ask(binary:encode_hex(Public),Read#{<<"to_ms">> := -1}))
+        ?assertEqual({error,refused},swarm_inspection:ask(binary:encode_hex(Public),Read,0)),
+        ?assertEqual({error,timeout},swarm_inspection:ask(binary:copy(<<"A">>,64),Read,0)),
+        ?assertException(error,_,swarm_inspection:ask(binary:encode_hex(Public),Read#{<<"to_ms">> := -1}))
     end) after case Old of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",Old) end end.

@@ -13,10 +13,10 @@ count(N,Elapsed) -> send({count,?S,N,{100+Elapsed,1000+Elapsed}}).
 page(Scope,Before) ->
     {ok,P}=ba_join_history:page(Scope,Before),
     Request=#{<<"read">> => <<"joins">>,<<"before">> => Before},
-    ok=ba_inspection:valid_read(Request),
+    ok=swarm_inspection:valid_joins(Request),
     Wire=ba_cose:encode(#{<<"ok">> => P}),
     ?assert(byte_size(Wire)=<720*32),
-    {ok,P}=ba_inspection:check_reply(Request,ba_cose:decode(Wire)),P.
+    {ok,P}=swarm_inspection:check_joins(Request,ba_cose:decode(Wire)),P.
 
 milestones_test() -> with_history(fun() ->
     start(?S,self()),count(3,10),count(4,20),count(2,30),count(8,50),count(5,60),
@@ -100,9 +100,9 @@ incremental_cursor_returns_only_new_events_test() -> with_history(fun() ->
     {ok,Delta}=ba_join_history:page(?S,99999,After,H),
     ?assertMatch(#{<<"events">> := [#{<<"count">> := 7}],<<"more">> := false},Delta),
     Read=#{<<"read">> => <<"joins">>,<<"before">> => 99999,<<"after_seq">> => After,<<"history_id">> => H},
-    ok=ba_inspection:valid_read(Read),
-    ?assertEqual({ok,Delta},ba_inspection:check_reply(Read,#{<<"ok">> => Delta})),
-    ?assertException(error,_,ba_inspection:check_reply(Read,#{<<"ok">> => Delta#{<<"after_seq">> := After+1}}))
+    ok=swarm_inspection:valid_joins(Read),
+    ?assertEqual({ok,Delta},swarm_inspection:check_joins(Read,#{<<"ok">> => Delta})),
+    ?assertException(error,_,swarm_inspection:check_joins(Read,#{<<"ok">> => Delta#{<<"after_seq">> := After+1}}))
 end).
 
 old_generation_cursor_restarts_from_retained_history_test() -> with_history(fun() ->

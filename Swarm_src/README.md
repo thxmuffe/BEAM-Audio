@@ -57,13 +57,21 @@ the directory and its cleanup.
 `request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `swarm_device_api`;
 frontends submit commands and display snapshots, without owning policy.
 
-`ba_inspection` owns the shared Inspect approval for local/remote capability
-reads and bounded log reads, including log validation and the chunk-size limit
-used by the Device API and CLI. Plain capabilities remain public within an
-authorized Session. `ba_inspection:ask/2` reads this Device or another.
-`swarm_reads` asks another Device with a request record and
-collects its answer in signed blocks sent only to the requester. See the
+`swarm_inspection:ask/2,3` reads this Device or another. Swarm handles join
+history, the network portion of the state view and log chunk bounds.
+`swarm_reads` delivers signed requests and reassembles private replies.
+The `private_reads` provider implements its Erlang behaviour. BEAM Audio's
+[`ba_inspection`](../Audio_src/device/monitoring/ba_inspection.erl) checks consent
+for local and remote reads, validates application data and restricts log files.
+Plain capabilities remain public within an authorized Session. See the
 [CLI usage guide](cli/README.md#inspect-consent-and-log-downloads).
+
+`swarm:ask(devices, Options)` needs no audio handler. The label uses the
+scope's published instance ID when available, otherwise the Device ID.
+`swarm_monitor` collects peer rows and network counters. The `session_reports`
+provider implements the `swarm_collection` and `swarm_monitor` behaviours.
+BEAM Audio's [`ba_monitor`](../Audio_src/device/monitoring/ba_monitor.erl)
+assembles the combined view, adds timing and meters and handles graph reports.
 
 Contracts and local consent gate Workers independently of admission. Shared
 clock targets remain in Erlang; native hosts process and transport audio. Reception provides
