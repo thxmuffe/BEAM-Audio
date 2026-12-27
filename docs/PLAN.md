@@ -10,7 +10,8 @@ Every whole-swarm question now goes through it.
 
 The core is split into `Audio_src/` and `Swarm_src/` ([layout](BUILDING.md#where-things-live)).
 [The Device API and CLI](#removing-swarm-dependencies-on-audio) now combine
-Swarm and application commands. Next, separate application startup,
+Swarm and application commands. Product launchers reuse the CLI command
+tree. Next, separate application startup,
 supervision and teardown, including the remaining static dependency from
 `ba_app` to `ba_audio_trace`.
 

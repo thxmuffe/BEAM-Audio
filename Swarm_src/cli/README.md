@@ -16,6 +16,11 @@ BEAM Audio starts the engine, controls playback and calibration, and adds
 stream history, speaker checks and monitor output. Both use the same
 `beamaudio` executable.
 
+Use `beamaudio --responsetime 200` to set the Session response time in
+milliseconds (0–10000). This requires permission to change the Session setting.
+A launcher with a response controller can also select `automatic` or
+`automatic-4` through `automatic+4`. Check `help responsetime` for availability.
+
 ## Build
 
 From BEAM-Audio, with the existing OTP 29/rebar3/Xcode/native prerequisites:
@@ -1614,8 +1619,8 @@ browser (`--no-open` skips that; `--web-port N` picks another port). By default 
 `builds/webapp/assets`. Use `--assets` or `BA_WEB_ASSETS` for another frontend. On a running
 Device, `beamaudio ui` starts the web application in place or reopens its existing
 URL. When the requested asset directory or port differs, the CLI restarts only
-the web service to apply it; the Device itself keeps running. What you leave out
-stays as it is. Run
+the web service to apply it; the Device itself keeps running. Each invocation selects its own UI. An omitted port
+keeps its current value. Run
 `beamaudio monitor` to see what it is doing.
 
 ## Session diagnostics

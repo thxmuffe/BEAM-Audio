@@ -100,7 +100,7 @@ reply(#{<<"instance">> := I}=R,#{<<"instance">> := I}=S) ->
         _ -> persistent_term:get({ba_device_web,origin},null)
     end,
     Meta=#{observer => maps:get(<<"observer">>,S,false),name => maps:get(<<"name">>,S),instance => I,os_pid => list_to_binary(os:getpid()),node => atom_to_binary(node()),startup_error => maps:get(startup_error,S),can_start_web => true,web_url => WebURL},
-    Reply#{managed => Meta};
+    Reply#{managed => maps:merge(Meta,maps:with([features],S))};
 reply(_,_) -> #{error => <<"Device instance mismatch.">>}.
 handle_call(_,_,S) -> {reply,ok,S}.
 handle_cast(stop,S) ->

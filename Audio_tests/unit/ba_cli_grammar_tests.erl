@@ -74,9 +74,17 @@ plain_words_test_() ->
 
 %% Every example parses against the real command tree.
 examples_parse_test_() ->
-    Lines=[L || "  beamaudio"++L <- string:split(ba_cli_grammar:help(),"\n",all)],
+    Lines=[L || "  beamaudio"++L <- string:split(ba_cli_grammar:help("ms","local"),"\n",all)],
     [?_test(begin
         [Typed|_]=re:split(L,"  +",[{return,list}]),
         [?assertMatch({ok,_,_,_},argparse:parse(n(string:lexemes(re:replace(Part,"\\[|\\]","",[global,{return,list}])," ")),
             ba_cli:spec("."),#{progname => "beamaudio"}),Part) || Part <- string:split(Typed," | ",all)]
     end) || L <- Lines].
+
+response_time_test() ->
+    lists:foreach(fun(Args) ->
+        ?assertMatch({ok,#{value := "automatic+2",devicename := "Room"},_,_},
+                     argparse:parse(n(Args),ba_cli:spec("."),#{progname => "avoin"}))
+    end,[["--responsetime","automatic+2","Room"],["--devicename","Room","responsetime","automatic+2"]]),
+    {ok,A,_,#{handler := Run}}=argparse:parse(n(["--responsetime","10001"]),ba_cli:spec(".")),
+    ?assertThrow({cli_error,2,_},Run(A)).

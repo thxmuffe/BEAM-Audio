@@ -4,11 +4,11 @@
 %% command tree ba_cli:spec/1 describes. Verbs written as switches (`--stop`)
 %% and spelled-out forms (`stop device --devicename X --all`) still work.
 -module(ba_cli_grammar).
--export([normalize/1,help/0]).
+-export([normalize/1,help/2]).
 %% Verbs that take the noun `device` when none is given.
 -define(DEVICE_VERBS,["stop","set","call","wait","history","undo","redo"]).
 -define(VERBS,["new","stop","kill","join","leave","forget","set","call","wait","history","undo","redo",
-               "status","get","list","statistics","measure","calibrate","inspect","monitor","config","devices","control","web",
+               "status","get","list","statistics","measure","responsetime","calibrate","inspect","monitor","config","devices","control","web",
                "ui","url","graph","air","report"]).
 
 normalize(["/ai"|Rest]) -> normalize(["ai"|Rest]);
@@ -68,6 +68,8 @@ command("new",Before,After) ->
         ["device"|Rest] -> ["new","device"|Before++words("new",Rest,Before)];
         _ -> ["new","device"|Before++join_switch(words("new",After,Before))]
     end;
+command("responsetime",Before,[[C|_]=Value|Rest]) when C=/=$- ->
+    ["responsetime",Value|Before++words("responsetime",Rest,Before)];
 command("join",Before,[[C|_]=Link|Rest]) when C=/=$- -> ["join","--link",Link|Before++words("join",Rest,Before)];
 command("forget",Before,["session"|After]) -> ["forget","session"|Before++session_id("forget",After,Before)];
 command("forget",Before,After) -> command("forget",Before,["session"|After]);
@@ -151,7 +153,7 @@ help_path(Verb,[Noun|_]) ->
     case lists:member(Noun,Own) of true -> [Verb,Noun];false -> [Verb] end;
 help_path(Verb,[]) -> [Verb].
 
-help() ->
+help(Response,Calibration) ->
     "\n"
     "Grammar:  beamaudio VERB [WHAT] [DEVICE..] [--OPTIONS]\n"
     "  What to do, and to what, are plain words. Only optional extras take dashes.\n"
@@ -183,7 +185,8 @@ help() ->
     "Control:\n"
     "  beamaudio join LINK | leave      join a Session | leave it\n"
     "  beamaudio air on | air off       on air | off air (needs a running Monitor)\n"
-    "  beamaudio calibrate [all]        this Device alone | a Session round\n"
+    "  beamaudio responsetime 200       "++Response++"\n"
+    "  beamaudio calibrate [all]        "++Calibration++"\n"
     "  beamaudio set enable mic         allow speaker, mic or broadcast (or: disable)\n"
     "  beamaudio config set debug true  change a setting\n"
     "  beamaudio call snapshot          any Device API method (get methods lists them)\n"

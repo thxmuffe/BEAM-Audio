@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Shared CLI launchers
+
+The same command tree supports a host-selected UI and calibration default,
+and uses the existing response setting levels. The local Device advertises
+installed features so a client can flag a missing controller or solver.
+Core and web bridge compiled. 91 CLI tests passed. A temporary Device
+endpoint verified the two launchers' asset, response time and calibration
+requests on macOS. No live playback, browser, calibration or Windows test.
+
 ## CLI split
 
 Swarm handles Device selection, local socket requests, membership, inspection,

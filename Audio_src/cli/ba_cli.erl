@@ -13,15 +13,16 @@ main(Args,Root) ->
     %% Output is UTF-8 (JSON, names, "…"); escript's default Latin-1 would
     %% print other characters as \x{2026}, which is not JSON.
     _=[io:setopts(D,[{encoding,unicode}]) || D <- [standard_io,standard_error]],
+    Program=os:getenv("BA_CLI_NAME","beamaudio"),
     try case Args of
         [V] when V=:="--version";V=:="version" -> io:put_chars([version(),"\n"]);
         _ -> case ba_cli_grammar:normalize(Args) of
         Words -> case lists:member("--help",Words) of
         true -> case [A || A <- Words,A=/="--help"] of
-            [] -> io:put_chars([version(),"\n",ba_cli_grammar:help()]);
-            Command -> io:put_chars(argparse:help(spec(Root),#{progname => "beamaudio",command => Command}))
+            [] -> io:put_chars([version(),"\n",help(Program)]);
+            Command -> io:put_chars(argparse:help(spec(Root),#{progname => Program,command => Command}))
         end;
-        false -> case argparse:parse(Words,spec(Root),#{progname => "beamaudio"}) of
+        false -> case argparse:parse(Words,spec(Root),#{progname => Program}) of
             {ok,A,_,#{handler := F}} -> F(A);
             {error,R} -> io:format(standard_error,"~ts~n",[argparse:format_error(R)]),halt(2)
         end
@@ -41,6 +42,21 @@ main(Args,Root) ->
     end.
 %% This CLI's own version. A running Device can be older: status shows each one's.
 version() -> ["BEAM Audio ",ba_settings:app(build,"development")].
+
+session_calibration() -> os:getenv("BA_CLI_CALIBRATION")=:="session".
+
+response_help() ->
+    case ba_response_setting:controller() of
+        undefined -> "0 to 10000 ms";
+        _ -> "0 to 10000 ms or automatic (automatic-4 to automatic+4)"
+    end.
+
+help(Program) ->
+    Calibration=case session_calibration() of
+        true -> "run a Session round with automatic correction";
+        false -> "measure locally or run a Session round"
+    end,
+    string:replace(ba_cli_grammar:help(response_help(),Calibration),"beamaudio",Program,all).
 
 spec(Root) ->
     Common=[#{name => devicename,long => "-devicename",type => string},
@@ -120,10 +136,15 @@ spec(Root) ->
       "statistics" => #{help => "Same as measure --counters. Accumulated packet losses, retries, recoveries and secondary-stream switches of every Device in the Session (JSON).",
           arguments => [ListScope,#{name => wait,long => "-wait",type => string,help => "Collection time (default 10s, maximum 120s)."}],
           handler => fun ba_cli_statistics:run/1},
-      "calibrate" => #{help => "Play audible sweeps on this Device and measure each local speaker/microphone pair (macOS). "
-                       "--all: a Session round, as Chat /calibrate: this Device and its neighbours (up to 8) play and record; prints this Device's result.",
+      "responsetime" => #{help => "Set Session response time.",
+                          arguments => [#{name => value,type => string,help => response_help()}],
+                          handler => fun response_time/1},
+      "calibrate" => #{help => case session_calibration() of
+                       true -> "Run an audible Session calibration round with automatic correction.";
+                       false -> "Play audible sweeps on this Device and measure each local speaker/microphone pair (macOS). "
+                       "--all: a Session round, as Chat /calibrate: this Device and its neighbours (up to 8) play and record; prints this Device's result." end,
                        arguments => [#{name => all,long => "-all",action => {store,true},default => false}],
-                       handler => fun calibrate/1},
+                       handler => fun(A) -> calibrate(A#{all => session_calibration() orelse maps:get(all,A)}) end},
       "measure" => #{help => "Measurements. --counters: accumulated packet losses, retries, recoveries and stream switches "
                    "(the local Device; --all: every Device in the Session). Otherwise opt-in sampling in runtime memory; no switch prints its status.",
           arguments => [#{name => counters,long => "-counters",action => {store,true},default => false},
@@ -238,19 +259,14 @@ web(A,Root) ->
         _ -> ok
     end,
     #{<<"managed">> := Managed}=request(Name,#{<<"method">> => <<"snapshot">>}),
-    %% A running web service keeps the assets and port that nobody asks to change.
-    Asked=maps:from_list([{<<"assets">>,web_assets(A,Root)} || is_map_key(assets,A) orelse os:getenv("BA_WEB_ASSETS")=/=false]
-                         ++[{<<"port">>,Port} || {ok,Port} <- [maps:find(web_port,A)]]),
+    %% Select this launcher's UI even when another launcher started the service.
     URL=case Managed of
-        #{<<"web_url">> := Running} when is_binary(Running),Asked=:=#{} -> Running;
         #{<<"can_start_web">> := true} ->
-            Web=case Managed of
-                #{<<"web_url">> := Running} when is_binary(Running) -> Asked;
-                _ -> #{<<"assets">> => web_assets(A,Root),<<"port">> => maps:get(web_port,A,8766)}
-            end,
-            Request=case Web of
-                #{<<"assets">> := Dir} -> Web#{<<"assets">> := list_to_binary(filename:absname(Dir))};
-                _ -> Web
+            Assets=list_to_binary(filename:absname(web_assets(A,Root))),
+            Request=case maps:find(web_port,A) of
+                {ok,Port} -> #{<<"assets">> => Assets,<<"port">> => Port};
+                error when is_binary(map_get(<<"web_url">>,Managed)) -> #{<<"assets">> => Assets};
+                error -> #{<<"assets">> => Assets,<<"port">> => 8766}
             end,
             Reply=request(Name,Request#{<<"method">> => <<"start_web">>}),
             case maps:get(<<"error">>,Reply,null) of
@@ -558,10 +574,30 @@ config_set(A) ->
         false -> null
     end,
     emit(#{device => Running,mac => Mac}).
+response_time(#{value := Text}=A) ->
+    Value=try list_to_integer(Text) catch error:badarg -> list_to_binary(Text) end,
+    Name=one_name(A),
+    case ba_response_setting:selection(Value) of
+        {automatic,_} ->
+            ba_response_setting:controller()=/=undefined orelse fail(2,<<"Automatic response time needs a controller.">>),
+            require_feature(Name,<<"automatic_response">>);
+        {error,_} -> fail(2,list_to_binary(response_help()));
+        _ -> ok
+    end,
+    emit(request(Name,#{<<"method">> => <<"offset">>,<<"offset_ms">> => Value})).
+
+%% Switching web assets does not change the running Device's installed providers.
+require_feature(Name,Feature) ->
+    Managed=maps:get(<<"managed">>,request(Name,#{<<"method">> => <<"snapshot">>})),
+    lists:member(Feature,maps:get(<<"features">>,Managed,[])) orelse
+        fail(1,#{device => list_to_binary(Name),feature => Feature,
+                 error => <<"Restart this Device with a launcher that provides the feature.">>}).
+
 %% A Session round: start it as Chat /calibrate does, then wait for this
 %% Device's result (kept in memory) or its failure notice in Chat.
 calibrate(#{all := true}=A) ->
     Name=one_name(A),
+    session_calibration() andalso require_feature(Name,<<"calibration_solver">>),
     Previous=round_id(Name),
     Since=erlang:system_time(second),
     request(Name,#{<<"method">> => <<"send">>,<<"text">> => <<"/calibrate">>}),
