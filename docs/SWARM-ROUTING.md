@@ -311,6 +311,31 @@ only retry was already spent. The earlier phone timeout is consistent with
 that, but not proven. What limits recovery now is the time a new direct path
 takes to form. The samples are too small to compare success rates.
 
+### Why a new direct path takes seconds, 27 December 2026
+
+Three local CLI Devices in a line, A–B–C, lost B. Up to 14 such Sessions ran at
+once, so times include some load.
+
+- **Noticing.** When B freezes, A and C notice after about 8 seconds: ICE gives up
+  on a pair after 8 seconds of silence, checked every 4. The new path then took up
+  to 2 seconds. Four runs took 8.6 to 10.1 seconds in all.
+- **Two setups that wait for each other.** An old, half-finished path can remain
+  on the controlling side (the smaller Device ID). When the other side starts
+  afresh, its setup answers nothing (`to` null), and `ba_direct_path:answer/3`
+  ignored it because the controller has no remote credentials yet. Neither side
+  sent again until the 12-second setup deadline. This also happened when B leaves
+  properly: 5.2 to 5.9 seconds in the 6 runs with the leftover on that side, 2.0
+  to 3.1 in the other 10.
+- **The phone test's method.** It excluded the phone and lifted that as the relay
+  failed. A search already running had left the phone off its contact list, and
+  lasts 20 seconds. Three local runs took about 7 seconds this way. This may
+  explain some of the phone timeouts, but the phones were not retested.
+
+The controller now sends its current offer again in the second case. All 8 runs
+where B left then took 2.6 to 3.0 seconds, 2 of them with the smaller ID on the
+side that used to wait. The side with the smaller ID needs the new version. The
+phones were not retested. How fast a silent relay is noticed is unchanged.
+
 ## Reproduce the local storage fixture
 
 From BEAM-Audio with the rebar3 test profile compiled, run in a fresh VM.

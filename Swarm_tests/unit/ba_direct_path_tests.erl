@@ -153,9 +153,8 @@ the_controlled_side_follows_the_newest_offer_test() ->
 
 the_controller_takes_only_answers_to_its_current_agent_test() ->
     ?assertEqual(take,ba_direct_path:answer(controlling,path(<<"mine">>,undefined),setup(<<"answer">>,<<"mine">>))),
-    %% An answer to an older agent, or one sent before the offer arrived.
+    %% An answer to an older agent, or a setup before this side has an offer.
     ?assertEqual(ignore,ba_direct_path:answer(controlling,path(<<"mine">>,undefined),setup(<<"answer">>,<<"old">>))),
-    ?assertEqual(ignore,ba_direct_path:answer(controlling,path(<<"mine">>,undefined),setup(<<"answer">>,null))),
     ?assertEqual(ignore,ba_direct_path:answer(controlling,path(undefined,undefined),setup(<<"answer">>,null))).
 
 new_credentials_answering_the_current_agent_mean_a_restart_test() ->
@@ -165,12 +164,15 @@ new_credentials_answering_the_current_agent_mean_a_restart_test() ->
     ?assertEqual(take,ba_direct_path:answer(controlling,path(<<"new">>,undefined),setup(<<"next">>,<<"new">>))).
 
 %% The controlled side's network changed and it started over: new credentials
-%% that answer nothing. A controller that had its answer offers again, once;
-%% before it had any answer, such a setup is still not an answer.
+%% that answer nothing. A controller that had its answer restarts and offers
+%% again, once. One still waiting repeats its offer, which the other side takes;
+%% ignoring it left both waiting for the setup deadline.
 a_controlled_side_that_starts_over_gets_a_new_offer_test() ->
     ?assertEqual(restart,ba_direct_path:answer(controlling,path(<<"mine">>,<<"answer">>),setup(<<"fresh">>,null))),
     ?assertEqual(ignore,ba_direct_path:answer(controlling,path(<<"mine">>,<<"answer">>),setup(<<"answer">>,null))),
-    ?assertEqual(ignore,ba_direct_path:answer(controlling,path(<<"mine">>,undefined),setup(<<"fresh">>,null))).
+    ?assertEqual(offer,ba_direct_path:answer(controlling,path(<<"mine">>,undefined),setup(<<"fresh">>,null))),
+    ?assertEqual(take,ba_direct_path:answer(controlled,path(<<"fresh">>,undefined),setup(<<"mine">>,null))),
+    ?assertEqual(ignore,ba_direct_path:answer(controlled,path(<<"fresh">>,<<"mine">>),setup(<<"mine">>,null))).
 
 %% Gossip paths use the same STUN and TURN servers as audio: a relay carries the
 %% path on networks that allow no direct one (isolated Wi-Fi, carrier NAT). It is

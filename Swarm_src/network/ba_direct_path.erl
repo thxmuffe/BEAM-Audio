@@ -129,15 +129,17 @@ setting_up(Peer) -> try ets:member(table(),{setup,Peer}) catch error:badarg -> f
 cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
 
 %% What a setup from a neighbour means for this side's path to it:
-%% take (set the remote credentials), restart (controller only) or ignore.
+%% take (set the remote credentials), restart or offer (controller only), or ignore.
 %% A controlled side that starts over (its network changed) sends new
 %% credentials that answer nothing (`to` null): the controller restarts and
-%% offers once more.
+%% offers once more. One still waiting for its first answer sends its offer
+%% again: the side that started over never saw it.
 answer(_,#{remote := {U,_}},#{<<"ufrag">> := U}) -> ignore;
 answer(controlled,_,_) -> take;
 answer(controlling,#{local := L}=Path,#{<<"to">> := L}) ->
     case maps:is_key(remote,Path) of false -> take;true -> restart end;
 answer(controlling,#{remote := _},#{<<"to">> := null}) -> restart;
+answer(controlling,#{local := _},#{<<"to">> := null}) -> offer;
 answer(controlling,_,_) -> ignore.
 
 init([]) ->
@@ -200,6 +202,7 @@ on_cast({setup,Peer,Value,Via},S0) ->
         {ok,Path} ->
             case answer(role(Peer,S),Path,Value) of
                 ignore -> S;
+                offer -> Next=Path#{via := Via},promise(Peer,Next),put_path(Peer,Next,S);
                 take -> remote(Peer,Path#{via := Via},Value,S);
                 restart -> restart(Peer,Path#{via := Via},S)
             end;

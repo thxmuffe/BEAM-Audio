@@ -3,8 +3,9 @@
 ## Now
 
 [Direct-path retry](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
-works on two iPhones. Next, find why a new direct path often takes seconds to
-form after a relay is lost.
+works on two iPhones. [Two setups no longer wait for each other](SWARM-ROUTING.md#why-a-new-direct-path-takes-seconds-27-december-2026)
+after a relay is lost. Retest that on the phones with new builds. Next, let the
+Swarm API ask the whole swarm (step 2), and spread the answers over time there.
 
 The core is split into `Audio_src/` and `Swarm_src/` ([layout](BUILDING.md#where-things-live)).
 Remove the calls from Swarm to Audio listed in
