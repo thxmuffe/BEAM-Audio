@@ -2,11 +2,10 @@
 
 ## Now
 
-[Compact return routes](SWARM-ROUTING.md#expiry-and-cleanup) are integrated
-for incoming peer reads. Next, check mixed-version reads and relay loss on real
-Devices. Compare completion, timeouts and p99 with the earlier build before
-drawing conclusions about latency. Origin reads, watches and the wire are
-unchanged.
+[Mixed-version phone tests](SWARM-ROUTING.md#mixed-version-phone-test-27-december-2026)
+completed. Next, isolate the timeout after losing two relay links. Record both
+ends of the retry and distinguish a connected path from a successful read.
+Repeat with one failure at a time before changing retry policy.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.

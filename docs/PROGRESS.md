@@ -1,5 +1,12 @@
 # Current implementation and validation
 
+## Mixed-version phone reads (2026-12-27)
+
+[120 baseline reads](SWARM-ROUTING.md#mixed-version-phone-test-27-december-2026)
+succeeded across two iPhones and both Mac builds. One direct read retried.
+A forced relay loss recovered via the older build. A compound loss timed out
+and the following three direct checks succeeded. No runtime change or deployment.
+
 Renamed the test modules to `swarm_gossip_tests` and `swarm_measure`.
 All 20 focused checks and the lookup benchmark passed under the new names.
 

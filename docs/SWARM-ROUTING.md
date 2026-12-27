@@ -207,7 +207,53 @@ The `relay_owner_releases_idle_routes_test` case sends a signed read near
 expiry through the GenServer and checks that its own timer releases the
 private table without further traffic.
 
-## Reproduce
+## Mixed-version phone test, 27 December 2026
+
+Three silent Mac CLI Inspectors and two physical AVOIN phones used a fresh
+Session. The Mac builds shared compiled dependencies and unchanged modules,
+with gossip modules from `bb37794` (general) and `11527a0` (compact).
+Both Mac builds directly requested capabilities with metrics from each phone.
+A third compact Inspector then used one Mac relay at a time, temporarily
+excluding and forgetting other direct paths. Only the Mac relay changed
+between the two relayed runs. The phones kept their installed builds.
+
+| Phone and path | Reads per build | General median / max ms | Compact median / max ms |
+|---|---:|---:|---:|
+| XR 0.1116 direct | 20 | 25.2 / 43.8 | 25.8 / 2528.8 |
+| 12 mini 0.1108 direct | 20 | 92.4 / 275.6 | 106.5 / 244.5 |
+| XR through Mac | 10 | 37.2 / 76.7 | 37.8 / 71.8 |
+| 12 mini through Mac | 10 | 74.9 / 208.7 | 78.4 / 209.6 |
+
+All 120 returned capabilities. Times use requester monotonic network handoff
+timestamps within each serial CLI call, from the first 441-byte direct or
+498-byte relay send to receipt of the final matching block. Matching used
+peer, time window and packet sizes, without wire IDs. XR replied in one
+block and the mini in two. One direct XR request retried after 2.5 seconds.
+The nearest-rank p99 equals the maximum for these small samples. Direct
+runs alternate callers and do not exercise a changed relay. Relayed runs
+were sequential, general first. No speedup or reliable tail difference
+is established. These were Inspect reads with a seven-second limit.
+
+### Relay loss
+
+* Closing the compact link during a mini read and allowing the older relay
+  produced a retry after 2.502 s. Both links were available at retry and
+  the first complete answer came through the older relay after 2.722 s.
+* A read completed through the older relay before its stop took effect.
+  A subsequent read still sent to the stopped relay and the compact relay.
+  Closing the compact link and allowing a direct mini path led to a direct
+  retry at 2.501 s. The call timed out. Three subsequent direct reads
+  succeeded. The evidence cannot distinguish a lost request, incomplete
+  answer or a link becoming usable too late. This was a compound failure,
+  not a controlled comparison of recovery times.
+
+Use a temporary BA_CLI_HOME **and** an empty BA_DEFAULT_SETTINGS for this
+test. Initially the master config restored an existing Session after a
+creation error. Its link was opened on the phones before the error was
+caught. Both initial Inspectors were killed. Only the verified fresh
+Session contributed measurements. All temporary CLI Devices were stopped.
+
+## Reproduce the local storage fixture
 
 From BEAM-Audio with the rebar3 test profile compiled, run in a fresh VM.
 The fixture takes about 66 seconds and is excluded from automatic EUnit runs.
