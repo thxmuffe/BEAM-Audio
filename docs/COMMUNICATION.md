@@ -1,5 +1,7 @@
 # Session communication
 
+The [Swarm interface proposal](SWARM.md) uses Swarm for the network and Session for audio. The inventory below retains current implementation names.
+
 Draft for review, 2026-12-16. The first section proposes a boundary for
 eventual extraction into a separate library. The inventory describes today's code.
 

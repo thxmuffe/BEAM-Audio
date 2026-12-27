@@ -1,6 +1,6 @@
 # Current plan
 
-Next architecture review — [shared network service](PROTOCOL-ARCHITECTURE.md#shared-network-service). Trace one multi-hop request and reply, then check the caller contract against 20 left-surround speakers. Agree on the boundary before moving code or adopting libraries.
+Next architecture review — [Swarm interface and examples](SWARM.md). Agree on the first request and reply contract in the [extraction plan](#extracting-swarm) before moving code.
 
 Rebuild the Mac and iOS core before AVOIN packaging. Verify Mac sandbox startup, audio helpers and the Apple upload checks.
 
@@ -1268,3 +1268,24 @@ without a GitHub account can create issues.
 - Faster recovery and further battery work remain deferred.
 - Keep live-only ban retention and saved privilege conversion separate from
   Kick and Leave. Broader module and dependency changes remain deferred.
+
+## Extracting Swarm
+
+Target [architecture](PROTOCOL-ARCHITECTURE.md) and [Erlang interface](SWARM.md).
+Review one step at a time. This is a proposed sequence, not a migration in progress.
+Keep BEAM Audio running through each step. Preserve invitation links, existing
+Session IDs, rights, return behaviour, CLI contracts and native media paths.
+
+1. **Specify and trace one request.** Follow an existing [read and reply](../src/session/gossip/ba_gossip_send.erl) over A–B–C. Document what happens if B leaves, the request expires or two replies arrive. Write down what the caller must know. Apply the same contract on paper to the 20-speaker case. Keep the existing wire format.
+2. **Introduce the Swarm API and hide return routing.** Implement the smallest group values first, a peer and the whole swarm. Move one existing caller behind the contract without changing delivery. Today the first incoming hop is stored with a request. Keep that short-lived mechanism as the baseline. Compare it with a bidirectional stream to a known endpoint and, separately, a routed query implementation such as Zenoh. A direct stream still needs discovery and cannot by itself collect multiple replies. Measure state per outstanding request, bytes, expiry cleanup and success after link loss. Never retry a non-idempotent action blindly.
+3. **Isolate connectivity and negotiate one role.** Move join, leave, discovery and link recovery behind a swarm handle. Keep tab management, audio consent and playback lifecycle in BEAM Audio. Separate link lifecycle from neighbour policy. Specify bootstrap, versions, refusal and older-peer behaviour with [CDDL](protocols/neighbour.cddl) and examples. Exercise an optional capability on one link before forwarding it. Compare Iroh with ExICE only at this boundary. Keep existing wire identity and rights.
+4. **Improve neighbour and route selection.** Use bounded exploration and accumulated path measurements beyond one hop. Prefer stable improvements and independent backup paths. Preserve outside contacts for partition recovery. Use HyParView and Plumtree as references. Move generic signing, publication and repair behind Swarm while leaving audio topic meanings with BEAM Audio. Migrate one gossip operation and one stream provider search independently. Compare with current first-available selection under the same conditions.
+5. **Prove group operations.** Add neighbour and protocol selectors, group algebra and immutable snapshots. Use explicit area assignments first. Run the silent cinema case with indirect members, a missing speaker, duplicated replies and a changing route. Support mixed versions explicitly. Only then extend calibration planning and execution.
+6. **Add spatial selection and visualization.** Start with a local 2D floor plan, explicit speaker assignments and position uncertainty. Evaluate Voronoi cells for coverage previews and Delaunay edges for nearby candidates. Expose points, polygons and edges in the same coordinate frame to the UI. Draw measured connectivity and actual stream routes separately. Keep manual assignments authoritative. Geometry alone cannot determine acoustic coverage or link quality.
+7. **Scale Reception when evidence warrants it.** First restore the correct mailbox after owner restart, distinguish lookup and setup failover, and bound lookup and presence work. Compare NATS for inter-worker signalling only when splitting a single busy swarm across workers. Keep direct peer traffic independent.
+8. **Prove independent use.** Once the consumers use the public interface, isolate Swarm as an OTP application inside BEAM-Audio. Check that the dependencies point from BEAM Audio to Swarm and that the warehouse example can use discovery and request/reply without audio, AVOIN or an external broker. Preserve the two-repository build. Retire compatibility wrappers only after all callers have moved.
+
+At every step, compare behaviour against the existing implementation. Keep the
+wire unchanged until a separately reviewed protocol revision is necessary.
+Library comparisons, spatial features and infrastructure work are independent
+of packaging. They need not delay extraction. See the [evaluation criteria](PROTOCOL-ARCHITECTURE.md#how-to-decide-whether-to-reuse-a-library).

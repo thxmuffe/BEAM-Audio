@@ -1,5 +1,7 @@
 # Current implementation and validation
 
+Documented the target [Swarm interface](SWARM.md) and [gradual extraction](PLAN.md#extracting-swarm). The Erlang examples are proposals. No runtime, package or wire changes were made.
+
 Added a protocol architecture proposal and [initial CDDL](protocols/neighbour.cddl). zcbor 0.9.3 accepted four synthetic signed records from the existing local BEAM build (request, accepted, full and departure). It rejected an invalid decision. This checks structure only. No new negotiation, interoperability, runtime or deployment changes.
 
 AVOIN added local two-platform TestFlight packaging. Shell syntax, Swift parsing and entitlement generation checked. Signing, runtime behaviour and upload remain unverified.
