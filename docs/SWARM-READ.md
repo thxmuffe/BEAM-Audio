@@ -53,8 +53,8 @@ submitted the blocks for sending. It gives no confirmation of delivery.
 
 | Hop | Action |
 |---|---|
-| A → B | [ba_reads](../src/session/requests/ba_reads.erl) creates a random request ID. [ba_requests](../src/session/requests/ba_requests.erl) publishes a signed `request:<id>` addressed to C. Direct delivery to C fails. [ba_gossip_send](../src/session/gossip/ba_gossip_send.erl) sends a sealed relay envelope to B. |
-| B → C | [ba_gossip_receive](../src/session/gossip/ba_gossip_receive.erl) verifies the record and stores `reply_via = A` under `{A,C,RequestTopic}` before forwarding the signed request directly to C. A duplicate revision keeps the first hop. |
+| A → B | [ba_reads](../src/session/requests/ba_reads.erl) creates a random request ID. [ba_requests](../src/session/requests/ba_requests.erl) publishes a signed `request:<id>` addressed to C. Direct delivery to C fails. [swarm_gossip_send](../src/session/gossip/swarm_gossip_send.erl) sends a sealed relay envelope to B. |
+| B → C | [swarm_gossip_receive](../src/session/gossip/swarm_gossip_receive.erl) verifies the record and stores `reply_via = A` under `{A,C,RequestTopic}` before forwarding the signed request directly to C. A duplicate revision keeps the first hop. |
 | C → B | C stores `reply_via = B`. [ba_inspection](../src/device/monitoring/ba_inspection.erl) allows the public read without metrics and obtains local capabilities. The worker encodes the result in up to 32 blocks of 720 bytes. Each signed `answer:<id>:<n>` names A as recipient. C looks up the request and relays via B. |
 | B → A | B looks up the same key using the answer recipient, signer and request ID. Its saved hop is A, so it sends the block directly. A accepts blocks from C for the outstanding ID, assembles them by number and validates the decoded result before delivery. |
 

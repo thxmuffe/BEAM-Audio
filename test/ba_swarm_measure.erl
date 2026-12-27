@@ -55,8 +55,8 @@ batch(N,A,Key,Plain,#{context := Ctx,envelope := Envelope}=S) ->
                 after 4000 -> error(missing_read) end,
     Now=erlang:system_time(millisecond),
     P=ba_gossip_record:sign(Ctx,A,Key,{C,Topic,V},Now),
-    Frame=ba_gossip_send:control(P),
-    Wire=ba_gossip_send:seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(C)},
+    Frame=swarm_gossip_send:control(P),
+    Wire=swarm_gossip_send:seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(C)},
                                <<"message">> => Frame},S),
     #{<<"message">> := #{<<"record">> := Packet}}=ba_gossip_seal:open(Envelope,maps:get(session,Ctx),Wire),
     {ok,R}=ba_gossip_record:check(Packet,Ctx,Now),
@@ -69,7 +69,7 @@ batch(N,A,Key,Plain,#{context := Ctx,envelope := Envelope}=S) ->
         0 ->
             erlang:send_after(60000,self(),{expire,Routes}),
             io:format("signed ~p backing ~p relay ~p direct ~p bytes~n",
-              [byte_size(Packet),binary:referenced_byte_size(Packet),byte_size(Wire),byte_size(ba_gossip_send:seal(Frame,S))]);
+              [byte_size(Packet),binary:referenced_byte_size(Packet),byte_size(Wire),byte_size(swarm_gossip_send:seal(Frame,S))]);
         _ -> ok
     end,
     batch(N-1,A,Key,Plain,ba_gossip_table:store(K,Row#{reply_via => A},S)).

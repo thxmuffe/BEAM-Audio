@@ -35,7 +35,7 @@ observations on read. Physical cleanup runs on the first store when a scan
 is due, then sets the next scan 60 seconds ahead. A quiet relay can retain
 expired entries indefinitely until another store or shutdown. With frequent
 stores, a 60-second record can survive close to 120 seconds depending on scan
-phase and clock alignment. The [return-hop lookup](../src/session/gossip/ba_gossip_send.erl)
+phase and clock alignment. The [return-hop lookup](../src/session/gossip/swarm_gossip_send.erl)
 reads the map directly without that expiry filter. Caller deadlines and
 incoming record checks remain separate. The first new store took 11.4 ms
 including signing, sealing, opening, verification and removing 1,000 records.
@@ -99,7 +99,7 @@ answer block. Deleting it after the first block would break larger replies.
 | Location | What needs to survive |
 |---|---|
 | A, origin | [make and sign_own](../src/session/gossip/ba_gossip.erl) consult prior values and revisions. The [reads server](../src/session/requests/ba_reads.erl) separately owns timers, callers and incomplete answers. Keep origin behaviour unchanged in the first integration, including looped-back requests from A. |
-| B, relay | [keep and applied](../src/session/gossip/ba_gossip_receive.erl) compare revisions before forwarding. Equal or older revisions cannot replace the first hop. A newer revision can. [send_answer](../src/session/gossip/ba_gossip_send.erl) needs both endpoints and the request topic to recover that hop. |
+| B, relay | [keep and applied](../src/session/gossip/swarm_gossip_receive.erl) compare revisions before forwarding. Equal or older revisions cannot replace the first hop. A newer revision can. [send_answer](../src/session/gossip/swarm_gossip_send.erl) needs both endpoints and the request topic to recover that hop. |
 | C, responder | The Device handler consumes the validated payload. The reply handle binds the requester and request ID. C needs the same return lookup as B, including the case where the incoming hop is unavailable. |
 | Diagnostics | [trace_received](../src/session/gossip/ba_gossip_heard.erl) consults the previous revision before counting a trace. Preserve that decision when moving the entry, including duplicates after the bounded trace ring wraps. |
 | Other gossip | Reads are addressed, finite and excluded from river repair and durable storage. Lane replay selects infinite lifetimes. Current explicit replay callers request chat and publications. Collection questions and watches also have return hops, but use other delivery and renewal rules. Leave them in the existing store. |
@@ -138,13 +138,35 @@ including a clock read and lifetime check. The difference was about 51 ns
 per hit. This measures a local lookup only. Neither networking nor end-to-end
 p99 latency was measured.
 
-### Integration decision
+### Paired forwarding check
 
-Keep this isolated until a paired A–B–C test exercises actual forwarding.
-Insert after authentication, ban and freshness checks and before forwarding or
-delivery. Limit the change to incoming peer reads. Test a duplicate through a
-different neighbour, a missing final block, retry via another path and a quiet
-swarm. Compare traces, completion rates and p99 with the original path.
+The [gossip fixture](../test/ba_gossip_tests.erl) ran each case with general
+storage and again with private routes. The reader A kept its ordinary store.
+B and C each had a distinct private table in compact runs. The test checked
+that the request key was absent from their general record maps and that the
+private entries pointed to A and B respectively.
+
+| Scenario | Observed with both stores |
+|---|---|
+| A → B → C → B → A | Signed capabilities arrived at A and updated the Device facts cache. |
+| Duplicate from another neighbour | One forward and one trace, even after 512 intervening traces evicted the initial trace. The answer used the first incoming neighbour. |
+| B disappears before C sends | A's timed retry used a fresh ID over a newly available direct A–C path. |
+| Final block delayed past retry | A held block zero. The delayed signed final block from the old attempt left the new attempt empty. Both new blocks returned through B and completed the original lookup. |
+| Older sender with unrelated topic and payload IDs | C found no matching return entry and used the newly available direct path to A. |
+
+The test build selects the candidate only when the fixture supplies
+`read_routes`. The [receive hook](../src/session/gossip/swarm_gossip_receive.erl)
+uses the acceptance result to trace a new revision once. The existing map is
+immutable, whereas an ETS insert is already visible to a subsequent lookup.
+The [send hook](../src/session/gossip/swarm_gossip_send.erl) substitutes the route
+lookup. Signing, verification, forwarding, reassembly and retry use the real
+code. The fixture supplies transport endpoints and C's capability values.
+No live traffic, sustained load or p99 comparison was exercised.
+
+### Before integration
+
+The five cases passed. The remaining decision concerns late answers around
+physical cleanup, distinct from an old block arriving just after retry.
 
 The candidate rejects a lookup at revision + 60 seconds even before sweeping.
 Today a physically retained row can still supply a hop after that boundary.

@@ -3,8 +3,31 @@
 %% the part that owns its meaning (ba_gossip_events) and passed on as its
 %% delivery says. Anything that fails a check is counted as rejected and
 %% dropped. Runs inside the gossip process, on its state.
--module(ba_gossip_receive).
+-module(swarm_gossip_receive).
 -export([datagram/4,opened/4,rejected/1,forget_neighbour/2]).
+
+-ifdef(TEST).
+-define(KEEP,fixture_keep).
+-define(TRACE,fixture_trace).
+%% ETS mutates in place. Trace the accepted revision here, before the
+%% ordinary post-delivery trace can confuse a duplicate with a first arrival.
+fixture_keep(Peer,Packet,#{author := A,subject := C,topic := Topic,revision := Rev}=Record,
+             #{kind := request}=Definition,Via,#{read_routes := Routes,id := Id}=S) when A=/=Id ->
+    Key={A,C,Topic},
+    case swarm_read_routes:accept(Routes,Key,Rev,Peer) of
+        duplicate -> S;
+        accepted ->
+            ba_gossip_heard:trace_received(Record,S),
+            applied(Peer,Key,Packet,Record,Definition,Via,S)
+    end;
+fixture_keep(Peer,Packet,Record,Definition,Via,S) -> keep(Peer,Packet,Record,Definition,Via,S).
+
+fixture_trace(#{topic := <<"request:",_/binary>>},#{read_routes := _}) -> ok;
+fixture_trace(Record,S) -> ba_gossip_heard:trace_received(Record,S).
+-else.
+-define(KEEP,keep).
+-define(TRACE,ba_gossip_heard:trace_received).
+-endif.
 
 %% The gossip state after one sealed message from Peer.
 datagram(Via,Peer,Sealed,S) ->
@@ -78,7 +101,7 @@ accept(Channel,Peer,Packet,#{context := C}=S) ->
             case maps:get(rejected,Next)=:=maps:get(rejected,S) of
                 true ->
                     ba_gossip_heard:measure_received(Channel,Record,Packet,S),
-                    ba_gossip_heard:trace_received(Record,S);
+                    ?TRACE(Record,S);
                 false -> ok
             end,
             Next;
@@ -105,12 +128,12 @@ receive_record({relay,Id},path,Peer,Packet,#{subject := Id}=Record,Definition,#{
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
 %% Remember the first incoming hop before forwarding. Duplicate reads stop here.
 receive_record({relay,To},path,Peer,Packet,#{subject := To}=Record,#{kind := request}=Definition,S) ->
-    keep(Peer,Packet,Record,Definition,undefined,S);
+    ?KEEP(Peer,Packet,Record,Definition,undefined,S);
 receive_record({relay,To},path,_,Packet,#{subject := To,author := Author,topic := Topic,value := Value},Definition,S) ->
     _=case Definition of
-        #{kind := answer} -> ba_gossip_send:send_answer(To,Author,Topic,Packet,S);
-        #{back := _} -> ba_gossip_send:send_addressed(To,Topic,Value,Packet,S);
-        _ -> ba_gossip_send:try_direct(To,ba_gossip_send:seal(ba_gossip_send:control(Packet),S))
+        #{kind := answer} -> swarm_gossip_send:send_answer(To,Author,Topic,Packet,S);
+        #{back := _} -> swarm_gossip_send:send_addressed(To,Topic,Value,Packet,S);
+        _ -> swarm_gossip_send:try_direct(To,swarm_gossip_send:seal(swarm_gossip_send:control(Packet),S))
     end,S;
 receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,S);
@@ -128,7 +151,7 @@ receive_record(_,_,_,_,_,_,S) -> rejected(S).
 
 receive_local(Peer,Packet,Record,Definition,Via,S) ->
     case ba_gossip_record:retained(Definition) of
-        true -> keep(Peer,Packet,Record,Definition,Via,S);
+        true -> ?KEEP(Peer,Packet,Record,Definition,Via,S);
         false -> ba_gossip_events:deliver(Record,Via),S
     end.
 
@@ -163,7 +186,7 @@ applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Reco
                         false -> S
                     end;
                 path when Subj=/=Id, map_get(kind,Definition)=:=request ->
-                    ba_gossip_send:forward_read(Peer,Subj,Packet,S),S;
+                    swarm_gossip_send:forward_read(Peer,Subj,Packet,S),S;
                 neighbours -> remember_neighbour(Peer,Key,S);
                 _ -> S
             end,

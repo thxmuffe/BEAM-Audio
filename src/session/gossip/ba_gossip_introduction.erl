@@ -38,7 +38,7 @@ heard(_,_,_,_,S) -> S.
 
 forward([],_,_,_) -> ok;
 forward(Peers,Hops,Packet,S) ->
-    Sealed=ba_gossip_send:seal((ba_gossip_send:frame(introduce,Packet))#{<<"hops">> => Hops},S),
-    [ba_gossip_send:send_datagram(Peer,Sealed) || Peer <- Peers],ok.
+    Sealed=swarm_gossip_send:seal((swarm_gossip_send:frame(introduce,Packet))#{<<"hops">> => Hops},S),
+    [swarm_gossip_send:send_datagram(Peer,Sealed) || Peer <- Peers],ok.
 
 utc() -> erlang:system_time(millisecond).

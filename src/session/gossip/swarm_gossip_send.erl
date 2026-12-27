@@ -3,7 +3,7 @@
 %% it, or through Reception when there is no direct path. Collection answers
 %% go back the way their request came. Sealing is ba_gossip_seal's; every
 %% send is counted (ba_gossip_heard).
--module(ba_gossip_send).
+-module(swarm_gossip_send).
 -export([forward_read/4,send_answer/5]).
 -export([frame/2,control/1,seal/2]).
 -export([send_datagram/2,try_direct/2,send_record/3,send_copies/5,broadcast/4,send_addressed/5,send_path/4,send_setup/3]).
@@ -44,10 +44,22 @@ forward_read(From,To,Packet,#{peers := Peers}=S) ->
             [send_datagram(P,Wire) || P <- Peers,P=/=From,P=/=To,ba_direct_path:connected(P)]
     end.
 
+-ifdef(TEST).
+-define(READ_ROUTE(Key,Records,S),fixture_route(Key,Records,S)).
+fixture_route(Key,_,#{read_routes := Routes}) ->
+    case swarm_read_routes:lookup(Routes,Key,utc()) of
+        {ok,Via} -> {ok,#{reply_via => Via}};
+        missing -> error
+    end;
+fixture_route(Key,Records,_) -> maps:find(Key,Records).
+-else.
+-define(READ_ROUTE(Key,Records,S),maps:find(Key,Records)).
+-endif.
+
 %% Match both endpoints as well as the random read ID. Older requesters used
 %% an unrelated topic ID, so retain their original addressed delivery.
 send_answer(To,Author,<<"answer:",Id:32/binary,":",_/binary>>,Packet,#{records := Records}=S) ->
-    case maps:find({To,Author,<<"request:",Id/binary>>},Records) of
+    case ?READ_ROUTE({To,Author,<<"request:",Id/binary>>},Records,S) of
         {ok,#{reply_via := Via}} when is_binary(Via) -> return_hop(Via,To,Packet,S);
         _ when Author=:=map_get(id,S) -> send_target(To,control(Packet),S);
         _ -> try_direct(To,seal(control(Packet),S))

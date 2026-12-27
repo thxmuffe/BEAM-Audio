@@ -801,17 +801,40 @@ promises_wait_for_the_session_test() ->
 %% it is never the author, and only reads are accepted.
 %% Drive three gossip states with real signatures and the real reads server.
 %% The test supplies the links and C's local capabilities.
-swarm_capabilities_via_one_relay_test() -> capabilities_read(connected).
-swarm_retry_after_relay_loss_test() -> capabilities_read(disconnected).
+swarm_capabilities_via_one_relay_test() -> capabilities_read(general,connected).
+swarm_retry_after_relay_loss_test() -> capabilities_read(general,disconnected).
 
-capabilities_read(LinkState) ->
+compact_relay_test() -> capabilities_read(compact,connected).
+compact_relay_loss_test() -> capabilities_read(compact,disconnected).
+compact_missing_block_test() -> capabilities_read(compact,missing_block).
+general_missing_block_test() -> capabilities_read(general,missing_block).
+compact_legacy_test() -> capabilities_read(compact,legacy).
+general_legacy_test() -> capabilities_read(general,legacy).
+
+storage(general,S) -> S;
+storage(compact,S) -> S#{read_routes => swarm_read_routes:new()}.
+
+check_route(#{read_routes := T,records := Records},Key,Via) ->
+    ?assertNot(maps:is_key(Key,Records)),
+    ?assertEqual({ok,Via},swarm_read_routes:lookup(T,Key,now_ms()));
+check_route(#{records := Records},Key,Via) ->
+    ?assertMatch(#{reply_via := Via},maps:get(Key,Records)).
+
+capabilities_read(Store,LinkState) ->
     {A,AK}=device(),{B,BK}=device(),{C,CK}=device(),
     with_state([A,B,C],fun(S,{Session,InvKey,Ctx}) ->
         Endpoint=fun(Id,Key) ->
             Context=Ctx#{join => ba_authentication:join(Session,Id,InvKey)},
             S#{id := Id,private := Key,context := Context,peers := [B]}
         end,
-        Caps=#{<<"instance">> => ba_hex:random(16),<<"revision">> => 1,<<"device_name">> => <<"Studio">>},
+        Base=#{<<"instance">> => ba_hex:random(16),<<"revision">> => 1,<<"device_name">> => <<"Studio">>},
+        Caps=case LinkState of
+            missing_block ->
+                Row=#{<<"state">> => <<"error">>,<<"consent">> => false,<<"available">> => false,
+                      <<"error">> => binary:copy(<<"x">>,180)},
+                Base#{<<"audio">> => maps:from_keys([<<"speaker">>,<<"microphone">>,<<"broadcast">>],Row)};
+            _ -> Base
+        end,
         Provider=spawn(fun Serve() ->
             receive {'$gen_call',From,capabilities} -> gen_server:reply(From,Caps),Serve() end
         end),
@@ -824,18 +847,58 @@ capabilities_read(LinkState) ->
             {ok,Facts}=ba_device_facts:init([]),
             {reply,#{},Pending}=ba_device_facts:handle_call({get,[C]},undefined,Facts),
             Request=receive {'$gen_cast',{make,C,_,_}=Q} -> Q after 1000 -> error(no_read) end,
-            Reader=cast(Request,Endpoint(A,AK)),
+            %% Older senders used different topic and payload IDs.
+            WireRequest=case LinkState of
+                legacy -> setelement(3,Request,<<"request:",(ba_hex:random(16))/binary>>);
+                _ -> Request
+            end,
+            Reader=cast(WireRequest,Endpoint(A,AK)),
+            RouteKey={A,C,element(3,WireRequest)},
             true=ets:insert(ba_direct_path,Link),
-            Relay=hop(A,B,(Endpoint(B,BK))#{peers := [A,C]}),
+            Relay=hop(A,B,storage(Store,(Endpoint(B,BK))#{peers := [A,C]})),
             [ReturnLink]=ets:take(ba_direct_path,A),
-            Target=hop(B,C,Endpoint(C,CK)),
-            Answer=receive {'$gen_cast',{direct,A,_,_}=R} -> R after 1000 -> error(no_answer) end,
+            Target=hop(B,C,storage(Store,Endpoint(C,CK))),
+            check_route(Relay,RouteKey,A),
+            check_route(Target,RouteKey,B),
+            Answer=answer_block(A),
             case LinkState of
                 connected ->
                     _=cast(Answer,Target),
                     true=ets:insert(ba_direct_path,ReturnLink),
                     _=hop(C,B,Relay),
                     _=hop(B,A,Reader);
+                legacy ->
+                    %% The unrelated ID misses the route. C can now reach A directly.
+                    true=ets:insert(ba_direct_path,ReturnLink),
+                    _=cast(Answer,Target),
+                    _=hop(C,A,Reader);
+                missing_block ->
+                    %% Deliver block zero. Hold the final B-to-A datagram until
+                    %% after retry, then verify it cannot complete the new read.
+                    Last=answer_block(A),
+                    Sent=cast(Last,cast(Answer,Target)),
+                    true=ets:insert(ba_direct_path,ReturnLink),
+                    B1=hop(C,B,Relay),
+                    A1=hop(B,A,Reader),
+                    B2=hop(C,B,B1),
+                    Late=receive {udp,A,W} -> W after 1000 -> error(no_last_block) end,
+                    assert_blocks(Reads,element(3,Request),[0]),
+                    Retry=retry_request(C,Request),
+                    {noreply,A2}=info({datagram,B,Late},A1),
+                    assert_blocks(Reads,element(3,Retry),[]),
+                    [Link]=ets:take(ba_direct_path,C),
+                    Waiting=cast(Retry,A2),
+                    true=ets:insert(ba_direct_path,Link),
+                    B3=hop(A,B,B2),
+                    [ReturnLink]=ets:take(ba_direct_path,A),
+                    C2=hop(B,C,Sent),
+                    _=cast(answer_block(A),C2),
+                    _=cast(answer_block(A),C2),
+                    true=ets:insert(ba_direct_path,ReturnLink),
+                    B4=hop(C,B,B3),
+                    A3=hop(B,A,Waiting),
+                    _=hop(C,B,B4),
+                    _=hop(B,A,A3);
                 disconnected ->
                     %% C loses B before sending. A and C gain a direct path
                     %% before the real reads timer asks again.
@@ -843,11 +906,10 @@ capabilities_read(LinkState) ->
                     true=ets:delete(ba_direct_path,{neighbour,B}),
                     Sent=cast(Answer,Target),
                     true=ets:insert(ba_direct_path,ReturnLink),
-                    Retry=receive {'$gen_cast',{make,C,_,_}=Q2} -> Q2 after 3500 -> error(no_retry) end,
-                    ?assertNotEqual(element(3,Request),element(3,Retry)),
+                    Retry=retry_request(C,Request),
                     Waiting=cast(Retry,Reader#{peers := [C]}),
                     Reached=hop(A,C,Sent#{peers := [A]}),
-                    Reply=receive {'$gen_cast',{direct,A,_,_}=R2} -> R2 after 1000 -> error(no_second_answer) end,
+                    Reply=answer_block(A),
                     _=cast(Reply,Reached),
                     _=hop(C,A,Waiting)
             end,
@@ -860,12 +922,26 @@ capabilities_read(LinkState) ->
         end
     end).
 
+answer_block(A) ->
+    receive {'$gen_cast',{direct,A,_,_}=R} -> R after 1000 -> error(no_answer) end.
+
+retry_request(C,Request) ->
+    Retry=receive {'$gen_cast',{make,C,_,_}=Q} -> Q after 3500 -> error(no_retry) end,
+    ?assertNotEqual(element(3,Request),element(3,Retry)),Retry.
+
+assert_blocks(Reads,<<"request:",Id/binary>>,Expected) ->
+    #{waiting := #{Id := #{blocks := Blocks}}}=sys:get_state(Reads),
+    ?assertEqual(Expected,maps:keys(Blocks)).
+
 hop(From,To,S) ->
     receive {udp,To,Wire} ->
         {noreply,Next}=info({datagram,From,Wire},S),Next
     after 1000 -> error({missing_hop,From,To}) end.
 
-inspect_relay_remembers_first_hop_test() ->
+inspect_relay_remembers_first_hop_test() -> duplicate_read(general).
+compact_duplicate_test() -> duplicate_read(compact).
+
+duplicate_read(Store) ->
     {Reader,RK}=device(),{Target,TK}=device(),{Prev,_}=device(),{Next,_}=device(),
     with_state([Prev,Next],fun(S,{Session,InvKey,Ctx}) ->
         Id=binary:copy(<<"A">>,32),
@@ -873,13 +949,21 @@ inspect_relay_remembers_first_hop_test() ->
             C=Ctx#{join => ba_authentication:join(Session,From,InvKey)},
             Packet=ba_gossip_record:sign(C,From,Key,{To,Topic,Value},now_ms()),
             seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},
-                   <<"message">> => ba_gossip_send:control(Packet)})
+                   <<"message">> => swarm_gossip_send:control(Packet)})
         end,
         Read=Relay(Reader,RK,Target,<<"request:",Id/binary>>,
                    #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"capabilities">>,<<"metrics">> => true}),
-        {noreply,Seen}=info({datagram,Prev,Read},S),
+        {noreply,Seen}=info({datagram,Prev,Read},storage(Store,S)),
         ?assertMatch([{[Next],#{<<"kind">> := <<"relay">>}}],pushed()),
+        ?assertMatch(#{received := 1},ba_gossip_heard:trace_stats()),
+        %% Evict the first trace from the 512-entry ring. Only the request
+        %% store can recognise the duplicate from a different neighbour now.
+        [ba_gossip_heard:trace_received(#{author => Target,subject => Reader,
+            topic => <<"answer:",Id/binary,":0">>,revision => N,value => #{}},Seen)
+            || N <- lists:seq(1,512)],
         {noreply,Again}=info({datagram,Next,Read},Seen),
+        ?assertMatch(#{received := 513},ba_gossip_heard:trace_stats()),
+        check_route(Again,{Reader,Target,<<"request:",Id/binary>>},Prev),
         ?assertEqual([],pushed()),
         Answer=Relay(Target,TK,Reader,<<"answer:",Id/binary,":0">>,#{<<"data">> => <<"ok">>,<<"more">> => false}),
         {noreply,_}=info({datagram,Next,Answer},Again),

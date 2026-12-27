@@ -1,5 +1,21 @@
 # Current implementation and validation
 
+## Swarm gossip module names (2026-12-27)
+
+Renamed the two forwarding modules to `swarm_gossip_receive` and
+`swarm_gossip_send`. Updated callers, tests and current documentation.
+Both modules compiled outside the test profile with warnings as errors.
+All 17 focused checks passed again. Compact storage remains test-only.
+
+## Compact routes in multi-hop forwarding (2026-12-27)
+
+[Five paired cases](SWARM-ROUTING.md#paired-forwarding-check) passed with
+the general and compact stores. The 17 focused EUnit checks included route
+ordering, cleanup and caller deadlines. Non-test compilation with warnings
+as errors before the module rename produced matching BEAM code checksums for both touched gossip
+modules against commit `dc98ba6`. The candidate is test-only. No deployment,
+live network test, expiry-boundary forwarding test or latency benchmark.
+
 ## Temporary read storage comparison (2026-12-27)
 
 [Compared existing and private ETS storage](SWARM-ROUTING.md#compact-storage-experiment)

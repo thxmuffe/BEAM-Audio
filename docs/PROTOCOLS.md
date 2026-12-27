@@ -99,7 +99,7 @@ The current implementation uses Reception for ICE setup and as a fallback
 for addressed control. After a direct send fails, setup in progress, no
 available relay neighbour or an oversized relay envelope can cause a
 Reception send even without TURN. Collection replies follow their return
-route without that fallback. See [the sender](../src/session/gossip/ba_gossip_send.erl).
+route without that fallback. See [the sender](../src/session/gossip/swarm_gossip_send.erl).
 The join-only design below would narrow this further.
 
 Connect to `/reception` over an authenticated WebSocket. The service challenges
