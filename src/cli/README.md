@@ -1413,7 +1413,7 @@ running microphone or system-audio sources. Plain/JSON output stays uncoloured.
 `--tail N` selects the last N bytes (1–1,048,576), rather than lines; the first
 line may be partial. It works with existing runtimes that support Inspect logs.
 
-`inspect logs` downloads as signed reads (`ba_reads`); USB is unnecessary when
+`inspect logs` downloads as signed reads (`swarm_reads`); USB is unnecessary when
 the Device is reachable. Each chunk is at most 8 KiB and checks current Inspect
 approval. `--log` accepts only `runtime.log` (default), `runtime.log.0`,
 `runtime.log.1`, `runtime.log.2` or `audio-engine-crash.txt`; arbitrary paths,

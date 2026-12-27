@@ -51,7 +51,7 @@ command(#{<<"op">> := <<"lifecycle">>},_,_) ->
       mailboxes => lists:sum([try map_size(maps:get(boxes,sys:get_state(P,1000),#{})) catch exit:_ -> 0 end
           || P <- maps:values(ba_reception_sup:connections())]),
       live => [atom_to_binary(N) || N <- [ba_session_runtime_sup,ba_session,
-        ba_session_device_sup,ba_reads,ba_clock_sup,ba_clock,
+        ba_session_device_sup,swarm_reads,ba_clock_sup,ba_clock,
         ba_audio_sup,ba_stream_host],is_pid(ba_session_scope:whereis(N))]};
 %% Saved return intent: a ban must leave no return link and no saved policy for it.
 command(#{<<"op">> := <<"saved_sessions">>},_,_) ->
@@ -96,9 +96,9 @@ command(#{<<"op">> := <<"snapshot">>},_,_) ->
       rejected => maps:get(rejected,sys:get_state(ba_session_scope:ref(ba_gossip))),
       node => atom_to_binary(node()),nodes => [atom_to_binary(N) || N <- nodes()],
       children => lists:sort([atom_to_binary(N) || {N,_,_,_} <- supervisor:which_children(ba_device_sup),is_atom(N)])};
-%% A signed read and its signed answer blocks (ba_reads).
+%% A signed read and its signed answer blocks (swarm_reads).
 command(#{<<"op">> := <<"capabilities">>,<<"peer">> := Peer},_,_) ->
-    result(ba_reads:read(Peer,#{<<"read">> => <<"capabilities">>,<<"metrics">> => false},7000));
+    result(swarm_reads:read(Peer,#{<<"read">> => <<"capabilities">>,<<"metrics">> => false},7000));
 %% An explicit fresh neighbours-only promise (playback state; Step picks one of six
 %% different values), after the test connects its UDP links.
 command(#{<<"op">> := <<"announce">>,<<"step">> := Step},_,_) ->
@@ -137,7 +137,7 @@ command(#{<<"op">> := <<"backend_ids">>},_,_) ->
         nomatch = binary:match(term_to_binary(Spec),Private)
      end || URL <- maps:keys(ba_reception_sup:connections())],
     #{processes => maps:from_list([{atom_to_binary(N),list_to_binary(pid_to_list(ba_session_scope:whereis(N)))} || N <-
-        [ba_reception,ba_session,ba_session_device_sup,ba_reads,ba_clock]])};
+        [ba_reception,ba_session,ba_session_device_sup,swarm_reads,ba_clock]])};
 command(#{<<"op">> := <<"reception_crash">>,<<"reception">> := URL},_,_) ->
     P = maps:get(URL,ba_reception_sup:connections()),exit(P,kill),#{ok => true};
 command(_,_,_) -> #{ok => false,error => <<"unknown_probe_command">>}.

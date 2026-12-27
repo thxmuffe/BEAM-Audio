@@ -128,9 +128,9 @@ reads_go_by_their_subject_test() ->
     try
         ok=ba_gossip_owners:deliver(Read(<<"joins">>)),
         receive {gossip,ba_requests,{delivered,#{value := #{<<"read">> := <<"joins">>}}}} -> ok after 0 -> error(not_on_graph) end,
-        true=unregister(ba_graph_lane),true=register(ba_reads,self()),
+        true=unregister(ba_graph_lane),true=register(swarm_reads,self()),
         ok=ba_gossip_owners:deliver((Read(none))#{topic := <<"answer:",(binary:copy(<<"A">>,32))/binary,":3">>,value := block}),
         receive {'$gen_cast',{block,<<"A">>,_,3,block}} -> ok after 0 -> error(answer_waited) end
-    after lists:foreach(fun release/1,[ba_graph_lane,ba_reads]) end.
+    after lists:foreach(fun release/1,[ba_graph_lane,swarm_reads]) end.
 
 release(Name) -> try unregister(Name) catch error:badarg -> true end.

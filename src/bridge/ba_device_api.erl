@@ -1,6 +1,6 @@
 %% The Device API: every command this Device's own user can give it, from an
 %% app window, the app's native host or the CLI. Never network RPC: requests
-%% to other Devices go through ba_requests and ba_reads.
+%% to other Devices go through ba_requests and swarm_reads.
 %%
 %% commands/0 lists each command once. What the table says is used for:
 %%   - who may send it: the app bridge and the web bridge send window (and

@@ -2,10 +2,9 @@
 
 ## Now
 
-[Mixed-version phone tests](SWARM-ROUTING.md#mixed-version-phone-test-27-december-2026)
-completed. Next, isolate the timeout after losing two relay links. Record both
-ends of the retry and distinguish a connected path from a successful read.
-Repeat with one failure at a time before changing retry policy.
+[Direct-path retry](SWARM-ROUTING.md#implemented-retry-policy) implemented
+and tested locally. Next, verify on devices with one relay failure at a time.
+Trace matching request IDs and reply blocks at both ends.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.

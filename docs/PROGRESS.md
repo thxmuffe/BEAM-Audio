@@ -1,5 +1,27 @@
 # Current implementation and validation
 
+## Read retry investigation (2026-12-27)
+
+Renamed the read server and transport event adapter to `swarm_reads` and
+`swarm_network_events`, including the read deadline test module. All 100
+tests in the five affected EUnit modules passed after the rename.
+
+Tidied both without changing behaviour: one deadline check in `swarm_reads`
+and one local send in `swarm_network_events`. All 759 unit tests, the layer
+check, the neighbour recovery test and the Inspect log read between two CLI
+Devices passed. The last two run over loopback and do not lose a relay
+during a read.
+
+[Controlled relay loss](SWARM-ROUTING.md#retry-after-relay-loss) showed
+that waking the only retry early saved about 2.2 seconds on a working path.
+Dropping its reply exhausted either policy. The original phone loss remains
+unlocated. The initial experiment used a temporary fixture.
+
+Implemented one extra direct-path retry with the original absolute timers.
+All 83 gossip and read deadline tests passed, including a dropped immediate
+attempt, duplicate greetings and a partial reply. No deployment or phone
+retest yet.
+
 ## Mixed-version phone reads (2026-12-27)
 
 [120 baseline reads](SWARM-ROUTING.md#mixed-version-phone-test-27-december-2026)

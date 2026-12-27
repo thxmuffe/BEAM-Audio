@@ -19,7 +19,7 @@
 -export([gossip_topic/1,gossip_event/1,gossip_lane/1]).
 
 %% ---- Gossip records (ba_gossip_owners), on the lane of what is read ----------------------
-%% A read of one Device's private state (ba_reads), addressed to it.
+%% A read of one Device's private state (swarm_reads), addressed to it.
 gossip_topic(<<"request:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=ba_hex:valid(Id,32),
     {request,read,60000,fun valid/1};
@@ -34,12 +34,12 @@ block(#{<<"data">> := Data,<<"more">> := More}=V) when map_size(V)=:=2,is_binary
 
 gossip_event({delivered,#{author := A,topic := <<"request:",_/binary>>,value := V,revision := R}}) -> deliver(A,V,R);
 gossip_event({delivered,#{author := A,topic := <<"answer:",Id:32/binary,":",N/binary>>,value := V}}) ->
-    ba_reads:answered(A,Id,binary_to_integer(N),V);
+    swarm_reads:answered(A,Id,binary_to_integer(N),V);
 gossip_event(_) -> ok.
 
 %% A read goes by its subject, a history to the Graph lane. An answer's topic
-%% has only the read's ID, and ba_reads alone knows what that asked.
-gossip_lane(#{topic := <<"request:",_/binary>>,value := Read}) -> ba_reads:lane(Read);
+%% has only the read's ID, and swarm_reads alone knows what that asked.
+gossip_lane(#{topic := <<"request:",_/binary>>,value := Read}) -> swarm_reads:lane(Read);
 gossip_lane(_) -> ba_gossip.
 
 %% Read is the read's own fields; Id returns in the answer's topic.
@@ -51,16 +51,16 @@ ask(Device,Id,Read) ->
 -spec answer(binary(),binary(),non_neg_integer(),map()) -> ok.
 answer(Device,Id,N,Value) -> ba_gossip:direct(Device,<<"answer:",Id/binary,":",(integer_to_binary(N))/binary>>,Value).
 
-%% A read of private state, answered in blocks (ba_reads).
+%% A read of private state, answered in blocks (swarm_reads).
 valid(#{<<"kind">> := <<"read">>,<<"id">> := Id}=P) ->
-    true=ba_hex:valid(Id,32),ok=ba_reads:valid(maps:without([<<"kind">>,<<"id">>],P)).
+    true=ba_hex:valid(Id,32),ok=swarm_reads:valid(maps:without([<<"kind">>,<<"id">>],P)).
 
 %% A read addressed to this Device; Revision is when it was signed. A read
 %% nobody waits for any more (10 s) is not answered.
 deliver(Author,#{<<"kind">> := <<"read">>}=Payload,Revision) ->
     Age=abs(erlang:system_time(millisecond)-Revision),
     case Age =< 10000 of
-        true -> ba_reads:execute(Author,Payload,#{peer => Author,deadline => erlang:monotonic_time(millisecond)+max(0,30000-Age)});
+        true -> swarm_reads:execute(Author,Payload,#{peer => Author,deadline => erlang:monotonic_time(millisecond)+max(0,30000-Age)});
         false -> ok
     end.
 

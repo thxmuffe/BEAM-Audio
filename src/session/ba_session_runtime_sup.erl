@@ -12,7 +12,7 @@ init([]) ->
           %% The gossip lanes, one queue each (DESIGN 9, point 13).
           #{id => ba_gossip_lanes_sup,start => {ba_gossip_lanes_sup,start_link,[]},type => supervisor,shutdown => infinity},
           #{id => ba_session_device_sup,start => {ba_session_device_sup,start_link,[]},type => supervisor,shutdown => infinity},
-          #{id => ba_reads,start => {ba_reads,start_link,[]}},
+          #{id => swarm_reads,start => {swarm_reads,start_link,[]}},
           #{id => ba_device_facts,start => {ba_device_facts,start_link,[]}},
           #{id => ba_quiescence,start => {ba_quiescence,start_link,[]}},
           #{id => ba_watch,start => {ba_watch,start_link,[]}},

@@ -600,7 +600,7 @@ ba_device_sup                     rest_for_one: later children depend on earlier
 │  │        │  ├─ ba_audio_observer
 │  │        │  ├─ ba_session_volume   the last volume anyone set
 │  │        │  └─ ba_calibration_results   what calibration rounds found
-│  │        ├─ ba_reads           signed requests and answers
+│  │        ├─ swarm_reads           signed requests and answers
 │  │        ├─ ba_device_facts
 │  │        ├─ ba_quiescence      bounded collections
 │  │        ├─ ba_watch           the graph Watch
@@ -659,7 +659,7 @@ is accepted.
 
 A Device does not announce itself. Another Device's name, whether it takes playback
 requests and whether its audio has an error are read on demand, once per Device, with the
-public capabilities read (`ba_device_facts`, which uses `ba_reads`), and kept while that Device
+public capabilities read (`ba_device_facts`, which uses `swarm_reads`), and kept while that Device
 is shown.
 
 Size limits: a topic name at most 160 bytes. A signed record is at most 1,090 bytes
@@ -1144,16 +1144,16 @@ timing metadata and bounded results cross into Erlang.
 
     | Lane | Holds | Work done by |
     |---|---|---|
-    | Device (main) | Neighbour searches and path setup, presence, bans, `kept:` observations, and reads of what a Device itself is: state, capabilities, logs | `ba_gossip`, `ba_session`, `ba_reads` |
+    | Device (main) | Neighbour searches and path setup, presence, bans, `kept:` observations, and reads of what a Device itself is: state, capabilities, logs | `ba_gossip`, `ba_session`, `swarm_reads` |
     | Chat | Chat lines | `ba_chat` |
     | Session | What everyone follows: rights and wishes for them, Response time and its delays, Session name, silence, the volume, calibration, requests to every Device to change its settings | `ba_session`, `ba_response_time`, `ba_delay_watch`, `ba_calibration_results`, the Device Handler |
     | Streams | Publications, stream setup, rating | `ba_stream_host` |
-    | Graph | Watches, collections and their answers, and reads of measured histories | `ba_watch`, `ba_quiescence`, `ba_reads` |
+    | Graph | Watches, collections and their answers, and reads of measured histories | `ba_watch`, `ba_quiescence`, `swarm_reads` |
     | Playback | Playback steps and results | `ba_playback_control` |
 
     **Bans stay on the Device lane**: they decide whom it hears at all, so they must hold before any lane.
     **Reads.** A read's topic has only an ID, so its value tells the lane (`gossip_lane`). An answer's topic
-    has the same ID and no subject: answers go straight to `ba_reads`, which knows what it asked.
+    has the same ID and no subject: answers go straight to `swarm_reads`, which knows what it asked.
     **Address.** The topic names the lane, and each Device hands the record to its own process for it. A
     published pid would change at every restart and tie Devices to each other's insides. A port for each
     lane would need its own ICE path to every neighbour.

@@ -22,7 +22,7 @@ peer_id({peer,_,Id}) -> Id.
 request({peer,{swarm,Scope},Id}=Peer,read,Read) ->
     Owner=self(),Ref=make_ref(),
     spawn(fun() ->
-        Result=ba_session_scope:run(Scope,fun() -> ba_reads:read(Id,Read,5000) end),
+        Result=ba_session_scope:run(Scope,fun() -> swarm_reads:read(Id,Read,5000) end),
         Event=case Result of
             {ok,Value} -> {reply,Peer,Value};
             {error,Reason} -> {done,Reason}

@@ -10,12 +10,12 @@
 %%     datagram (after CoAP block-wise transfer, RFC 7959): `answer:<id>:<n>`
 %%     records, signed like any record but relayed along the request path and never kept
 %%     (ba_requests:answer/4). A bulk reply to one Device is not shared state.
-%%   - A lost block is not repaired: the requester asks once more, with a new
-%%     request. Reads are idempotent.
+%%   - A lost block is not repaired: each retry uses a fresh ID. Idempotent
+%%     reads allow one timed retry and one extra attempt on a new direct path.
 %%
 %% One process per Session scope keeps the reads waiting for their answers;
 %% each answer is built in its own process.
--module(ba_reads).
+-module(swarm_reads).
 -behaviour(gen_server).
 -export([start_link/0,read/3,execute/3,answered/4,valid/1,lane/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
@@ -39,10 +39,10 @@ read(Peer,Read,Timeout) when is_integer(Timeout),Timeout>0 ->
     catch error:_ -> {error,invalid_request} end.
 
 fetch(Peer,Read,Timeout) ->
-    Deadline=erlang:monotonic_time(millisecond)+min(Timeout,?TIMEOUT_MS),
+    Deadline=now_ms()+min(Timeout,?TIMEOUT_MS),
     Token=make_ref(),Server=ba_session_scope:ref(?MODULE),
     Fetch=fun() ->
-        Left=Deadline-erlang:monotonic_time(millisecond),
+        Left=Deadline-now_ms(),
         case Left>0 of
             false -> {error,timeout};
             true ->
@@ -77,26 +77,31 @@ answered(Author,Id,N,Value) -> gen_server:cast(ba_session_scope:ref(?MODULE),{bl
 init([]) -> {ok,#{waiting => #{}}}.
 
 handle_call({read,Peer,Read,Deadline,Token},From,#{waiting := W}=S) ->
-    Remaining=Deadline-erlang:monotonic_time(millisecond),
-    case Remaining>0 of
-        true -> start_read(Peer,Read,Deadline,Token,From,Remaining,W,S);
+    Now=now_ms(),RetryAt=Now+?RETRY_MS,
+    case Now<Deadline of
+        true ->
+            R=#{from => From,peer => Peer,read => Read,deadline => Deadline,token => Token,
+                monitor => monitor(process,element(1,From)),
+                retry_at => case RetryAt<Deadline of true -> RetryAt;false -> none end,
+                await_path => not ba_direct_path:connected(Peer)},
+            {noreply,S#{waiting := attempt(R,W)}};
         false -> {reply,{error,timeout},S}
     end;
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
-start_read(Peer,Read,Deadline,Token,From,Remaining,W,S) ->
+%% Re-key timers to the new wire ID without moving either absolute deadline.
+attempt(#{peer := Peer,read := Read,deadline := Deadline,retry_at := RetryAt}=R,W) ->
+    cancel_timers(R),
     Id=ask(Peer,Read),
-    Timers=[erlang:send_after(?RETRY_MS,self(),{retry,Id}) || Remaining>?RETRY_MS]++
-           [erlang:send_after(Remaining,self(),{timeout,Id})],
-    Owner=monitor(process,element(1,From)),
-    {noreply,S#{waiting := W#{Id => #{from => From,peer => Peer,read => Read,deadline => Deadline,
-        token => Token,monitor => Owner,timers => Timers,blocks => #{},last => undefined}}}}.
+    Timers=[erlang:send_after(RetryAt,self(),{retry,Id},[{abs,true}]) || RetryAt=/=none]++
+           [erlang:send_after(Deadline,self(),{timeout,Id},[{abs,true}])],
+    W#{Id => R#{timers => Timers,blocks => #{},last => undefined}}.
 
 handle_cast({cancel,Token},S) -> {noreply,discard(token,Token,S)};
 handle_cast({block,Peer,Id,N,#{<<"data">> := Data,<<"more">> := More}},#{waiting := W}=S) ->
     case maps:find(Id,W) of
-        {ok,#{peer := Peer,blocks := B,deadline := Deadline}=R} ->
-            case erlang:monotonic_time(millisecond)<Deadline of
+        {ok,#{peer := Peer,blocks := B}=R} ->
+            case in_time(R) of
                 true ->
                     Next=R#{blocks := B#{N => Data},last := case More of false -> N;true -> maps:get(last,R) end},
                     {noreply,S#{waiting := complete(Id,Next,W)}};
@@ -106,17 +111,23 @@ handle_cast({block,Peer,Id,N,#{<<"data">> := Data,<<"more">> := More}},#{waiting
     end;
 handle_cast(_,S) -> {noreply,S}.
 
-%% Still incomplete: the same read once more, under a new request ID.
+%% A greeting may be repeated or queued after the path has closed.
+%% Never interrupt an answer already arriving over the relay.
+handle_info({path_connected,Peer},#{waiting := W}=S) ->
+    Next=maps:fold(fun
+        (Id,#{peer := P,await_path := true,blocks := B}=R,Acc) when P=:=Peer,map_size(B)=:=0 ->
+            case ba_direct_path:connected(Peer) andalso in_time(R) of
+                true -> attempt(R#{await_path := false},maps:remove(Id,Acc));
+                false -> Acc
+            end;
+        (_,_,Acc) -> Acc
+    end,W,W),
+    {noreply,S#{waiting := Next}};
 handle_info({retry,Id},#{waiting := W}=S) ->
     case maps:take(Id,W) of
-        {#{peer := Peer,read := Read,deadline := Deadline}=R,Rest} ->
-            Remaining=Deadline-erlang:monotonic_time(millisecond),
-            case Remaining>0 of
-                true ->
-                    New=ask(Peer,Read),
-                    cancel_timers(R),
-                    Timer=erlang:send_after(Remaining,self(),{timeout,New}),
-                    {noreply,S#{waiting := Rest#{New => R#{blocks := #{},last := undefined,timers := [Timer]}}}};
+        {R,Rest} ->
+            case in_time(R) of
+                true -> {noreply,S#{waiting := attempt(R#{retry_at := none},Rest)}};
                 false -> handle_info({timeout,Id},S)
             end;
         error -> {noreply,S}
@@ -129,6 +140,8 @@ handle_info({timeout,Id},#{waiting := W}=S) ->
 handle_info({'DOWN',Ref,process,_,_},S) -> {noreply,discard(monitor,Ref,S)};
 handle_info(_,S) -> {noreply,S}.
 
+now_ms() -> erlang:monotonic_time(millisecond).
+in_time(#{deadline := Deadline}) -> now_ms()<Deadline.
 cancel_timers(R) -> [erlang:cancel_timer(T) || T <- maps:get(timers,R,[])],ok.
 cleanup(R) ->
     cancel_timers(R),

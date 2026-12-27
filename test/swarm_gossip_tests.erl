@@ -856,7 +856,7 @@ capabilities_read(LinkState) ->
         end),
         true=register(ba_session_device_handler,Provider),
         true=register(ba_gossip,self()),
-        {ok,Reads}=ba_reads:start_link(),
+        {ok,Reads}=swarm_reads:start_link(),
         try
             %% A only has B. Restore the C link for B's forwarding decision.
             [Link]=ets:take(ba_direct_path,C),
@@ -906,6 +906,7 @@ capabilities_read(LinkState) ->
                     A1=hop(B,A,Reader),
                     B2=hop(C,B,B1),
                     Late=receive {udp,A,W} -> W after 1000 -> error(no_last_block) end,
+                    swarm_network_events:greet(C),
                     assert_blocks(Reads,element(3,Request),[0]),
                     Retry=retry_request(C,Request),
                     {noreply,A2}=info({datagram,B,Late},A1),
@@ -930,7 +931,18 @@ capabilities_read(LinkState) ->
                     true=ets:delete(ba_direct_path,{neighbour,B}),
                     Sent=cast(Answer,Target),
                     true=ets:insert(ba_direct_path,ReturnLink),
-                    Retry=retry_request(C,Request),
+                    #{waiting := Before}=sys:get_state(Reads),
+                    [#{deadline := Deadline,retry_at := At}]=maps:values(Before),
+                    swarm_network_events:greet(A),
+                    swarm_network_events:greet(C),
+                    swarm_network_events:greet(C),
+                    Early=retry_request(C,Request,1000),
+                    assert_blocks(Reads,element(3,Early),[]),
+                    #{waiting := After}=sys:get_state(Reads),
+                    [#{deadline := Deadline,retry_at := At}]=maps:values(After),
+                    %% Drop the immediate attempt. The original timer must still fire.
+                    Retry=retry_request(C,Early),
+                    ?assert(erlang:monotonic_time(millisecond)>=At),
                     Waiting=cast(Retry,Reader#{peers := [C]}),
                     Reached=hop(A,C,Sent#{peers := [A]}),
                     Reply=answer_block(A),
@@ -949,8 +961,9 @@ capabilities_read(LinkState) ->
 answer_block(A) ->
     receive {'$gen_cast',{direct,A,_,_}=R} -> R after 1000 -> error(no_answer) end.
 
-retry_request(C,Request) ->
-    Retry=receive {'$gen_cast',{make,C,_,_}=Q} -> Q after 3500 -> error(no_retry) end,
+retry_request(C,Request) -> retry_request(C,Request,3500).
+retry_request(C,Request,Timeout) ->
+    Retry=receive {'$gen_cast',{make,C,_,_}=Q} -> Q after Timeout -> error(no_retry) end,
     ?assertNotEqual(element(3,Request),element(3,Retry)),Retry.
 
 assert_blocks(Reads,<<"request:",Id/binary>>,Expected) ->

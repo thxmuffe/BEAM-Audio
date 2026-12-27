@@ -229,7 +229,7 @@ Collection questions and watches retain their own routing rules.
 | Graph Watch | CLI and web UI request 5 s reports with leases of 10 s and 30 s respectively | The asker keeps the latest report per Device and renews while readers keep asking. Reading more often does not trigger a new report each time. |
 
 Coverage describes known Devices. A complete view of a connected component
-can miss a separate component. See [Device reads](../src/session/requests/ba_reads.erl),
+can miss a separate component. See [Device reads](../src/session/requests/swarm_reads.erl),
 [collection](../src/session/requests/ba_quiescence.erl),
 [graph assembly](../src/streams/ba_connection_map.erl) and
 [Watches](../src/session/requests/ba_watch.erl).

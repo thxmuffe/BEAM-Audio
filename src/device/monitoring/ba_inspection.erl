@@ -13,7 +13,7 @@ ask(Device,Read,Timeout) ->
     ok=valid_read(Read),
     case ba_authentication:device_id() of
         Device -> answer_read(Read,<<"local">>);
-        _ when Timeout>0 -> ba_reads:read(Device,Read,Timeout);
+        _ when Timeout>0 -> swarm_reads:read(Device,Read,Timeout);
         _ -> {error,timeout}
     end.
 
@@ -104,7 +104,7 @@ access(_,Requester) ->
         _ -> ba_requests:approve(inspect,Requester)
     end.
 
-%% ---- Reads of this Device by another (ba_reads carries them) ----
+%% ---- Reads of this Device by another (swarm_reads carries them) ----
 valid_read(#{<<"read">> := <<"joins">>,<<"before">> := B,<<"after_seq">> := A,<<"history_id">> := H}=R) when map_size(R)=:=4 ->
     true=ba_json:count(B) andalso B>0 andalso ba_json:count(A) andalso ba_hex:valid(H,16),ok;
 valid_read(#{<<"read">> := Type,<<"before">> := B}=R) when map_size(R)=:=2,(Type=:=<<"joins">> orelse Type=:=<<"streams">>) ->

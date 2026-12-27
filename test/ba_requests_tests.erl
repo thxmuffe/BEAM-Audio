@@ -10,7 +10,7 @@ only_reads_are_requests_test() ->
         #{<<"kind">> => <<"rename_request">>,<<"name">> => <<"Living room">>},
         #{<<"kind">> => <<"unknown">>}]].
 
-%% A read names what it reads (ba_reads); a log read is a bounded chunk.
+%% A read names what it reads (swarm_reads); a log read is a bounded chunk.
 reads_are_capabilities_or_bounded_log_chunks_test() ->
     Id=binary:copy(<<"A">>,32),
     ?assertEqual(ok,ba_requests:valid(#{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"capabilities">>,<<"metrics">> => true})),

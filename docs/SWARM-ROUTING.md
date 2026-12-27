@@ -29,7 +29,7 @@ Samples follow completion of each batch. The timers are set for 2,500 and
 **A.** The waiting map measured 227,432 bytes initially and 207,576 after
 retry. The 500 monitored worker processes reported 1,439,008 bytes combined,
 about 2.9 kB each. All original workers exited and every sampled timer was
-inactive at timeout. This case had no partial blocks. [ba_reads](../src/session/requests/ba_reads.erl)
+inactive at timeout. This case had no partial blocks. [swarm_reads](../src/session/requests/swarm_reads.erl)
 also holds received blocks while a reply is incomplete.
 
 **B.** The [table](../src/session/gossip/ba_gossip_table.erl) filters expired
@@ -101,7 +101,7 @@ answer block. Deleting it after the first block would break larger replies.
 
 | Location | What needs to survive |
 |---|---|
-| A, origin | [make and sign_own](../src/session/gossip/swarm_gossip.erl) consult prior values and revisions. The [reads server](../src/session/requests/ba_reads.erl) separately owns timers, callers and incomplete answers. Origin behaviour stays unchanged, including looped-back requests from A. |
+| A, origin | [make and sign_own](../src/session/gossip/swarm_gossip.erl) consult prior values and revisions. The [reads server](../src/session/requests/swarm_reads.erl) separately owns timers, callers and incomplete answers. Origin behaviour stays unchanged, including looped-back requests from A. |
 | B, relay | [keep and applied](../src/session/gossip/swarm_gossip_receive.erl) compare revisions before forwarding. Equal or older revisions cannot replace the first hop. A newer revision can. [send_answer](../src/session/gossip/swarm_gossip_send.erl) needs both endpoints and the request topic to recover that hop. |
 | C, responder | The Device handler consumes the validated payload. The reply handle binds the requester and request ID. C needs the same return lookup as B, including the case where the incoming hop is unavailable. |
 | Diagnostics | [trace_received](../src/session/gossip/ba_gossip_heard.erl) runs once when the private store accepts a new revision. Duplicates remain suppressed after the trace ring wraps. |
@@ -153,7 +153,7 @@ private entries pointed to A and B respectively.
 |---|---|
 | A → B → C → B → A | Signed capabilities arrived at A and updated the Device facts cache. |
 | Duplicate from another neighbour | One forward and one trace, even after 512 intervening traces evicted the initial trace. The answer used the first incoming neighbour. |
-| B disappears before C sends | A's timed retry used a fresh ID over a newly available direct A–C path. |
+| B disappears before C sends | A retried immediately over the new A–C path. The fixture dropped this attempt and the timed fallback succeeded. |
 | Final block delayed past retry | A held block zero. The delayed signed final block from the old attempt left the new attempt empty. Both new blocks returned through B and completed the original lookup. |
 | Older sender with unrelated topic and payload IDs | C found no matching return entry and used the newly available direct path to A. |
 
@@ -252,6 +252,42 @@ test. Initially the master config restored an existing Session after a
 creation error. Its link was opened on the phones before the error was
 caught. Both initial Inspectors were killed. Only the verified fresh
 Session contributed measurements. All temporary CLI Devices were stopped.
+
+## Retry after relay loss
+
+During the phone test [swarm_reads](../src/session/requests/swarm_reads.erl) scheduled one retry at
+2,500 ms from admission if the remaining budget exceeds that delay.
+It gives the retry a fresh wire ID, discards partial blocks and keeps the
+original deadline. A path_connected event triggered gossip repair alone. A locally accepted direct send skips relays
+and does not confirm delivery. In the phone test the direct retry used
+the last attempt, leaving about 4.5 seconds with no further send.
+
+A temporary variant of the three-peer gossip fixture removed B before C
+could return the first answer to A, then connected A and C at about 300 ms.
+It used real read and gossip handlers with simulated datagrams and a
+five-second capabilities read. For the early case the fixture injected
+the existing retry message after path_connected. One observation per case,
+in milliseconds from the start of the read.
+
+| Retry trigger | C sent answer | A finished |
+| --- | ---: | ---: |
+| Timer | 2504 | 2522 |
+| Direct path | 303 | 304 |
+| Timer, reply dropped | 2503 | 5001 timeout |
+| Direct path, reply dropped | 303 | 5001 timeout |
+
+This reproduces one sufficient cause of timeout. The phone trace lacks
+responder evidence to establish whether the direct request arrived.
+
+### Implemented retry policy
+
+A read started without a direct path can now retry once extra when its
+target becomes a connected neighbour, even after the timed retry.
+The read server checks local connectivity again and skips partial answers.
+Each attempt uses a new wire ID. The 2,500 ms fallback (when scheduled)
+and caller deadline stay at their original absolute times, so two attempts
+can be close together. The trigger uses connectivity at admission, not
+confirmation of the actual first hop. Only local fixtures have exercised it.
 
 ## Reproduce the local storage fixture
 

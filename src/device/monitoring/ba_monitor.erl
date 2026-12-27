@@ -123,4 +123,4 @@ local_row(Self,Metrics) ->
         undefined -> #{id => Self,local => true,state => idle,name => ba_device_label:local(Self)};
         _ -> #{id => Self,local => true,state => ok,capabilities => ba_session_device_handler:capabilities(Metrics)}
     end.
-read_capabilities(Peer,Metrics) -> ba_reads:read(Peer,#{<<"read">> => <<"capabilities">>,<<"metrics">> => Metrics =/= false},6000).
+read_capabilities(Peer,Metrics) -> swarm_reads:read(Peer,#{<<"read">> => <<"capabilities">>,<<"metrics">> => Metrics =/= false},6000).

@@ -17,7 +17,7 @@ run() ->
     Plain=ets:new(without_hop,Options),
     Base=ets:info(Table,memory),
     true=register(ba_gossip,self()),
-    {ok,Server}=ba_reads:start_link(),
+    {ok,Server}=swarm_reads:start_link(),
     Peer=swarm:peer(swarm:current(),C),
     Read=#{<<"read">> => <<"capabilities">>,<<"metrics">> => false},
     T=erlang:monotonic_time(millisecond),

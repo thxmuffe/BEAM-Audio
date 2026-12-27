@@ -65,7 +65,7 @@ summary_parallel_answers_are_preserved_test() ->
     ?assertEqual([{D,{ok,42}}],ba_session_report:parallel(fun(_) -> {ok,42} end,[D])).
 
 slow_operation_details_are_kept_in_summary_test() ->
-    D=#{<<"module">> => <<"ba_reads">>,<<"function">> => <<"read">>,
+    D=#{<<"module">> => <<"swarm_reads">>,<<"function">> => <<"read">>,
         <<"duration_ms">> => 900,<<"queue_before">> => 500},
     Row=#{<<"action">> => <<"runtime_stall">>,<<"reason">> => <<"operation">>,
           <<"at_ms">> => 1000,<<"details">> => D},

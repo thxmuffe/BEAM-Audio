@@ -62,7 +62,7 @@ frontends submit commands and display snapshots, without owning policy.
 reads and bounded log reads, including log validation and the chunk-size limit
 used by the Device API and CLI. Plain capabilities remain public within an
 authorized Session. `ba_inspection:ask/2` reads this Device or another.
-`ba_reads` asks another Device with a request record and
+`swarm_reads` asks another Device with a request record and
 collects its answer in signed blocks sent only to the requester. See the
 [CLI usage guide](cli/README.md#inspect-consent-and-log-downloads).
 
