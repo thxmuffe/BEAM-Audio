@@ -51,7 +51,7 @@ too_quiet(V) ->
 begin_round(Self) ->
     Id=ba_hex:random(16),
     Able=[D || #{author := D} <- ba_gossip:records(<<"calibrates">>)],
-    Members=lists:sublist([Self|lists:sort([D || D <- ba_direct_path:connected()--[Self],lists:member(D,Able)])],?MEMBERS),
+    Members=lists:sublist([Self|lists:sort([D || D <- swarm_direct_path:connected()--[Self],lists:member(D,Able)])],?MEMBERS),
     case join(Self,Id,Members) of
         ok -> ba_calibration_player:publish(Id,#{<<"members">> => Members});
         Error -> Error

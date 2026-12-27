@@ -1,13 +1,13 @@
 %% Session observation: public Device capabilities via Quiescence gossip.
 %% No audio subscription, hardware access or remote code execution.
--module(ba_monitor).
+-module(swarm_monitor).
 -export([snapshot/1,configure/2]).
 -ifdef(TEST).
 -export([reported_session/2]).
 -endif.
 -export([answer/1,encode/1,decode/3,valid_capabilities/1]).
 
-%% What this Device answers a Session-wide collection (ba_quiescence): its
+%% What this Device answers a Session-wide collection (swarm_collection): its
 %% graph report, or its name, with its capabilities for the Monitor.
 answer(monitor_graph) -> ba_device_report:report();
 answer(Kind) ->

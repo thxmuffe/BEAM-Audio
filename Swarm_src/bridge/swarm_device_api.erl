@@ -8,7 +8,7 @@
 %%   - read or action, what it does and its parameters: the /ai assistant's
 %%     tools (ba_assistant_tools), and whoever reads this file.
 %% The handlers follow, in the table's order: command/2.
--module(ba_device_api).
+-module(swarm_device_api).
 -export([request/1,commands/0,methods/1,readiness/1,readiness/2]).
 
 %% What the user allows, and everything that has a policy (always, ask or no).
@@ -253,13 +253,13 @@ command(session_graph_watch,#{<<"interval_ms">> := Interval,<<"lease_ms">> := Le
 command(measurements,R) -> ba_measurements:request(R,ba_measurement_sources);
 command(audio_diagnostics,#{<<"options">> := Options}=R) ->
     case maps:find(<<"device">>,R) of
-        {ok,Device} -> ba_monitor:configure(Device,Options);
+        {ok,Device} -> swarm_monitor:configure(Device,Options);
         error -> ba_audio_diagnostics:configure(Options)
     end;
 command(audio_diagnostics,_) -> {ok,ba_audio_diagnostics:options()};
 command(set_spatial,R) -> ba_calibration:request({place,R});
 command(calibration_results,_) -> ba_calibration:request(results);
-command(session_report,R) -> ba_session_report:collect(R);
+command(session_report,R) -> swarm_session_report:collect(R);
 command(inspect,#{<<"device">> := Device,<<"streams_before">> := B}) ->
     ba_inspection:ask(Device,#{<<"read">> => <<"streams">>,<<"before">> => B});
 command(inspect,#{<<"device">> := Device,<<"joins_before">> := B}=R) ->
@@ -366,7 +366,7 @@ command(rename_session,#{<<"name">> := Name}) -> ba_session_operations:rename(Na
 command(invitation,_) -> remember_link(ba_session:invite(null));
 command(join_session,#{<<"invitation">> := Link}=R) ->
     case ba_join:join(Link,maps:get(<<"reception">>,R,undefined)) of
-        ok -> ba_saved_sessions:link(Link),ok;
+        ok -> swarm_saved_sessions:link(Link),ok;
         Other -> Other
     end;
 command(leave_session,_) -> ba_join:leave();
@@ -376,11 +376,11 @@ command(create_session,#{<<"name">> := Name,<<"receptions">> := Receptions}=R) -
         ok ->
             %% The Session said its name before its link was saved.
             _=try {ok,Link}=remember_link(ba_session:invite(null)),{_,I}=ba_invitation:parse_invitation(Link),
-                ba_saved_sessions:touch(maps:get(<<"session">>,I),Name) catch _:_ -> ok end,ok;
+                swarm_saved_sessions:touch(maps:get(<<"session">>,I),Name) catch _:_ -> ok end,ok;
         Other -> Other
     end;
 command(forget_saved_session,#{<<"entry">> := Session}) ->
-    case ba_saved_sessions:forget_session(Session) of
+    case swarm_saved_sessions:forget_session(Session) of
         ok -> ba_sessions:forget(Session);
         Error -> Error
     end;
@@ -404,7 +404,7 @@ command(network_changed,R) ->
     case Reconnect of
         true ->
             ok=ba_reception_sup:network_changed(),
-            ok=ba_direct_path:network_changed(),
+            ok=swarm_direct_path:network_changed(),
             ok=ba_clock:network_changed(),
             [gen_server:cast(P,network_changed) || P <- ba_session_scope:all(ba_stream_host)],ok;
         false -> ok
@@ -424,7 +424,7 @@ command(audio_engine_refresh,R) ->
 %% The CLI only
 command(monitor,R) ->
     Options=maps:with([<<"die_off_ms">>,<<"t_max_ms">>,<<"levels">>,<<"peer_limit">>,<<"full_graph">>],R),
-    {ok,ba_monitor:snapshot(Options#{metrics => maps:get(<<"metrics">>,R,false)})};
+    {ok,swarm_monitor:snapshot(Options#{metrics => maps:get(<<"metrics">>,R,false)})};
 command(session_devices,R) ->
     case swarm:ask(devices,#{idle_ms => maps:get(<<"die_off_ms">>,R,2000),timeout_ms => maps:get(<<"t_max_ms">>,R,10000)}) of
         {ok,Known} -> {ok,[Row#{id => swarm:peer_id(Peer)} || {Peer,Row} <- Known]};
@@ -461,7 +461,7 @@ submit_audio_control(#{<<"control">> := Control,<<"enabled">> := Desired},Id)
     end;
 submit_audio_control(_,_) -> {error,invalid_audio_control}.
 
-remember_link({ok,Link}=Result) when is_binary(Link) -> ba_saved_sessions:link(Link),Result;
+remember_link({ok,Link}=Result) when is_binary(Link) -> swarm_saved_sessions:link(Link),Result;
 remember_link(Result) -> Result.
 
 %% The key with this name on the wire; any other name is an invalid request.

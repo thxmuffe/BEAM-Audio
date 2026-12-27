@@ -5,7 +5,7 @@ identifies a role within its owner. See the [supervision tree](DESIGN.md#71-proc
 
 | Owner | Processes and state | Lifetime |
 |---|---|---|
-| Device | `ba_settings`, `ba_device_config`, `ba_saved_sessions`, identity, permission and publication groups, `ba_local_graph`, `ba_stall` | Shared across tabs |
+| Device | `ba_settings`, `ba_device_config`, `swarm_saved_sessions`, identity, permission and publication groups, `ba_local_graph`, `ba_stall` | Shared across tabs |
 | Device | `ba_reception_sup` and connections by URL, `ba_sessions_sup`, `ba_sessions`, `ba_session_trees_sup` | Closing one tab leaves the others running |
 | Device | `ba_audio_device`, native control port or socket, physical I/O | Connection opens with the first Session controller and closes with the last |
 | Tab | `ba_session_sup`, `ba_gossip_store`, `ba_reception`, `ba_join` | Exists even for a blank tab |

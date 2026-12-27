@@ -21,7 +21,7 @@ refused_test() ->
 %% Owner tools include inspection and mutation.
 index_test() ->
     Methods=[M || {M,_,_,_} <- ba_assistant_tools:index()],
-    ?assertEqual([],Methods--ba_device_api:methods(owner)),
+    ?assertEqual([],Methods--swarm_device_api:methods(owner)),
     [?assert(lists:member(M,Methods)) || M <- [<<"manual">>,<<"audio_streams">>,<<"config">>,<<"output_correction">>]],
     ?assertEqual(length(Methods),length(lists:usort(Methods))),
     #{<<"instructions">> := I,<<"tools">> := [_,_]}=ba_assistant_tools:spec(),
@@ -34,15 +34,17 @@ measurement_changes_require_owner_test() ->
     ?assertEqual({error,<<"owner_only">>},
                  ba_assistant_tools:run(call(<<"inspect">>,#{<<"log">> => <<"runtime.log">>},false))).
 
-log_summary_test() ->
+log_summary_test() -> log_summary(<<"ba_media_session">>),log_summary(<<"swarm_reads">>).
+log_summary(Module) ->
+    File= <<Module/binary,".erl:41">>,
     Params=#{<<"device">> => <<"phone">>,<<"log">> => <<"runtime.log">>},
     Read=fun
         (#{<<"offset">> := 808,<<"length">> := 8192,<<"version">> := <<"v">>}) ->
-            {ok,#{<<"data">> => base64:encode(<<"ba_media_session badmatch SECRET ba_media_session.erl:41">>)}};
+            {ok,#{<<"data">> => base64:encode(<<Module/binary," badmatch SECRET ",File/binary>>)}};
         (P) when P=:=Params -> {ok,#{<<"eof">> => false,<<"size">> => 9000,<<"version">> => <<"v">>}}
     end,
-    Expected=#{<<"reason">> => <<"badmatch">>,<<"module">> => <<"ba_media_session">>,
-               <<"frames">> => [<<"ba_media_session.erl:41">>]},
+    Expected=#{<<"reason">> => <<"badmatch">>,<<"module">> => Module,
+               <<"frames">> => [File]},
     ?assertEqual({ok,#{<<"errors">> => [Expected]}},ba_assistant_log:read(Params,Read)),
     ?assertEqual({error,<<"refused">>},ba_assistant_log:read(Params,fun(_) -> {error,<<"refused">>} end)),
     ?assertEqual({error,<<"unsupported_log">>},ba_assistant_log:read(Params#{<<"log">> := <<"other">>},Read)).

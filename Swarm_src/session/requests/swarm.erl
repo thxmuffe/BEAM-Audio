@@ -27,7 +27,7 @@ peer_id({peer,_,Id}) -> Id.
 %% Peer: one terminal event. The local Ref survives the read's wire-level retry.
 %% Keep the blocking adapter off the caller's mailbox and in the peer's scope.
 -spec request(peer(),read,map()) -> {ok,reference()};
-             (swarm(),ba_quiescence:kind(),#{idle_ms := pos_integer(),timeout_ms := pos_integer(),
+             (swarm(),swarm_collection:kind(),#{idle_ms := pos_integer(),timeout_ms := pos_integer(),
                                              until => pos_integer() | neighbours | infinity}) -> {ok,reference()}.
 request({peer,{swarm,Scope},Id}=Peer,read,Read) ->
     Owner=self(),Ref=make_ref(),
@@ -42,11 +42,11 @@ request({peer,{swarm,Scope},Id}=Peer,read,Read) ->
     {ok,Ref};
 request({swarm,Scope}=Swarm,Question,#{idle_ms := Idle,timeout_ms := Max}=Options)
         when is_integer(Idle),Idle>0,is_integer(Max),Max>0 ->
-    true=Max=<ba_quiescence:max_ms(),
+    true=Max=<swarm_collection:max_ms(),
     Owner=self(),Ref=make_ref(),
     spawn_link(fun() ->
         Result=try ba_session_scope:run(Scope,fun() ->
-                ba_quiescence:collect(Question,Idle,Max,maps:get(until,Options,infinity)) end)
+                swarm_collection:collect(Question,Idle,Max,maps:get(until,Options,infinity)) end)
             catch _:_ -> {error,unavailable} end,
         Done=case Result of
             {ok,Rows} ->

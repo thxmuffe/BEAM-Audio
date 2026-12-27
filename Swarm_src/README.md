@@ -54,7 +54,7 @@ the VM. It creates a new directory and identity and starts idle. The test owns
 the directory and its cleanup.
 `ba_join:create/3`, `join/1` and `leave/0` control participation; `ba_session:ban/2` and
 `forget/1` act on another Device. Membership provides
-`request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `ba_device_api`;
+`request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `swarm_device_api`;
 frontends submit commands and display snapshots, without owning policy.
 
 `ba_inspection` owns the shared Inspect approval for local/remote capability

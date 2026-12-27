@@ -10,7 +10,7 @@
 -endif.
 
 %% The published sections a report is made of (changed_fields/1).
--define(SECTIONS,[ba_membership_state,ba_direct_path_state,ba_gossip_graph_state,ba_rating_state,
+-define(SECTIONS,[ba_membership_state,swarm_direct_path_state,ba_gossip_graph_state,ba_rating_state,
                   ba_clock_graph_state,ba_stream_host_state,ba_audio_connection_stats,ba_audio_handler_state]).
 -define(SPEAKER_COUNTERS,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"late_share">>,<<"missing_frames">>,<<"jumps">>,
                           <<"longest_run_ms">>,<<"retry_requests">>,<<"recovered">>,<<"standby_recovered">>,
@@ -61,8 +61,8 @@ changed_fields(ba_membership_state) ->
     Status=case section(ba_membership_state) of #{status := S} -> S;_ -> #{} end,
     #{<<"device">> => maps:get(id,Status,remove),<<"session">> => maps:get(session,Status,remove),
       <<"neighbours">> => maps:get(neighbours,Status,[])};
-changed_fields(ba_direct_path_state) ->
-    #{<<"direct">> => lists:sort([Peer || {Peer,#{state := connected,neighbour := true}} <- maps:to_list(section(ba_direct_path_state))])};
+changed_fields(swarm_direct_path_state) ->
+    #{<<"direct">> => lists:sort([Peer || {Peer,#{state := connected,neighbour := true}} <- maps:to_list(section(swarm_direct_path_state))])};
 changed_fields(ba_gossip_graph_state) ->
     G=section(ba_gossip_graph_state),
     Traffic=case maps:find(transport,G) of {ok,T} -> wire(T);error -> remove end,

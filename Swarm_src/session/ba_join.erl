@@ -49,7 +49,7 @@ init([]) ->
     Initial=#{state => idle,remembered => Saved,connection_state => idle},
     case Saved of
         #{config := #{mode := join},session := Session} ->
-            case ba_saved_sessions:forgotten(Session) of
+            case swarm_saved_sessions:forgotten(Session) of
                 true -> publish(Initial);
                 false -> publish(Initial#{state := starting})
             end;
@@ -161,7 +161,7 @@ on_info(cleanup,S) ->
 on_info({'DOWN',Ref,process,_,_},#{monitor := Ref}=S) -> {noreply,stop(S,runtime_down)};
 on_info(_,S) -> {noreply,S}.
 restore_saved(#{remembered := #{config := Config}=Saved}=S) ->
-    case ba_saved_sessions:forgotten(maps:get(session,Saved,undefined)) of
+    case swarm_saved_sessions:forgotten(maps:get(session,Saved,undefined)) of
         true -> {noreply,forget(S)};
         false -> restore(Config,S)
     end;

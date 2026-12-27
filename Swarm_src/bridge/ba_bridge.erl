@@ -45,7 +45,7 @@ file_log() ->
     end.
 
 %% An embedded host can call request/1 without emulating terminal I/O.
-%% The single gate for app windows: the page's commands (ba_device_api's list)
+%% The single gate for app windows: the page's commands (swarm_device_api's list)
 %% and those the native host itself sends (network_changed, view_active).
 request(JSON) when is_binary(JSON) ->
     Request=try json:decode(JSON) catch _:_ -> #{} end,
@@ -65,7 +65,7 @@ request(JSON) -> request(iolist_to_binary(JSON)).
 
 dispatch(Request) ->
     %% The page's commands and the native host's own; never the CLI's.
-    Allowed=lists:member(maps:get(<<"method">>,Request,<<"snapshot">>),ba_device_api:methods(host)),
+    Allowed=lists:member(maps:get(<<"method">>,Request,<<"snapshot">>),swarm_device_api:methods(host)),
     Reply=try case Allowed of
               true -> ba_sessions:request(Request);
               false -> maps:merge(#{<<"error">> => <<"Unsupported command.">>},maps:with([<<"request_id">>],Request))

@@ -337,7 +337,7 @@ scope, or pass a scope ID from `list_sessions` to select it explicitly.
 
 The existing owner-local socket, instance check, Session router and Device
 argument/privilege/consent validation are reused. A new command declared by
-`ba_device_api:commands/0` is automatically callable without another CLI parser
+`swarm_device_api:commands/0` is automatically callable without another CLI parser
 or wrapper. That table lists each command once, with who may send it (app
 window, native host, or the CLI only), whether it reads or acts, what it does
 and its parameters; the handlers follow it in the same order. This is a JSON adapter to that API, not reflection over Erlang
@@ -728,7 +728,7 @@ names. `ready` does not require a future Source for a speaker-only Device.
 poll intervals; on a speaker, packets reaching the native engine for a playing
 subscription. Digital silence
 can satisfy streaming; counters never establish audible sound or physical
-speaker alignment. Readiness and progress predicates live in `ba_device_api`,
+speaker alignment. Readiness and progress predicates live in `swarm_device_api`,
 shared with app bridges. Polling limits query load; it does not replace readiness
 with a guessed pause. Timeouts return nonzero status and bounded membership,
 Reception, clock, capability/error and progress details. A single local request is

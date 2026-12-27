@@ -14,10 +14,10 @@ init([]) ->
           #{id => ba_published_state,start => {pg,start_link,[ba_published_state]}},
           #{id => ba_local_graph,start => {ba_local_graph,start_link,[]}},
           #{id => ba_device_config,start => {ba_device_config,start_link,[]}},
-          #{id => ba_saved_sessions,start => {ba_saved_sessions,start_link,[]}},
+          #{id => swarm_saved_sessions,start => {swarm_saved_sessions,start_link,[]}},
           #{id => ba_reception_sup,start => {ba_reception_sup,start_link,[]},type => supervisor,shutdown => infinity},
           #{id => ba_audio_device,start => {ba_audio_device,start_link,[]}},
           #{id => ba_join_history,start => {ba_join_history,start_link,[]}},
           #{id => ba_collection_limits,start => {ba_collection_limits,start_link,[]}},
-          #{id => ba_sessions_sup,start => {ba_sessions_sup,start_link,[ba_device_api]},type => supervisor,shutdown => infinity},
+          #{id => ba_sessions_sup,start => {ba_sessions_sup,start_link,[swarm_device_api]},type => supervisor,shutdown => infinity},
           #{id => ba_stall,start => {ba_stall,start_link,[]}}]}}.

@@ -2,23 +2,23 @@
 -include_lib("eunit/include/eunit.hrl").
 -define(S,<<"0123456789ABCDEF0123456789ABCDEF">>).
 
-sync() -> _=ba_saved_sessions:list(),ok.
+sync() -> _=swarm_saved_sessions:list(),ok.
 fixture(F) ->
     Old=os:getenv("BA_STATE_DIR"),os:unsetenv("BA_STATE_DIR"),
     {ok,Graph}=ba_local_graph:start_link(),
-    {ok,_}=ba_settings:start_link(),{ok,_}=ba_saved_sessions:start_link(),
+    {ok,_}=ba_settings:start_link(),{ok,_}=swarm_saved_sessions:start_link(),
     try F() after
         unlink(Graph),exit(Graph,shutdown),
-        [try gen_server:stop(P) catch exit:_ -> ok end || P <- [ba_saved_sessions,ba_settings]],
+        [try gen_server:stop(P) catch exit:_ -> ok end || P <- [swarm_saved_sessions,ba_settings]],
         case Old of false -> ok;_ -> os:putenv("BA_STATE_DIR",Old) end
     end.
 
 %% Forgetting is the person's choice and removes the whole entry.
 forget_removes_the_entry_test() -> fixture(fun() ->
-    ba_saved_sessions:link(invite()),sync(),
-    ok=ba_saved_sessions:forget_session(session()),
-    ?assertNot(maps:is_key(session(),maps:get(sessions,ba_saved_sessions:list()))),
-    ?assertEqual({error,unknown_session},ba_saved_sessions:forget_session(session()))
+    swarm_saved_sessions:link(invite()),sync(),
+    ok=swarm_saved_sessions:forget_session(session()),
+    ?assertNot(maps:is_key(session(),maps:get(sessions,swarm_saved_sessions:list()))),
+    ?assertEqual({error,unknown_session},swarm_saved_sessions:forget_session(session()))
 end).
 
 %% Settings written when Devices were saved lose them; the Session's name, link and last remain.
@@ -26,31 +26,31 @@ old_devices_are_dropped_test() -> fixture(fun() ->
     Session=session(),
     ok=ba_settings:put(saved_sessions,#{sessions => #{Session => #{link => null,last => 0,devices => #{<<"x">> => member},name => <<"Old">>}},
                                         names => #{<<"x">> => <<"Old">>}}),
-    gen_server:stop(ba_saved_sessions),{ok,_}=ba_saved_sessions:start_link(),
-    ?assertEqual(#{sessions => #{Session => #{link => null,last => 0,name => <<"Old">>}}},ba_saved_sessions:list()),
-    ba_saved_sessions:touch(Session,<<"New">>),sync(),
-    #{sessions := #{Session := #{last := Last,name := <<"New">>}}}=ba_saved_sessions:list(),
+    gen_server:stop(swarm_saved_sessions),{ok,_}=swarm_saved_sessions:start_link(),
+    ?assertEqual(#{sessions => #{Session => #{link => null,last => 0,name => <<"Old">>}}},swarm_saved_sessions:list()),
+    swarm_saved_sessions:touch(Session,<<"New">>),sync(),
+    #{sessions := #{Session := #{last := Last,name := <<"New">>}}}=swarm_saved_sessions:list(),
     ?assert(Last>0)
 end).
 
 %% A restored worker's update is not the person's Join: it never recreates the entry.
 forget_survives_background_update_test() -> fixture(fun() ->
-    ba_saved_sessions:link(invite()),sync(),
-    ok=ba_saved_sessions:forget_session(session()),
-    ba_saved_sessions:touch(session(),<<"New">>),sync(),
-    ?assertNot(maps:is_key(session(),maps:get(sessions,ba_saved_sessions:list()))),
-    gen_server:stop(ba_saved_sessions),{ok,_}=ba_saved_sessions:start_link(),
-    ba_saved_sessions:touch(session(),<<"New">>),sync(),
-    ?assert(ba_saved_sessions:forgotten(session())),
-    ?assertNot(maps:is_key(session(),maps:get(sessions,ba_saved_sessions:list())))
+    swarm_saved_sessions:link(invite()),sync(),
+    ok=swarm_saved_sessions:forget_session(session()),
+    swarm_saved_sessions:touch(session(),<<"New">>),sync(),
+    ?assertNot(maps:is_key(session(),maps:get(sessions,swarm_saved_sessions:list()))),
+    gen_server:stop(swarm_saved_sessions),{ok,_}=swarm_saved_sessions:start_link(),
+    swarm_saved_sessions:touch(session(),<<"New">>),sync(),
+    ?assert(swarm_saved_sessions:forgotten(session())),
+    ?assertNot(maps:is_key(session(),maps:get(sessions,swarm_saved_sessions:list())))
 end).
 
 explicit_link_remembers_a_forgotten_session_test() -> fixture(fun() ->
     Link=invite(),Session=session(),
-    ba_saved_sessions:link(Link),sync(),ok=ba_saved_sessions:forget_session(Session),
-    ba_saved_sessions:link(Link),sync(),
-    ?assertNot(ba_saved_sessions:forgotten(Session)),
-    ?assertEqual(Link,maps:get(link,maps:get(Session,maps:get(sessions,ba_saved_sessions:list()))))
+    swarm_saved_sessions:link(Link),sync(),ok=swarm_saved_sessions:forget_session(Session),
+    swarm_saved_sessions:link(Link),sync(),
+    ?assertNot(swarm_saved_sessions:forgotten(Session)),
+    ?assertEqual(Link,maps:get(link,maps:get(Session,maps:get(sessions,swarm_saved_sessions:list()))))
 end).
 
 %% A fixed invitation; its Session is session().

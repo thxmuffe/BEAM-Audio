@@ -589,7 +589,7 @@ def local_device():
 
 
 def summary(via, start, end, device):
-    """The Devices summarize themselves (ba_session_report); the /ai assistant and the MCP server ask for the same."""
+    """The Devices summarize themselves (swarm_session_report); the /ai assistant and the MCP server ask for the same."""
     via = via or local_device()
     if not via:
         sys.exit("No running local Device is in a Session. Start one, or supply --devicename.")

@@ -60,7 +60,7 @@ the packet, value or other metadata. Audit those dependencies first.
 The signed request was 377 bytes, 441 sealed directly and 498 sealed for
 relay. A separate signed 720-byte answer block at index 31 measured 1,039,
 1,103 and 1,160 bytes respectively. That leaves **40 bytes** inside the
-[1,200-byte limit](../Swarm_src/network/ba_direct_path.erl) for a relayed full block.
+[1,200-byte limit](../Swarm_src/network/swarm_direct_path.erl) for a relayed full block.
 These sizes exclude lower transport headers.
 
 Heap estimates use `erts_debug:size/1` times word size. ETS figures use the
@@ -321,7 +321,7 @@ once, so times include some load.
   to 2 seconds. Four runs took 8.6 to 10.1 seconds in all.
 - **Two setups that wait for each other.** An old, half-finished path can remain
   on the controlling side (the smaller Device ID). When the other side starts
-  afresh, its setup answers nothing (`to` null), and `ba_direct_path:answer/3`
+  afresh, its setup answers nothing (`to` null), and `swarm_direct_path:answer/3`
   ignored it because the controller has no remote credentials yet. Neither side
   sent again until the 12-second setup deadline. This also happened when B leaves
   properly: 5.2 to 5.9 seconds in the 6 runs with the leftover on that side, 2.0

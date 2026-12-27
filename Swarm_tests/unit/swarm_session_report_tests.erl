@@ -1,4 +1,4 @@
--module(ba_session_report_tests).
+-module(swarm_session_report_tests).
 -include_lib("eunit/include/eunit.hrl").
 
 run(From,To,Status,Missing) ->
@@ -40,7 +40,7 @@ merge_test() ->
     ok=ba_device_summary:validate(ba_cose:decode(ba_cose:encode(V))),
     ?assertException(error,_,ba_device_summary:validate(V#{<<"now">> := binary:copy(<<"a">>,20000)})),
     D=fun(N) -> #{name => N,id => N} end,
-    R=ba_session_report:merge([{D(<<"Calm">>),{ok,V#{<<"playback">> := ba_device_summary:playback([],0,1)}}},{D(<<"Bad">>),{ok,V}},
+    R=swarm_session_report:merge([{D(<<"Calm">>),{ok,V#{<<"playback">> := ba_device_summary:playback([],0,1)}}},{D(<<"Bad">>),{ok,V}},
                                {D(<<"Gone">>),{error,timeout}}],3,0,100000),
     ?assertMatch(#{devices := [#{name := <<"Bad">>,<<"changes">> := 1,<<"join">> := #{<<"target">> := 7,<<"most_possible">> := 2,<<"started">> := _}},#{name := <<"Calm">>}],
                    not_answered := [#{name := <<"Gone">>,error := timeout}],faults_left_out := 0,changes_left_out := 0,
@@ -49,11 +49,11 @@ merge_test() ->
                    devices_requested := 3,devices_answered := 2},maps:get(coverage,R)),
     ?assert(is_binary(iolist_to_binary(json:encode(R)))),
     ok=ba_inspection:valid_read(#{<<"read">> => <<"summary">>,<<"from_ms">> => 1,<<"to_ms">> => 2}),
-    ?assertEqual({error,invalid_request},ba_session_report:collect(#{<<"minutes">> => 121})).
+    ?assertEqual({error,invalid_request},swarm_session_report:collect(#{<<"minutes">> => 121})).
 
 summary_workers_end_with_their_collector_test() ->
     Test=self(),
-    Collector=spawn(fun() -> ba_session_report:parallel(fun(_) ->
+    Collector=spawn(fun() -> swarm_session_report:parallel(fun(_) ->
         Test!{summary_worker,self()},receive wait -> {ok,#{}} end
     end,[#{id => <<"a">>},#{id => <<"b">>}]) end),
     Workers=[receive {summary_worker,P} -> {P,monitor(process,P)} after 1000 -> error(no_worker) end || _ <- [1,2]],
@@ -62,7 +62,7 @@ summary_workers_end_with_their_collector_test() ->
 
 summary_parallel_answers_are_preserved_test() ->
     D=#{id => <<"a">>},
-    ?assertEqual([{D,{ok,42}}],ba_session_report:parallel(fun(_) -> {ok,42} end,[D])).
+    ?assertEqual([{D,{ok,42}}],swarm_session_report:parallel(fun(_) -> {ok,42} end,[D])).
 
 slow_operation_details_are_kept_in_summary_test() ->
     D=#{<<"module">> => <<"swarm_reads">>,<<"function">> => <<"read">>,

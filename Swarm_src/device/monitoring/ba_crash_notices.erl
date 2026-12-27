@@ -42,7 +42,9 @@ notice(_) -> none.
 own_supervisor({global,{ba_session,_,_,Name}}) -> own_name(Name);
 own_supervisor({_,Name}) -> own_name(Name);
 own_supervisor(Name) -> own_name(Name).
-own_name(Name) when is_atom(Name) -> lists:prefix("ba_",atom_to_list(Name));
+own_name(Name) when is_atom(Name) ->
+    Text=atom_to_list(Name),
+    lists:prefix("ba_",Text) orelse lists:prefix("swarm_",Text);
 own_name(_) -> false.
 abnormal(normal) -> false;
 abnormal(shutdown) -> false;

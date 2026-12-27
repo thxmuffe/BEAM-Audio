@@ -36,7 +36,7 @@ collect_session(Idle,Max,Limit) ->
 partial() ->
     case ba_join:published() of
         #{session := #{state := authorized}=Status} ->
-            #{graph := Rows,devices := Present}=ba_quiescence:partial(),
+            #{graph := Rows,devices := Present}=swarm_collection:partial(),
             case merge([Snap || #{snapshot := Snap} <- Rows]) of
                 {ok,Graph} -> {ok,assemble(Graph,[{Id,Name} || #{id := Id,name := Name} <- Present],Status)};
                 Error -> Error
@@ -44,12 +44,12 @@ partial() ->
         _ -> {error,no_authorized_membership}
     end.
 
-%% The graph the Devices of a Watch (ba_watch) have reported so far, with this Device's own report;
+%% The graph the Devices of a Watch (swarm_watch) have reported so far, with this Device's own report;
 %% asking again keeps the Watch going. Names are the caller's to add.
 watched(Interval,Lease) ->
     case {ba_join:published(),ba_device_report:snapshot()} of
         {#{session := #{state := authorized}=Status},{ok,#{<<"session">> := Session}=Own}} ->
-            Reports=ba_watch:rows(ba_watch:ask(Interval,Lease,Session)),
+            Reports=swarm_watch:rows(swarm_watch:ask(Interval,Lease,Session)),
             case merge([Own|[Report || {_,Report,_} <- Reports]]) of
                 {ok,Graph} -> {ok,assemble(Graph,[],Status)};
                 Error -> Error

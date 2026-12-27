@@ -2,7 +2,7 @@
 %% it until its lease ends and keeps nothing else; an asker renews its Watch while somebody keeps
 %% asking. Every Device reports its graph each interval, and the asker keeps the newest report of
 %% each where anybody can read it. The delay Watch is ba_delay_watch.
--module(ba_watch).
+-module(swarm_watch).
 -behaviour(gen_server).
 -export([start_link/0,valid/1,watched/3,answer/4,ask/3,rows/1,renew/5]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
@@ -63,7 +63,7 @@ handle_cast({answer,Author,Id,N,#{<<"data">> := Data,<<"more">> := More}},
         _ -> {Now,#{}}
     end,
     Block=Seen#{N => {Data,More}},
-    case ba_quiescence:complete_report(Block,Author,maps:get(session,maps:get(Id,Asking))) of
+    case swarm_collection:complete_report(Block,Author,maps:get(session,maps:get(Id,Asking))) of
         {ok,Report} -> ets:insert(Table,{Key,Report,Now}),{noreply,S#{blocks := maps:remove(Key,Blocks)}};
         _ -> {noreply,S#{blocks := Blocks#{Key => {First,Block}}}}
     end;
@@ -87,7 +87,7 @@ handle_info({report,{Asker,Id}=Key},#{held := Held}=S) ->
         {ok,#{until := Until,interval := Interval}} ->
             case erlang:system_time(millisecond)<Until of
                 true ->
-                    ba_quiescence:report(Asker,Id,monitor_graph,Until),
+                    swarm_collection:report(Asker,Id,monitor_graph,Until),
                     erlang:send_after(Interval,self(),{report,Key}),{noreply,S};
                 false -> {noreply,S#{held := maps:remove(Key,Held)}}
             end;

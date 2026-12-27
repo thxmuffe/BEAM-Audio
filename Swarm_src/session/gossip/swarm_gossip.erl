@@ -109,7 +109,7 @@ sign_revision(Subject,Topic,Value,Via,Rev,#{id := Id,context := C,private := Pri
             end,
             case ba_gossip_record:delivery(Definition) of
                 river -> case ba_gossip_river:should_forward(Record,Definition) of
-                    true -> ba_gossip_river:push(Definition,published,Record,ba_direct_path:connected(),Ready);
+                    true -> ba_gossip_river:push(Definition,published,Record,swarm_direct_path:connected(),Ready);
                     false -> Ready
                 end;
                 neighbours -> swarm_gossip_send:broadcast(neighbour,undefined,Record,Ready),Ready;
@@ -129,9 +129,9 @@ renew_own(Topic,Seen,#{id := Id,records := R}=S) ->
     end.
 
 handle_cast(Message,#{context := C}=S) when C=/=undefined ->
-    case ba_gossip_work:cast(Message) of
+    case swarm_gossip_work:cast(Message) of
         immediate -> handle_cast_now(Message,S);
-        Class -> {noreply,ba_gossip_work:put(Class,{cast,Message},S)}
+        Class -> {noreply,swarm_gossip_work:put(Class,{cast,Message},S)}
     end;
 handle_cast(Message,S) -> handle_cast_now(Message,S).
 
@@ -208,8 +208,8 @@ handle_cast_now(_,S) -> {noreply,S}.
 handle_info({timeout,Ref,expire_read_routes},#{read_routes := Routes}=S) ->
     {noreply,S#{read_routes := swarm_read_routes:expire(Routes,Ref,utc())}};
 handle_info({timeout,Ref,gossip_bulk},S) ->
-    case ba_gossip_work:tick(Ref,S) of
-        {ok,Next} -> {noreply,ba_gossip_work:schedule(bulk_batch(4,Next))};
+    case swarm_gossip_work:tick(Ref,S) of
+        {ok,Next} -> {noreply,swarm_gossip_work:schedule(bulk_batch(4,Next))};
         {stale,Next} -> {noreply,Next}
     end;
 handle_info(flush_outbox,#{outbox := Box}=S) ->
@@ -233,7 +233,7 @@ handle_info({forward,Packet},#{deferred := Pending,river_packets := Index,record
     case maps:find(Packet,Index) of
         {ok,Key={Author,_,Topic}} when not is_map_key(Author,B),Peers=/=[] ->
             Record=maps:get(Key,R),
-            Connected=ba_direct_path:connected(),
+            Connected=swarm_direct_path:connected(),
             [swarm_gossip_send:send_copies(river,forwarded,Record,[P || P <- Peers,lists:member(P,Connected)],S)
                 || ba_gossip_river:should_forward(Record,ba_gossip_record:topic(Topic))];
         _ -> ok
@@ -241,9 +241,9 @@ handle_info({forward,Packet},#{deferred := Pending,river_packets := Index,record
     {noreply,S#{deferred := Rest}};
 handle_info(repair,S) ->
     erlang:send_after(10000,self(),repair),
-    {noreply,ba_gossip_work:put(repair,repair,S)};
+    {noreply,swarm_gossip_work:put(repair,repair,S)};
 handle_info(publish_counters,S) ->
-    ba_published_state:publish(ba_gossip_graph_state,(graph_state())#{scheduling => ba_gossip_work:stats(S),synchronization => ba_gossip_river:synchronization(S)}),
+    ba_published_state:publish(ba_gossip_graph_state,(graph_state())#{scheduling => swarm_gossip_work:stats(S),synchronization => ba_gossip_river:synchronization(S)}),
     erlang:send_after(1000,self(),publish_counters),{noreply,S};
 handle_info({reception_delivery,_,Peer,Delivered},S) ->
     {noreply,try swarm_gossip_receive:datagram(reception,Peer,base64:decode(Delivered),S)
@@ -268,7 +268,7 @@ handle_info(_,S) -> {noreply,S}.
 
 bulk_batch(0,S) -> S;
 bulk_batch(N,S) ->
-    case ba_gossip_work:take(S) of
+    case swarm_gossip_work:take(S) of
         empty -> S;
         {drop,Next} -> bulk_batch(N-1,Next);
         {work,{cast,Message},Next} ->

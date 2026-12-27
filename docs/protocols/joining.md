@@ -5,7 +5,7 @@ neighbours. Message layers and keys are in [PROTOCOLS.md](../PROTOCOLS.md).
 Code: [ba_join](../../Swarm_src/session/ba_join.erl),
 [ba_session](../../Swarm_src/session/ba_session.erl),
 [ba_neighbours](../../Swarm_src/session/ba_neighbours.erl),
-[ba_direct_path](../../Swarm_src/network/ba_direct_path.erl).
+[swarm_direct_path](../../Swarm_src/network/swarm_direct_path.erl).
 
 ## What a Device needs
 
@@ -20,7 +20,7 @@ own join certificate, and every record it writes carries it.
 2. **Ask Reception for contacts.** One lookup per search names up to 8
    Devices that are in the mailbox now. Reception sees the mailbox, never
    the secret or a record.
-3. **Probe** (`ba_direct_path`). For each contact, the two Devices exchange
+3. **Probe** (`swarm_direct_path`). For each contact, the two Devices exchange
    ICE setup (`path` records) through Reception and try a direct path. The
    Device with the smaller ID controls ICE. On a first join at the default
    target of 7, three contacts are probed together.

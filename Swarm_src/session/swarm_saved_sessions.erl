@@ -1,7 +1,7 @@
 %% Device-local memory of Sessions: each one's name, invitation link and when
 %% this Device last took part. Devices are not remembered here (no list):
 %% who is in a Session, and who is banned, is known only while it runs.
--module(ba_saved_sessions).
+-module(swarm_saved_sessions).
 -behaviour(gen_server).
 -export([start_link/0,view/0,list/0,touch/2,link/1,forget_session/1,forgotten/1]).
 -export([load_profile/2,save_profile/3]).

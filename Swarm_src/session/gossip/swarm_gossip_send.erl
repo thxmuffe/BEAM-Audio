@@ -11,11 +11,11 @@
 utc() -> erlang:system_time(millisecond).
 
 send_datagram(Peer,Packet) ->
-    counted_send(ba_direct_path:send(Peer,Packet),Packet,Peer).
+    counted_send(swarm_direct_path:send(Peer,Packet),Packet,Peer).
 %% A direct attempt whose failure is expected, because a fallback follows (a relay
 %% asked for a Device that is not this one's neighbour): only success is counted.
 try_direct(Peer,Packet) ->
-    case ba_direct_path:send(Peer,Packet) of
+    case swarm_direct_path:send(Peer,Packet) of
         ok -> ba_gossip_heard:transport_count(sent,Packet,Peer),ok;
         {error,_}=Error -> Error
     end.
@@ -41,7 +41,7 @@ forward_read(From,To,Packet,#{peers := Peers}=S) ->
         ok -> ok;
         {error,_} ->
             Wire=seal(relay(To,Packet),S),
-            [send_datagram(P,Wire) || P <- Peers,P=/=From,P=/=To,ba_direct_path:connected(P)]
+            [send_datagram(P,Wire) || P <- Peers,P=/=From,P=/=To,swarm_direct_path:connected(P)]
     end.
 
 %% Only a verified ID mismatch on a live request permits legacy fallback.
@@ -81,7 +81,7 @@ route(To,Session,Topic,Expires,Records) ->
 
 broadcast(Kind,From,Record,S) ->
     Action=case From of undefined -> published;_ -> forwarded end,
-    send_copies(Kind,Action,Record,ba_direct_path:connected()--[From],S).
+    send_copies(Kind,Action,Record,swarm_direct_path:connected()--[From],S).
 
 send_copies(_,_,_,[],_) -> ok;
 send_copies(Kind,Action,#{topic := Topic,packet := Packet},Peers,S) ->
@@ -120,8 +120,8 @@ send_target(To,Payload,#{peers := Peers}=S) ->
     case try_direct(To,Sealed) of
         ok -> ok;
         {error,_} ->
-            Relays=[P || P <- Peers,P=/=To,ba_direct_path:connected(P)],
-            case ba_direct_path:setting_up(To) orelse Relays=:=[] of
+            Relays=[P || P <- Peers,P=/=To,swarm_direct_path:connected(P)],
+            case swarm_direct_path:setting_up(To) orelse Relays=:=[] of
                 true -> send_reception(To,Payload,S);
                 false ->
                     Wrapped=seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},<<"message">> => Payload},S),

@@ -2,7 +2,7 @@
 %% own measurements (ba_device_summary) and this one puts them together. The
 %% /ai assistant, the MCP server and `beamaudio report --summary` all use it.
 %% Each Device's Inspect setting decides whether it answers.
--module(ba_session_report).
+-module(swarm_session_report).
 -export([collect/1]).
 -ifdef(TEST).
 -export([merge/4,parallel/2]).

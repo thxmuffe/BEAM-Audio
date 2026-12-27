@@ -198,7 +198,7 @@ previous_collection_cannot_supply_a_new_graph_test() ->
     Current=#{Request => C},
     OldBlock={graph_block,Peer,<<"previous-request">>,0,
         #{<<"data">> => <<"old report">>,<<"more">> => false,<<"expires_ms">> => 1000}},
-    ?assertEqual({noreply,Current},ba_quiescence:handle_cast(OldBlock,Current)).
+    ?assertEqual({noreply,Current},swarm_collection:handle_cast(OldBlock,Current)).
 
 monitor_collection_reassembles_out_of_order_graph_blocks_test() ->
     Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Request= <<"request">>,
@@ -211,9 +211,9 @@ monitor_collection_reassembles_out_of_order_graph_blocks_test() ->
                  expires => 1000,rows => #{Device => #{snapshot => Self}},blocks => #{},
                  idle => 2000,timer => Timer,limit => infinity},
     Block=fun(N,Data,More) -> {graph_block,Peer,Request,N,#{<<"data">> => Data,<<"more">> => More,<<"expires_ms">> => 1000}} end,
-    {noreply,#{Request := Partial}=Next}=ba_quiescence:handle_cast(Block(1,Last,false),#{Request => Collection}),
+    {noreply,#{Request := Partial}=Next}=swarm_collection:handle_cast(Block(1,Last,false),#{Request => Collection}),
     ?assertEqual([Device],maps:keys(maps:get(rows,Partial))),
-    {noreply,#{Request := Result}}=ba_quiescence:handle_cast(Block(0,First,true),Next),
+    {noreply,#{Request := Result}}=swarm_collection:handle_cast(Block(0,First,true),Next),
     erlang:cancel_timer(maps:get(timer,Result)),
     ?assertMatch(#{Peer := #{snapshot := Remote}},maps:get(rows,Result)).
 
@@ -227,14 +227,14 @@ fixed_duration_collection_waits_even_when_graph_is_complete_test() ->
         expires => 1000,rows => #{Device => Self},blocks => #{},idle => 5000,
         timer => erlang:start_timer(5000,self(),idle),max => Max,limit => infinity,from => {self(),Tag}},
     Block={graph_block,Peer,Request,0,#{<<"data">> => Data,<<"more">> => false,<<"expires_ms">> => 1000}},
-    {noreply,#{Request := Updated}=Pending}=ba_quiescence:handle_cast(Block,#{Request => Collection}),
-    ?assert(ba_quiescence:complete(maps:get(rows,Updated),neighbours)),
+    {noreply,#{Request := Updated}=Pending}=swarm_collection:handle_cast(Block,#{Request => Collection}),
+    ?assert(swarm_collection:complete(maps:get(rows,Updated),neighbours)),
     receive {Tag,_} -> error(finished_early) after 0 -> ok end,
-    ?assertEqual({noreply,#{}},ba_quiescence:handle_info({timeout,Max,{deadline,Request}},Pending)),
+    ?assertEqual({noreply,#{}},swarm_collection:handle_info({timeout,Max,{deadline,Request}},Pending)),
     receive {Tag,{ok,Rows}} -> ?assertEqual(2,length(Rows)) after 0 -> error(no_timed_result) end,
     %% Expiry also returns a partial graph instead of requiring its missing peer.
     Partial=Collection#{timer := erlang:start_timer(5000,self(),idle)},
-    ?assertEqual({noreply,#{}},ba_quiescence:handle_info({timeout,Max,{deadline,Request}},#{Request => Partial})),
+    ?assertEqual({noreply,#{}},swarm_collection:handle_info({timeout,Max,{deadline,Request}},#{Request => Partial})),
     receive {Tag,{ok,[Self]}} -> ok after 0 -> error(no_partial_result) end.
 
 monitor_collection_finishes_once_every_named_neighbour_reported_test() ->
@@ -248,9 +248,9 @@ monitor_collection_finishes_once_every_named_neighbour_reported_test() ->
                  idle => 60000,timer => erlang:start_timer(60000,self(),idle),
                  max => erlang:start_timer(60000,self(),deadline),limit => neighbours,from => {self(),Tag}},
     %% The requester names Peer, so the graph is not whole until Peer's report arrives.
-    ?assertNot(ba_quiescence:complete(maps:get(rows,Collection),neighbours)),
+    ?assertNot(swarm_collection:complete(maps:get(rows,Collection),neighbours)),
     Block={graph_block,Peer,Request,0,#{<<"data">> => Data,<<"more">> => false,<<"expires_ms">> => 1000}},
-    ?assertEqual({noreply,#{}},ba_quiescence:handle_cast(Block,#{Request => Collection})),
+    ?assertEqual({noreply,#{}},swarm_collection:handle_cast(Block,#{Request => Collection})),
     receive {Tag,{ok,Rows}} -> ?assertEqual([Device,Peer],lists:sort([Id || #{id := Id} <- Rows]))
     after 0 -> error(not_finished) end.
 

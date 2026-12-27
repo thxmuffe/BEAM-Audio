@@ -1,7 +1,7 @@
 %% The delay Watch (DESIGN section 4, open point 10): the Automatic writer asks, each listener's
 %% delay goes up the neighbour the request came through, merged with what is below it (ba_fold),
 %% and the writer is told what arrives. This module does not know what a delay means. It serves
-%% the Response time, so it is on that lane and not on the graph's (ba_watch).
+%% the Response time, so it is on that lane and not on the graph's (swarm_watch).
 -module(ba_delay_watch).
 -behaviour(gen_server).
 -behaviour(ba_gossip_owners).
@@ -42,7 +42,7 @@ init([]) ->
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 handle_cast({want_delays,Writer},#{wanted := Wanted}=S) ->
-    {noreply,S#{writer => Writer,wanted := ba_watch:renew(<<"watch_delay">>,true,Wanted,mono(),?DELAY_LEASE_MS)}};
+    {noreply,S#{writer => Writer,wanted := swarm_watch:renew(<<"watch_delay">>,true,Wanted,mono(),?DELAY_LEASE_MS)}};
 handle_cast({watched_delays,Writer,Parent},#{self := Self}=S) when Writer=/=Self ->
     {noreply,S#{watch := #{writer => Writer,parent => Parent,until => mono()+?DELAY_LEASE_MS,granted => may_ask(Writer)}}};
 handle_cast({watched_delays,_,_},S) -> {noreply,S};

@@ -208,7 +208,7 @@ not explained in the code or design are marked **rationale unrecorded**.
 | Reception connection | 5 s DNS/connect/TLS; 10 s handshake | Bound connection setup; retries use exponential backoff from 500 ms to 10 s plus up to 250 ms jitter. See [Reception boundary](#4-reception-boundary). |
 
 Source: [neighbour discovery](../Swarm_src/session/ba_neighbours.erl),
-[direct path](../Swarm_src/network/ba_direct_path.erl),
+[direct path](../Swarm_src/network/swarm_direct_path.erl),
 [gossip](../Swarm_src/session/gossip/swarm_gossip.erl), and
 [Reception connection](../Swarm_src/network/reception/ba_reception_connection.erl).
 
@@ -231,9 +231,9 @@ Collection questions and watches retain their own routing rules.
 
 Coverage describes known Devices. A complete view of a connected component
 can miss a separate component. See [Device reads](../Swarm_src/session/requests/swarm_reads.erl),
-[collection](../Swarm_src/session/requests/ba_quiescence.erl),
+[collection](../Swarm_src/session/requests/swarm_collection.erl),
 [graph assembly](../Audio_src/streams/ba_connection_map.erl) and
-[Watches](../Swarm_src/session/requests/ba_watch.erl).
+[Watches](../Swarm_src/session/requests/swarm_watch.erl).
 
 ### Audio setup and teardown
 

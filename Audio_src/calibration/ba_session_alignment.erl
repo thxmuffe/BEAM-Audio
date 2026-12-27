@@ -70,13 +70,13 @@ change(Next,_) -> _=save(Next),activate(Next),Next.
 load(Session,Self) ->
     Empty=#{session => Session,device => Self,output => unknown,outputs => #{}},
     One=fun(Ms,Round) -> Empty#{outputs := #{unknown => #{name => <<>>,ms => Ms,round => Round}}} end,
-    case ba_saved_sessions:load_profile(Session,session_alignment) of
+    case swarm_saved_sessions:load_profile(Session,session_alignment) of
         #{session := Session,device := Self,output := _,outputs := _}=Saved -> Saved;
         %% Until 2026-12-26 there was one delay, whichever output it was measured on.
         #{session := Session,device := Self,ms := Ms,round := Round} -> One(Ms,Round);
         _ ->
             true=lists:all(fun is_atom/1,?OLD_ATOMS),
-            case ba_saved_sessions:load_profile(Session,session_audio) of
+            case swarm_saved_sessions:load_profile(Session,session_audio) of
                 #{session := Session,device := Self,alignment := Ms}=Old ->
                     Moved=One(Ms,old_round(Old)),
                     _=save(Moved),
@@ -89,7 +89,7 @@ old_round(#{alignment_round := Id}) -> Id;
 old_round(#{measurement := #{round := Id}}) -> Id;
 old_round(_) -> null.
 
-save(#{session := Session}=S) -> ba_saved_sessions:save_profile(Session,session_alignment,S);
+save(#{session := Session}=S) -> swarm_saved_sessions:save_profile(Session,session_alignment,S);
 save(_) -> ok.
 
 activate(#{output := Now,outputs := Outputs}) ->

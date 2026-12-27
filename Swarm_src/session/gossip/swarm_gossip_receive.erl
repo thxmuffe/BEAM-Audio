@@ -14,9 +14,9 @@ datagram(Via,Peer,Sealed,S) ->
 decode_datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := Key}=S) ->
     try ba_gossip_seal:open(Key,Session,Sealed) of
         Payload ->
-            case ba_gossip_work:payload(Payload) of
+            case swarm_gossip_work:payload(Payload) of
                 immediate -> opened(Via,Peer,Payload,S);
-                Class -> ba_gossip_work:put(Class,{incoming,Via,Peer,Payload},S)
+                Class -> swarm_gossip_work:put(Class,{incoming,Via,Peer,Payload},S)
             end
     catch _:_ -> rejected(S) end;
 decode_datagram(_,_,_,S) -> rejected(S).
@@ -29,7 +29,7 @@ opened(Via,Peer,Payload,S) ->
         %% Forwarded records contribute separately to author activity.
         case maps:get(rejected,Next)=:=maps:get(rejected,S) of
             true ->
-                Route=case Via of reception -> server;udp -> ba_direct_path:route(Peer) end,
+                Route=case Via of reception -> server;udp -> swarm_direct_path:route(Peer) end,
                 ba_gossip_heard:remember_message(Peer,Route);
             false -> ok
         end,
@@ -45,7 +45,7 @@ receive_packet(udp,Peer,#{<<"kind">> := Kind,<<"record">> := Data}=M,#{banned :=
               (Kind=:= <<"fold">> andalso byte_size(Data)=<256) orelse
               (Kind=:= <<"announce">> andalso byte_size(Data)=<1024) orelse
               (Kind=:= <<"prune">> andalso byte_size(Data) rem 32=:=0 andalso byte_size(Data)=<1024)) ->
-    case lists:member(Peer,ba_direct_path:connected()) of
+    case lists:member(Peer,swarm_direct_path:connected()) of
         %% A sealed check from a connected Device is hearing it, even when nothing else is published.
         %% The guard above admits only the six literal repair names.
         true -> heard_from(Peer,ba_gossip_river:repair(binary_to_existing_atom(Kind),Data,Peer,S));
@@ -118,7 +118,7 @@ receive_record({relay,To},path,_,Packet,#{subject := To,author := Author,topic :
 receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,S);
 receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Peer}=Record,Definition,S) ->
-    case ba_direct_path:connected(Peer) of
+    case swarm_direct_path:connected(Peer) of
         true -> receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
         false -> rejected(S)
     end;
@@ -196,7 +196,7 @@ for_now(Definition,Rev,S) ->
     end.
 
 heard_from(Peer,S) ->
-    case ba_direct_path:connected(Peer) of true -> record_heard(Peer,S);false -> S end.
+    case swarm_direct_path:connected(Peer) of true -> record_heard(Peer,S);false -> S end.
 record_heard(Peer,#{heard := Heard}=S) ->
     ets:insert(ba_gossip_table:table(),{{heard,Peer},mono()}),
     case maps:is_key(Peer,Heard) of

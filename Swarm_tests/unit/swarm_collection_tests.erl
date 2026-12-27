@@ -1,4 +1,4 @@
--module(ba_quiescence_tests).
+-module(swarm_collection_tests).
 -include_lib("eunit/include/eunit.hrl").
 
 %% A request with a 500-Device limit finishes at 500 reports; later Devices are ignored and the
@@ -12,7 +12,7 @@ session_wide_requests_keep_only_the_first_500_answers_test() ->
         deadline => erlang:monotonic_time(millisecond)+60000,expires => Expires},
     Answer=fun(N,State) ->
         Author=binary:encode_hex(<<N:256>>),
-        {noreply,Next}=ba_quiescence:handle_cast({answer,Author,Id,#{<<"name">> => <<"d">>,<<"expires_ms">> => Expires}},State),
+        {noreply,Next}=swarm_collection:handle_cast({answer,Author,Id,#{<<"name">> => <<"d">>,<<"expires_ms">> => Expires}},State),
         Next
     end,
     Final=lists:foldl(Answer,#{Id => C},lists:seq(1,2000)),
@@ -24,9 +24,9 @@ partial_reads_the_newest_running_collection_of_a_kind_test() ->
     Running=#{<<"a">> => #{kind => monitor_graph,deadline => 10,rows => #{<<"x">> => Row(<<"x">>)}},
               <<"b">> => #{kind => monitor_graph,deadline => 20,rows => #{<<"x">> => Row(<<"x">>),<<"y">> => Row(<<"y">>)}},
               <<"c">> => #{kind => devices,deadline => 5,rows => #{<<"z">> => Row(<<"z">>)}}},
-    ?assertEqual([Row(<<"x">>),Row(<<"y">>)],ba_quiescence:newest(monitor_graph,Running)),
-    ?assertEqual([Row(<<"z">>)],ba_quiescence:newest(devices,Running)),
-    ?assertEqual([],ba_quiescence:newest(monitor_graph,#{})).
+    ?assertEqual([Row(<<"x">>),Row(<<"y">>)],swarm_collection:newest(monitor_graph,Running)),
+    ?assertEqual([Row(<<"z">>)],swarm_collection:newest(devices,Running)),
+    ?assertEqual([],swarm_collection:newest(monitor_graph,#{})).
 
 caller_exit_discards_collection_and_cancels_timers_test() ->
     Caller=spawn(fun() -> receive stop -> ok end end),Ref=monitor(process,Caller),
@@ -34,9 +34,9 @@ caller_exit_discards_collection_and_cancels_timers_test() ->
     C=#{monitor => Ref,timer => Idle,max => Max,token => make_ref()},
     exit(Caller,kill),
     Down=receive {'DOWN',Ref,process,Caller,_}=D -> D after 1000 -> error(no_down) end,
-    ?assertEqual({noreply,#{}},ba_quiescence:handle_info(Down,#{<<"abandoned">> => C})),
+    ?assertEqual({noreply,#{}},swarm_collection:handle_info(Down,#{<<"abandoned">> => C})),
     ?assertEqual(false,erlang:read_timer(Idle)),?assertEqual(false,erlang:read_timer(Max)),
-    ?assertEqual({noreply,#{}},ba_quiescence:handle_info({timeout,Max,{deadline,<<"abandoned">>}},#{})).
+    ?assertEqual({noreply,#{}},swarm_collection:handle_info({timeout,Max,{deadline,<<"abandoned">>}},#{})).
 
 cancel_one_collection_preserves_other_readers_test() ->
     Token=make_ref(),Ref=monitor(process,self()),
@@ -44,13 +44,13 @@ cancel_one_collection_preserves_other_readers_test() ->
     Other=#{token => make_ref()},
     C=#{token => Token,monitor => Ref,timer => Idle,max => Max},
     ?assertEqual({noreply,#{<<"other">> => Other}},
-        ba_quiescence:handle_cast({cancel,Token},#{<<"cancelled">> => C,<<"other">> => Other})),
+        swarm_collection:handle_cast({cancel,Token},#{<<"cancelled">> => C,<<"other">> => Other})),
     ?assertEqual(false,erlang:read_timer(Idle)),?assertEqual(false,erlang:read_timer(Max)).
 
 %% A small Session answers at once; a large one spreads out, but always within
 %% half the time left.
 answers_spread_with_the_size_of_the_session_test() ->
-    Spread=fun ba_quiescence:spread/3,
+    Spread=fun swarm_collection:spread/3,
     ?assert(Spread(monitor_graph,3,10000)<50),
     ?assert(Spread(monitor_graph,100,10000)>500),
     ?assert(Spread(devices,100,10000)<Spread(monitor_graph,100,10000)),

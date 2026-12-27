@@ -580,7 +580,7 @@ ba_device_sup                     rest_for_one: later children depend on earlier
 ├─ ba_published_state             pg group for publications
 ├─ ba_local_graph                 the device graph: this Device's mirror of its own state
 ├─ ba_device_config
-├─ ba_saved_sessions              Session links saved for return
+├─ swarm_saved_sessions           Session links saved for return
 ├─ ba_reception_sup               one_for_one; one ba_reception_connection per Reception URL
 ├─ ba_audio_device                one native control connection for all Sessions
 ├─ ba_sessions_sup                one_for_all: both restart together
@@ -602,10 +602,10 @@ ba_device_sup                     rest_for_one: later children depend on earlier
 │  │        │  └─ ba_calibration_results   what calibration rounds found
 │  │        ├─ swarm_reads           signed requests and answers
 │  │        ├─ ba_device_facts
-│  │        ├─ ba_quiescence      bounded collections
-│  │        ├─ ba_watch           the graph Watch
+│  │        ├─ swarm_collection   bounded collections
+│  │        ├─ swarm_watch        the graph Watch
 │  │        ├─ ba_delay_watch     delays for the Response time
-│  │        ├─ ba_direct_path     paths to neighbours
+│  │        ├─ swarm_direct_path  paths to neighbours
 │  │        ├─ ba_playback_control
 │  │        ├─ ba_response_time   Response time measurement and policy
 │  │        ├─ ba_rating
@@ -866,7 +866,7 @@ timing metadata and bounded results cross into Erlang.
    anybody reads like the graph (`get/3`), so reading never causes traffic and a UI can read as often as
    it draws. A Device unheard for three intervals shows as stale, not gone; when the Watch lapses the
    table is cleared. A one-shot waits until every Device a report names as a neighbour has reported, or
-   N (today's `complete/2`), then reads the table. This replaces the graph part of `ba_quiescence`
+   N (today's `complete/2`), then reads the table. This replaces the graph part of `swarm_collection`
    (`monitor_graph`, `partial`, graph blocks), `session_connection_graph_so_far` and the UI's repeated
    request. `devices` and `monitor` stay as they are: small, rare, one-shot.
    **Cost (estimates from the sizes above, not measured).** Asking: one record per Device per renewal,
@@ -889,7 +889,7 @@ timing metadata and bounded results cross into Erlang.
    reports that matter most come least); needs measuring. Delta reports (the counters differ every
    time, so little is saved). Who may ask: any member, as today, because the report is already public
    to members.
-   **As built (`ba_watch`; the delay Watch moved to `ba_delay_watch` on 2026-12-25).** One process under the Session holds both ends; it is the first user of
+   **As built (`swarm_watch`; the delay Watch moved to `ba_delay_watch` on 2026-12-25).** One process under the Session holds both ends; it is the first user of
    the pattern in section 4, and the delays (point 10) are to be its second.
    - **Route.** `reply_via` is now chosen by a topic flag (`route`) in `ba_gossip_record`, not by the
      name `collect_request:`; `watch_graph:` and `collect_request:` carry it. A Watch's answers need
@@ -897,7 +897,7 @@ timing metadata and bounded results cross into Erlang.
      keyed by its author (`subject => self`), one record per asker and id.
    - **Device.** `watched/3` keeps at most four live askers (`?ASKERS`), clamps the interval to 5 to 60 s
      and reports every interval at `phash2(Self,Interval)` into it (`offset/3`), through
-     `ba_quiescence:request/3`, which already builds the report in a process of its own and splits it
+     `swarm_collection:request/3`, which already builds the report in a process of its own and splits it
      into blocks. A Watch whose deadline passed is dropped at its next timer. Nothing else is kept.
    - **Asker.** `ask(Interval,Lease,Session)` returns the id of the Watch of that interval and publishes
      a new revision only when half the granted lease (at most a minute) is gone, so renewal needs no
@@ -1022,7 +1022,7 @@ timing metadata and bounded results cross into Erlang.
       `collect_request:` (`reply_via`, set in `keep/6`), and point 10 added a second way to learn it
       (`from` on a delivered record). One place should do it: a topic flag says "remember who sent
       me this", and everything that answers up the tree reads that.
-    - **`collect_answer:` (`ba_quiescence`).** Already ask, parent, report. It does not fold, because
+    - **`collect_answer:` (`swarm_collection`).** Already ask, parent, report. It does not fold, because
       graphs cannot be merged. It would only share the parent and the lease, not the merge.
     - **`kept:` (`ba_stream_builder`).** A publication already is the ask, its lifetime is the lease and
       `renew` is the renewal; only the parent differs, because it is the upstream neighbour on the
@@ -1030,7 +1030,7 @@ timing metadata and bounded results cross into Erlang.
       "kept" and of "not kept". It would use the same module with another parent rule, which is the
       test that the interface below is the right size.
     **Shape**
-    - **`ba_watch`**, a process under the Session next to `ba_gossip`. It owns the lease, the parent and
+    - **`swarm_watch`**, a process under the Session next to `ba_gossip`. It owns the lease, the parent and
       the check that the asker may ask (the grant), the cadence of sending up (once a second, only
       when something changed), forgetting parts that went stale, and forgetting a neighbour whose
       path closed. It does not know what the parts mean. It is a process of its own so that the
@@ -1056,20 +1056,20 @@ timing metadata and bounded results cross into Erlang.
     receive test for `fold`.
     **Open.** Whether one parent rule setting in the topic is enough for both the tree and the stream
     path; the saving in code is mostly in `ba_observations`, not in the move, and is to be measured
-    after it, not promised; `collect_answer:` should adopt it only if that makes `ba_quiescence`
+    after it, not promised; `collect_answer:` should adopt it only if that makes `swarm_collection`
     shorter.
-    **As built** (since 2026-12-25 in a process of its own, `ba_delay_watch`)**.** `ba_watch` held the delay Watch next to the graph Watch (open point 4), in one process with one
+    **As built** (since 2026-12-25 in a process of its own, `ba_delay_watch`)**.** `swarm_watch` held the delay Watch next to the graph Watch (open point 4), in one process with one
     tick a second. It owns the lease and the parent (`watch`), the grant check, the Device's own part (`share`),
     the parts from below (`children`), forgetting stale ones, forgetting a neighbour whose path closed, sending
     up once a second only when something changed, and the writer's renewal (`want_delays/0`, renewed when half
-    the lease is gone, as the graph's). `ba_response_time` now calls `ba_watch:report/2` with its batch (up the
+    the lease is gone, as the graph's). `ba_response_time` now calls `swarm_watch:report/2` with its batch (up the
     parent, or flooded as `response` when there is none) and `want_delays/0` from its own tick, and is told a
     summary (`folded/2`, the writer only reads it) or a closed path (`forget_peer/1`); it no longer holds a
     Watch, a parent, children, a share or a fold timer, and has two timers fewer. `ba_fold` owns what a delay
     summary needs to be judged: `slack/1` (a second a hop), `fresh/2` and `window/0` (12 s), which the Response
     time uses too. The wire is unchanged (`watch_delay`, `fold`, `response`, `delays`). A graph Watch's
     `reply_via` is the topic flag; the delay Watch still takes its parent from the `from` of the delivered
-    record, which `ba_watch` keeps; one place for both is open. Not moved: the `delays` throttle, `kept:` and
+    record, which `swarm_watch` keeps; one place for both is open. Not moved: the `delays` throttle, `kept:` and
     `collect_answer:`.
 12. **Cheaper greetings and collections (greeting built, collections not).** In a 24-Device Azure Session (134 links,
     11 neighbours each; two runs 13 minutes apart, counters since each Device started) 86% of the bytes
@@ -1149,7 +1149,7 @@ timing metadata and bounded results cross into Erlang.
     | Chat | Chat lines | `ba_chat` |
     | Session | What everyone follows: rights and wishes for them, Response time and its delays, Session name, silence, the volume, calibration, requests to every Device to change its settings | `ba_session`, `ba_response_time`, `ba_delay_watch`, `ba_calibration_results`, the Device Handler |
     | Streams | Publications, stream setup, rating | `ba_stream_host` |
-    | Graph | Watches, collections and their answers, and reads of measured histories | `ba_watch`, `ba_quiescence`, `swarm_reads` |
+    | Graph | Watches, collections and their answers, and reads of measured histories | `swarm_watch`, `swarm_collection`, `swarm_reads` |
     | Playback | Playback steps and results | `ba_playback_control` |
 
     **Bans stay on the Device lane**: they decide whom it hears at all, so they must hold before any lane.

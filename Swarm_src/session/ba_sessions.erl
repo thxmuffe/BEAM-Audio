@@ -92,7 +92,7 @@ handle_info(_,S) -> {noreply,S}.
 rejoin(Owner,Id,Session) ->
     try
         unconfigured=in(Id,fun() -> ba_device_store:load(session_connection,unconfigured) end),
-        #{sessions := Saved}=ba_saved_sessions:list(),
+        #{sessions := Saved}=swarm_saved_sessions:list(),
         #{link := Link}=maps:get(Session,Saved),
         true=is_binary(Link),
         Command=#{<<"method">> => <<"join_session">>,<<"invitation">> => Link,<<"session">> => Id},
@@ -303,7 +303,7 @@ dispatch(Api,#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Comm
     {_,I}=ba_invitation:parse_invitation(Link),
     case ba_join:status() of
         #{session := Session} when Session=:=map_get(<<"session">>,I) ->
-            ba_saved_sessions:link(Link),Api:request(#{<<"method">> => <<"snapshot">>});
+            swarm_saved_sessions:link(Link),Api:request(#{<<"method">> => <<"snapshot">>});
         _ -> Api:request(maps:remove(<<"session">>,Command))
     end;
 dispatch(Api,Command) -> Api:request(maps:remove(<<"session">>,Command)).

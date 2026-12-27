@@ -9,7 +9,7 @@ run(A) ->
         none -> io:put_chars("No local Devices are running.\n");
         Name ->
             Wait=ba_cli:timeout(#{timeout => maps:get(wait,A,"10s")}),
-            Wait=<ba_quiescence:max_ms() orelse throw({cli_error,2,#{error => <<"Statistics wait must be at most 120s.">>}}),
+            Wait=<swarm_collection:max_ms() orelse throw({cli_error,2,#{error => <<"Statistics wait must be at most 120s.">>}}),
             Graph=maps:get(<<"result">>,ba_cli:request(Name,
                 #{<<"method">> => <<"session_connection_graph">>,<<"t_max_ms">> => Wait})),
             ba_cli:emit(summarize(Graph))

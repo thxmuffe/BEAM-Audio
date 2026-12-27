@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Swarm names (2026-12-27)
+
+Swarm modules drop the `ba_` prefix as they are worked on; it stays for audio.
+Renamed: `swarm_collection` (was `ba_quiescence`), `swarm_watch`, `swarm_monitor`,
+`swarm_session_report`, `swarm_device_api`, `swarm_direct_path`, `swarm_gossip_work`
+and `swarm_saved_sessions`, with their tests. Messages between Devices and saved
+settings do not contain these names.
+
+Crash notices and the assistant's log reader recognized the core's own modules by
+`ba_` only, so a crash in an already renamed module gave no notice. Both now accept
+`swarm_` too.
+
 ## Asking the whole swarm (2026-12-27)
 
 `swarm:request/3` asks one peer or the whole swarm ([interface](SWARM.md)). The
@@ -34,7 +46,7 @@ dependency check reports; a clean build removes them.
 ## First Session of a fresh install (2026-12-27)
 
 The Device tells its UI whether it has ever known a Session
-(`ba_saved_sessions:view/0`). A fresh install creates and switches on
+(`swarm_saved_sessions:view/0`). A fresh install creates and switches on
 "<device name>'s group" unless it opens with an invitation. Forgetting every
 Session does not count as fresh. Unit and browser tests pass; no packaged app
 or phone has been tried.
@@ -47,7 +59,7 @@ asked one by one, all 101 Devices formed one connected graph with 4 to 8
 neighbours each. A `list`, one small answer per Device, reached all 101.
 
 Graph reports take several packets each and arrive at the asker in one burst.
-Its report queue in `ba_gossip_work` held 128 packets; the Monitor dropped 861
+Its report queue in `swarm_gossip_work` held 128 packets; the Monitor dropped 861
 and no reporting Device dropped any. One lost packet loses that Device's report.
 A scratch copy with only that limit raised to 4,096 passed the complete test,
 with all 101 reports in 14 seconds.
@@ -896,7 +908,7 @@ recovery. One notice is emitted per failed agent. Late errors from replaced
 sockets are ignored. Gathering notifications racing termination also follow
 the normal failure path.
 
-All 18 tests in `ba_direct_path_tests` pass, including injected current/stale
+All 18 tests in `swarm_direct_path_tests` pass, including injected current/stale
 socket errors and existing network-change tests. UDP tests required socket
 access outside the sandbox. No iOS build or deployment was performed. Physical
 iPhone recovery remains unverified. Repeat Wi-Fi/mobile/Wi-Fi transitions with
@@ -1037,7 +1049,7 @@ Two live graphs covered 78 Devices. All advanced playback callbacks and packets 
 ## AIs can read what a Session measured — 2026-12-25
 
 - Each Device can summarize its own histories in a few kB (`ba_device_summary`), and
-  `ba_session_report` puts the answers together. `/ai`, `beamaudio ai`, the MCP
+  `swarm_session_report` puts the answers together. `/ai`, `beamaudio ai`, the MCP
   server and `beamaudio report --summary` all use this one report. Each Device's Inspect
   setting decides. Unknown stays `null`.
 - One text tells every AI how to look for a cause (`ba_assistant_tools`); the MCP server
@@ -1148,7 +1160,7 @@ Two live graphs covered 78 Devices. All advanced playback callbacks and packets 
   graph and playback. Owner code no longer runs inside the gossip process.
 - The Session lane holds what everyone follows: Response time, Session name,
   silence, calibration volume and requests to every Device. The delay Watch
-  left `ba_watch` for `ba_delay_watch`, so delays do not share a process with
+  left `swarm_watch` for `ba_delay_watch`, so delays do not share a process with
   the graph.
 - The stream lane waits for the stream host: while the host is busy only the
   newest revision of each publication is kept, and expired records are dropped.
@@ -1724,7 +1736,7 @@ and automatic adjustment. Source review only, no migration or runtime checks.
   idle timeout now, and the page is offline only when it cannot reconnect. In the
   native apps one failed step no longer leaves the page offline.
 - Sessions are named groups with an on/off switch, in one list behind the wave button. The Device returns only to Sessions left on; the page no
-  longer starts the latest one. Saved Sessions keep their name (`ba_saved_sessions`).
+  longer starts the latest one. Saved Sessions keep their name (`swarm_saved_sessions`).
 
 ## Commands take plain words — 2026-12-22
 
@@ -1766,7 +1778,7 @@ apps. The Mac and iPhone apps need the new `DeviceWebView.swift` too.
 Pressing − or + used to throw away the measured delays and collect new ones: 5 to 9 s before
 anyone heard it. The buttons change one Session-wide number, so the Response time is now
 recalculated from the delays already known (`ba_response_time:recalculate/1`). Listeners say
-their latest delay at once, also through a Watch (`ba_watch`).
+their latest delay at once, also through a Watch (`swarm_watch`).
 
 Checked with three CLI Devices, `cli-response-time-immediate-integration.py`: a step of
 automatic reaches both listeners in 0.2 to 0.4 s, a fixed value in 0.15 s. Not checked: the apps.
@@ -2187,7 +2199,7 @@ failed answer, cutting to 12800 bytes); new CLI test `cli-chat-lines` and
 
 Every command was named three times: the list an app window may send, 60
 handler clauses matching the method as text, and the /ai assistant's index.
-Now `ba_device_api:commands/0` lists each once as `{name, who may send it,
+Now `swarm_device_api:commands/0` lists each once as `{name, who may send it,
 read or action, what it does, parameters}`; `ba_maintenance_api:commands/0`
 adds the CLI-only measurement and test commands in the same shape.
 
@@ -2200,7 +2212,7 @@ adds the CLI-only measurement and test commands in the same shape.
 - The /ai assistant's index is the window's commands minus three
   (`invitation`, and its own two), so a new app command reaches it with a
   description.
-- New `ba_device_api_tests`: names are unique and well formed; each caller's
+- New `swarm_device_api_tests`: names are unique and well formed; each caller's
   set holds the one below; every command in the table has a handler clause
   (read from the compiled module), so table and handlers cannot drift apart.
 
@@ -2471,7 +2483,7 @@ No behaviour change intended; one regression from step 2 found and fixed.
     moved here from `ba_gossip`).
 - `ba_developer_api`: the CLI-only measurement and test commands
   (recording, synth, analysis, output correction, stream statistics, fault
-  injection) moved out of `ba_device_api` (421 → 314 lines).
+  injection) moved out of `swarm_device_api` (421 → 314 lines).
 
 Checked: scratch compile, layer check (4 known upward calls, 117 modules),
 480 unit tests, and the full default suite in a separate copy of the
@@ -2497,9 +2509,9 @@ last changed) instead of being patched inside the store on each publish.
 - `ba_device_permission` moved to the session part; `revoke/2` moved into
   `ba_device_config`, its only user.
 - `ba_sessions` gets the module that answers commands from its supervisor
-  (`ba_device_api`), instead of naming it.
+  (`swarm_device_api`), instead of naming it.
 - What this Device answers Session-wide collections and private reads is the
-  Device's: `ba_monitor` (`answer/1`, `encode/1`, `decode/3`,
+  Device's: `swarm_monitor` (`answer/1`, `encode/1`, `decode/3`,
   `valid_capabilities/1`) and `ba_inspection` (`valid_read/1`,
   `answer_read/2`, `check_reply/2`), named by the application environment
   (`session_reports`, `private_reads`; read with `ba_settings:component/1`,
@@ -3375,7 +3387,7 @@ Devices tell a selection from other records by a new revision at an unchanged Re
 1500). This supersedes the 1500 ms start of 2026-12-12 above. A start below what the listeners need is raised by the existing
 emergency rule, so a low Manual value can still show a raise during calibration. The web preview does the same.
 
-**Graph Watch (`ba_watch`), 2026-12-15.** A Monitor asks once with a signed `watch_graph:<id>`
+**Graph Watch (`swarm_watch`), 2026-12-15.** A Monitor asks once with a signed `watch_graph:<id>`
 record (interval 5 to 60 s, lease up to a minute) and every Device reports to it each interval at its
 own offset, instead of the Monitor flooding a `collect_request` per poll. The asker keeps the newest
 report per Device in a table anybody reads; `session_graph_watch` renews and reads in one call, and
@@ -3383,8 +3395,8 @@ report per Device in a table anybody reads; `session_graph_watch` renews and rea
 12-Device Session all 13 reported within 5 s. Not on Azure yet; the UI and the delays are still on
 the old paths. See DESIGN.md open point 4.
 
-**Delay Watch moved onto `ba_watch`, 2026-12-15.** The lease, the parent, the grant check, the parts from below, the
-once-a-second send-up and the writer's renewal left `ba_response_time` for `ba_watch`; the Response time reports its
+**Delay Watch moved onto `swarm_watch`, 2026-12-15.** The lease, the parent, the grant check, the parts from below, the
+once-a-second send-up and the writer's renewal left `ba_response_time` for `swarm_watch`; the Response time reports its
 batch, is told a summary and decides. `ba_fold` gained `slack/1`, `fresh/2` and `window/0`. No wire change.
 See DESIGN.md open point 11.
 
@@ -3768,7 +3780,7 @@ the library drops a reason of 20+ bytes, as in "Allocation Quota Reached"/"Insuf
 so Devices that need the relay would find it full. A connection to a Peer now starts with STUN
 only. A direct-path setup that times out or fails, an ICE failure, or an audio setup timeout calls
 `ba_reception_sup:relay_needed/1`; for the next 10 minutes connections to that Peer also offer the
-relays (`turn_servers/1`, used by `ba_direct_path` and `ba_audio_route:ice_config/1`). Cost: a
+relays (`turn_servers/1`, used by `swarm_direct_path` and `ba_audio_route:ice_config/1`). Cost: a
 Device that needs the relay connects one setup deadline (12 s direct paths, 15 s audio) later
 than before. Not exercised with a real coturn here; unit tests cover the choice. Widening the
 relay port range on the VM is still a separate step.

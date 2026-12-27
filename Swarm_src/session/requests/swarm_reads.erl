@@ -52,7 +52,7 @@ fetch(Peer,Read,Timeout) ->
                       exit:_ -> gen_server:cast(Server,{cancel,Token}),{error,unavailable} end
         end
     end,
-    case ba_gossip_work:diagnostic(Read) of true -> ba_collection_limits:run(history,Fetch);false -> Fetch() end.
+    case swarm_gossip_work:diagnostic(Read) of true -> ba_collection_limits:run(history,Fetch);false -> Fetch() end.
 
 %% The request's payload, as a record carries it.
 valid(R) -> (reads()):valid_read(R).
@@ -83,7 +83,7 @@ handle_call({read,Peer,Read,Deadline,Token},From,#{waiting := W}=S) ->
             R=#{from => From,peer => Peer,read => Read,deadline => Deadline,token => Token,
                 monitor => monitor(process,element(1,From)),
                 retry_at => case RetryAt<Deadline of true -> RetryAt;false -> none end,
-                await_path => not ba_direct_path:connected(Peer)},
+                await_path => not swarm_direct_path:connected(Peer)},
             {noreply,S#{waiting := attempt(R,W)}};
         false -> {reply,{error,timeout},S}
     end;
@@ -116,7 +116,7 @@ handle_cast(_,S) -> {noreply,S}.
 handle_info({path_connected,Peer},#{waiting := W}=S) ->
     Next=maps:fold(fun
         (Id,#{peer := P,await_path := true,blocks := B}=R,Acc) when P=:=Peer,map_size(B)=:=0 ->
-            case ba_direct_path:connected(Peer) andalso in_time(R) of
+            case swarm_direct_path:connected(Peer) andalso in_time(R) of
                 true -> attempt(R#{await_path := false},maps:remove(Id,Acc));
                 false -> Acc
             end;

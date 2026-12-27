@@ -2,7 +2,7 @@
 
 ON AIR shows STARTING or STOPPING while capture changes, SYNCING while waiting for the Session clock and WAITING for approval. The fill follows actual capture.
 
-Optional owner-local HTTP service for a Device's existing `ba_device_api`.
+Optional owner-local HTTP service for a Device's existing `swarm_device_api`.
 This is an Apache-2.0 BEAM Audio component; it contains no product UI or branding.
 Cowboy handles HTTP, Ranch owns connections, and an OTP supervision tree owns the
 listener. It uses the same Cowboy, Ranch and patched Cowlib versions as the Reception.
@@ -51,7 +51,7 @@ application:set_env(ba_device_web, options,
 application:ensure_all_started(ba_device_web).
 ```
 
-Without a `record` option, requests call `ba_device_api:request/1` directly. Stop
+Without a `record` option, requests call `swarm_device_api:request/1` directly. Stop
 the optional endpoint with `application:stop(ba_device_web)`. Its listener and
 connections stop with it; it neither stops the Device nor changes audio consent.
 The macOS CLI can load/start this optional application during Device startup:

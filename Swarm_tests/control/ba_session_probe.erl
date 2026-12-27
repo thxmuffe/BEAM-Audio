@@ -75,13 +75,13 @@ command(#{<<"op">> := <<"take_privilege">>,<<"peer">> := Peer,<<"privilege">> :=
 command(#{<<"op">> := <<"ban">>,<<"peer">> := Peer,<<"banned">> := Banned},_,_) -> result(ba_session:ban(Peer,Banned));
 command(#{<<"op">> := <<"forget">>,<<"peer">> := Peer},_,_) -> result(ba_session:forget(Peer));
 %% The direct paths to neighbours: #{Peer => gathering | checking | connected}.
-command(#{<<"op">> := <<"direct">>},_,_) -> ba_direct_path:status();
+command(#{<<"op">> := <<"direct">>},_,_) -> swarm_direct_path:status();
 command(#{<<"op">> := <<"reception_detach">>},_,_) -> result(ba_reception:reset());
 %% Every direct path lost at once, as after a network drop: the path worker
 %% restarts (its supervisor restarts it) while membership keeps running.
 %% Returns once membership has handled the restart.
 command(#{<<"op">> := <<"restart_direct_paths">>},_,_) ->
-    Old=ba_session_scope:whereis(ba_direct_path),exit(Old,kill),
+    Old=ba_session_scope:whereis(swarm_direct_path),exit(Old,kill),
     restarted(Old),_=sys:get_state(ba_session_scope:ref(ba_session)),#{ok => true};
 %% What the gossip process holds: record count per topic and refusals.
 command(#{<<"op">> := <<"gossip">>},_,_) ->
@@ -120,7 +120,7 @@ command(#{<<"op">> := <<"attack">>,<<"peer">> := Peer},Id,_) ->
     Uninvited=ba_gossip_record:sign(Ctx#{join := binary:copy(<<"0">>,128)},Stranger,StrangerPriv,{Stranger,<<"playback">>,Facts},Now),
     Seal=fun(P) -> ba_gossip_seal:seal(Key,Session,#{<<"kind">> => <<"river">>,<<"record">> => {bytes,P}}) end,
     Wires=[Seal(Forged),Seal(Uninvited),crypto:strong_rand_bytes(64)],
-    [ok=ba_direct_path:send(Peer,W) || W <- Wires],
+    [ok=swarm_direct_path:send(Peer,W) || W <- Wires],
     #{ok => true};
 command(#{<<"op">> := <<"clock_snapshot">>},_,_) -> ba_clock:status();
 command(#{<<"op">> := <<"clock_audio_ready">>},_,_) ->
@@ -142,7 +142,7 @@ command(#{<<"op">> := <<"reception_crash">>,<<"reception">> := URL},_,_) ->
     P = maps:get(URL,ba_reception_sup:connections()),exit(P,kill),#{ok => true};
 command(_,_,_) -> #{ok => false,error => <<"unknown_probe_command">>}.
 restarted(Old) ->
-    case ba_session_scope:whereis(ba_direct_path) of
+    case ba_session_scope:whereis(swarm_direct_path) of
         New when is_pid(New),New=/=Old -> ok;
         _ -> timer:sleep(10),restarted(Old)
     end.

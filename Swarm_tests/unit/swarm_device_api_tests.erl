@@ -1,9 +1,9 @@
--module(ba_device_api_tests).
+-module(swarm_device_api_tests).
 -include_lib("eunit/include/eunit.hrl").
 
 %% The table names each command once, in a known shape.
 table_test() ->
-    Commands=ba_device_api:commands(),
+    Commands=swarm_device_api:commands(),
     Names=[N || {N,_,_,_,_} <- Commands],
     ?assertEqual(length(Names),length(lists:usort(Names))),
     [begin
@@ -17,18 +17,18 @@ table_test() ->
 
 %% Each caller may send its own commands and those of the callers below it.
 callers_test() ->
-    Window=ba_device_api:methods(window),Host=ba_device_api:methods(host),Owner=ba_device_api:methods(owner),
+    Window=swarm_device_api:methods(window),Host=swarm_device_api:methods(host),Owner=swarm_device_api:methods(owner),
     ?assertEqual([],Window--Host),
     ?assertEqual([],Host--Owner),
     ?assert(lists:member(<<"network_changed">>,Host--Window)),
     ?assert(lists:member(<<"record_speaker">>,Owner--Host)).
 
-%% Every command in the table has a handler: a clause of ba_device_api's
+%% Every command in the table has a handler: a clause of swarm_device_api's
 %% answer/2 or command/2, of ba_maintenance_api's command/2, or ba_sessions'.
 handled_test() ->
-    Handled=handlers(ba_device_api,[answer,command])++handlers(ba_maintenance_api,[command])
+    Handled=handlers(swarm_device_api,[answer,command])++handlers(ba_maintenance_api,[command])
         ++[list_sessions,new_session,close_session],
-    ?assertEqual([],[N || {N,_,_,_,_} <- ba_device_api:commands()]--Handled).
+    ?assertEqual([],[N || {N,_,_,_,_} <- swarm_device_api:commands()]--Handled).
 
 handlers(Module,Functions) ->
     {ok,{_,[{debug_info,{debug_info_v1,erl_abstract_code,_}=Info}]}}=beam_lib:chunks(code:which(Module),[debug_info]),

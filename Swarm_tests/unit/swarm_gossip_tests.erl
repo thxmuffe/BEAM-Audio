@@ -43,7 +43,7 @@ with_state(Peers,F) ->
     ok=ba_published_state:publish(ba_reception_state,#{send => #{
         session => Session,routes => #{},aliases => [Session],primary => URL,urls => [URL],
         bound => #{URL => Receptions},views => #{URL => #{connected => true}}}}),
-    Paths=ets:new(ba_direct_path,[named_table,public,set]),
+    Paths=ets:new(swarm_direct_path,[named_table,public,set]),
     Agents=[spawn_link(fun Loop() -> receive {'$gen_cast',{send_data,Packet}} ->
         Test ! {udp,Peer,Packet},Loop() end end) || Peer <- Peers],
     true=ets:insert(Paths,lists:zip(Peers,Agents)++[{{neighbour,Peer},true} || Peer <- Peers]),
@@ -284,7 +284,7 @@ a_new_chat_line_goes_to_all_eight_neighbours_once_test() ->
 
 river_never_goes_through_reception_even_without_paths_test() ->
     with_state(fun(S,_) ->
-        ets:delete_all_objects(ba_direct_path),
+        ets:delete_all_objects(swarm_direct_path),
         _=cast({make,session,<<"session_name">>,#{<<"name">> => <<"Quiet">>}},S),
         ?assertEqual(none,udp()),
         ?assertEqual(none,sent())
@@ -585,7 +585,7 @@ a_rating_reaches_only_a_direct_neighbour_and_only_when_valid_test() ->
         Rating=#{<<"availability">> => 0,<<"delay">> => 1},
         Packet=ba_gossip_record:sign(C,Peer,Key,{Peer,<<"rating">>,Rating},now_ms()),
         ?assertError(_,ba_gossip_record:sign(C,Peer,Key,{Peer,<<"rating">>,#{<<"availability">> => 7}},now_ms())),
-        ets:insert(ba_direct_path,{Peer,self()}),
+        ets:insert(swarm_direct_path,{Peer,self()}),
         Relayed=input(udp,<<"B">>,<<"neighbour">>,Packet,S),
         ?assertEqual(#{},ba_gossip:values(<<"rating">>)),
         _=input(udp,Peer,<<"neighbour">>,Packet,Relayed),
@@ -598,7 +598,7 @@ departure_stops_at_neighbour_test() ->
         Sign=fun(V) -> ba_gossip_record:sign(C,Peer,Key,{Peer,<<"here">>,V},now_ms()) end,
         ?assertError(function_clause,Sign(true)),
         Packet=Sign(false),
-        ets:insert(ba_direct_path,{Peer,self()}),
+        ets:insert(swarm_direct_path,{Peer,self()}),
         true=register(ba_session,self()),
         try
             Direct=input(udp,Peer,<<"neighbour">>,Packet,S),
@@ -634,7 +634,7 @@ neighbour_records_are_kept_only_on_the_authors_direct_link_test() ->
     with_state(fun(S,{Session,InvKey,Ctx}) ->
         {Peer,Key,C}=signer(Session,InvKey,Ctx), Facts=facts(<<"Direct neighbour">>),
         Packet=ba_gossip_record:sign(C,Peer,Key,{Peer,<<"playback">>,Facts},now_ms()),
-        ets:insert(ba_direct_path,{Peer,self()}),
+        ets:insert(swarm_direct_path,{Peer,self()}),
         Relayed=input(udp,<<"B">>,<<"neighbour">>,Packet,S),
         River=river(Peer,Packet,Relayed),
         ?assertEqual(#{},ba_gossip:values(<<"playback">>)),
@@ -649,7 +649,7 @@ neighbour_records_are_kept_only_on_the_authors_direct_link_test() ->
         ?assertMatch({<<"C">>,#{<<"kind">> := <<"digest">>}},udp()),
         {noreply,_}=info({greet,<<"C">>},Greeting),
         ?assertEqual(none,udp()),
-        ets:delete(ba_direct_path,Peer),
+        ets:delete(swarm_direct_path,Peer),
         _=cast({path_closed,Peer},Direct),
         ?assertEqual(#{},ba_gossip:values(<<"playback">>)),
         ?assertEqual(#{},ba_gossip_heard:heard()),
@@ -669,7 +669,7 @@ invalid_gossip_does_not_refresh_connection_test() ->
         ?assertEqual(#{},ba_gossip_heard:connections()),
         ?assertEqual(#{},ba_gossip_heard:device_activity()),
         %% Queuing an outbound datagram has no delivery acknowledgement.
-        _=ba_direct_path:send(<<"B">>,<<"outbound">>),
+        _=swarm_direct_path:send(<<"B">>,<<"outbound">>),
         ?assertEqual(#{},ba_gossip_heard:connections())
     end).
 
@@ -728,8 +728,8 @@ an_introduction_path_does_not_receive_river_traffic_test() ->
         {Author,Key,C}=signer(Session,InvKey,Ctx),
         Topic= <<"chat:",(binary:copy(<<"2">>,32))/binary>>,
         Packet=ba_gossip_record:sign(C,Author,Key,{Session,Topic,#{<<"text">> => <<"late">>}},now_ms()),
-        ets:delete(ba_direct_path,{neighbour,<<"C">>}),
-        ?assert(ba_direct_path:connected(<<"C">>)),
+        ets:delete(swarm_direct_path,{neighbour,<<"C">>}),
+        ?assert(swarm_direct_path:connected(<<"C">>)),
         _=river(<<"B">>,Packet,S),
         ?assertEqual(none,udp())
     end).
@@ -859,7 +859,7 @@ capabilities_read(LinkState) ->
         {ok,Reads}=swarm_reads:start_link(),
         try
             %% A only has B. Restore the C link for B's forwarding decision.
-            [Link]=ets:take(ba_direct_path,C),
+            [Link]=ets:take(swarm_direct_path,C),
             {ok,Facts}=ba_device_facts:init([]),
             {reply,#{},Pending}=ba_device_facts:handle_call({get,[C]},undefined,Facts),
             Request=receive {'$gen_cast',{make,C,_,_}=Q} -> Q after 1000 -> error(no_read) end,
@@ -871,9 +871,9 @@ capabilities_read(LinkState) ->
             Reader=cast(WireRequest,Endpoint(A,AK)),
             RouteKey={A,C,element(3,WireRequest)},
             ?assertMatch(#{records := #{RouteKey := #{packet := _}},read_routes := undefined},Reader),
-            true=ets:insert(ba_direct_path,Link),
+            true=ets:insert(swarm_direct_path,Link),
             Relay=hop(A,B,(Endpoint(B,BK))#{peers := [A,C]}),
-            [ReturnLink]=ets:take(ba_direct_path,A),
+            [ReturnLink]=ets:take(swarm_direct_path,A),
             Target=hop(B,C,Endpoint(C,CK)),
             case LinkState of
                 legacy ->
@@ -888,12 +888,12 @@ capabilities_read(LinkState) ->
             case LinkState of
                 connected ->
                     _=cast(Answer,Target),
-                    true=ets:insert(ba_direct_path,ReturnLink),
+                    true=ets:insert(swarm_direct_path,ReturnLink),
                     _=hop(C,B,Relay),
                     _=hop(B,A,Reader);
                 legacy ->
                     %% The unrelated ID misses the route. C can now reach A directly.
-                    true=ets:insert(ba_direct_path,ReturnLink),
+                    true=ets:insert(swarm_direct_path,ReturnLink),
                     _=cast(Answer,Target),
                     _=hop(C,A,Reader);
                 missing_block ->
@@ -901,7 +901,7 @@ capabilities_read(LinkState) ->
                     %% after retry, then verify it cannot complete the new read.
                     Last=answer_block(A),
                     Sent=cast(Last,cast(Answer,Target)),
-                    true=ets:insert(ba_direct_path,ReturnLink),
+                    true=ets:insert(swarm_direct_path,ReturnLink),
                     B1=hop(C,B,Relay),
                     A1=hop(B,A,Reader),
                     B2=hop(C,B,B1),
@@ -911,15 +911,15 @@ capabilities_read(LinkState) ->
                     Retry=retry_request(C,Request),
                     {noreply,A2}=info({datagram,B,Late},A1),
                     assert_blocks(Reads,element(3,Retry),[]),
-                    [Link]=ets:take(ba_direct_path,C),
+                    [Link]=ets:take(swarm_direct_path,C),
                     Waiting=cast(Retry,A2),
-                    true=ets:insert(ba_direct_path,Link),
+                    true=ets:insert(swarm_direct_path,Link),
                     B3=hop(A,B,B2),
-                    [ReturnLink]=ets:take(ba_direct_path,A),
+                    [ReturnLink]=ets:take(swarm_direct_path,A),
                     C2=hop(B,C,Sent),
                     _=cast(answer_block(A),C2),
                     _=cast(answer_block(A),C2),
-                    true=ets:insert(ba_direct_path,ReturnLink),
+                    true=ets:insert(swarm_direct_path,ReturnLink),
                     B4=hop(C,B,B3),
                     A3=hop(B,A,Waiting),
                     _=hop(C,B,B4),
@@ -927,10 +927,10 @@ capabilities_read(LinkState) ->
                 disconnected ->
                     %% C loses B before sending. A and C gain a direct path
                     %% before the real reads timer asks again.
-                    true=ets:delete(ba_direct_path,B),
-                    true=ets:delete(ba_direct_path,{neighbour,B}),
+                    true=ets:delete(swarm_direct_path,B),
+                    true=ets:delete(swarm_direct_path,{neighbour,B}),
                     Sent=cast(Answer,Target),
-                    true=ets:insert(ba_direct_path,ReturnLink),
+                    true=ets:insert(swarm_direct_path,ReturnLink),
                     #{waiting := Before}=sys:get_state(Reads),
                     [#{deadline := Deadline,retry_at := At}]=maps:values(Before),
                     swarm_network_events:greet(A),
@@ -1291,12 +1291,12 @@ reconnect_repairs_missed_setting_test() ->
         First=cast({make,session,Topic,#{<<"response_ms">> => 350,<<"automatic">> => false},Rev},Origin),
         {<<"B">>,#{<<"record">> := Old}}=udp(),
         Receiver=river(<<"B">>,Old,Origin#{id := <<"receiver">>}),
-        ets:delete(ba_direct_path,{neighbour,<<"B">>}),
+        ets:delete(swarm_direct_path,{neighbour,<<"B">>}),
         Latest=Change(400,Change(5000,First)),
         ?assertEqual(none,udp()),
         Key={Author,Session,Topic},
         ?assertMatch(#{revision := Rev,value := #{<<"response_ms">> := 350}},maps:get(Key,maps:get(records,Receiver))),
-        ets:insert(ba_direct_path,{{neighbour,<<"B">>},true}),
+        ets:insert(swarm_direct_path,{{neighbour,<<"B">>},true}),
         {noreply,Greeting}=info({path_connected,<<"B">>},Latest),
         [{_,#{<<"kind">> := <<"digest">>}}]=pushed(),
         {noreply,_}=info({greet,<<"B">>},Greeting),
@@ -1329,7 +1329,7 @@ simulate(N,Message) -> simulate(N,Message,[]).
 simulate(N,Message,Cut) ->
     with_state([<<"1">>,<<"2">>,<<"3">>,<<"4">>],fun(Origin,_) ->
         %% Swap the four transport destinations for each simulated sender.
-        Agents=[ets:lookup_element(ba_direct_path,integer_to_binary(I),2) || I <- lists:seq(1,4)],
+        Agents=[ets:lookup_element(swarm_direct_path,integer_to_binary(I),2) || I <- lists:seq(1,4)],
         Start=maps:get(id,Origin),
         Nodes=list_to_tuple([Start|[integer_to_binary(I) || I <- lists:seq(2,N)]]),
         Step=trunc(math:sqrt(N)),
@@ -1353,9 +1353,9 @@ simulate(Q,States,Nodes,Links,Agents,Empty,Origin,Sent) ->
             end;
         {{value,{I,Event}},Rest} ->
             Neighbours=Links(I),
-            ets:delete_all_objects(ba_direct_path),
+            ets:delete_all_objects(swarm_direct_path),
             Peers=[element(J,Nodes) || J <- Neighbours],
-            ets:insert(ba_direct_path,lists:zip(Peers,lists:sublist(Agents,length(Peers)))++
+            ets:insert(swarm_direct_path,lists:zip(Peers,lists:sublist(Agents,length(Peers)))++
                        [{{neighbour,P},true} || P <- Peers]),
             State=case Event of
                 {make,_,_,_} -> cast(Event,Origin);
@@ -1459,12 +1459,12 @@ session_setting_overtakes_queued_reporting_test() ->
         Topic= <<"collect_request:",(binary:copy(<<"A">>,32))/binary>>,
         Value=#{<<"kind">> => <<"devices">>,<<"expires_ms">> => now_ms()+10000},
         {noreply,Queued}=swarm_gossip:handle_cast({make,session,Topic,Value},S),
-        ?assertMatch(#{report_waiting := 1,processed := 0},ba_gossip_work:stats(Queued)),
+        ?assertMatch(#{report_waiting := 1,processed := 0},swarm_gossip_work:stats(Queued)),
         {noreply,Changed}=swarm_gossip:handle_cast(
             {make,session,<<"session_name">>,#{<<"name">> => <<"Current">>}},Queued),
         ?assertEqual(#{get(session) => #{<<"name">> => <<"Current">>}},ba_gossip:values(<<"session_name">>)),
-        ?assertMatch(#{report_waiting := 1,processed := 0},ba_gossip_work:stats(Changed)),
-        ?assertMatch(#{report_waiting := 0,processed := 1},ba_gossip_work:stats(drain(Changed)))
+        ?assertMatch(#{report_waiting := 1,processed := 0},swarm_gossip_work:stats(Changed)),
+        ?assertMatch(#{report_waiting := 0,processed := 1},swarm_gossip_work:stats(drain(Changed)))
     end).
 
 first_repair_offer_includes_session_settings_despite_chat_history_test() ->

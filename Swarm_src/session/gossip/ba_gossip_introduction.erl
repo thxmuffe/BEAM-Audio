@@ -27,7 +27,7 @@ heard(Peer,Hops,Packet,#{author := Origin,topic := <<"neighbour_search:",Search/
             [gen_server:cast(ba_session_scope:ref(ba_session),{introduction,Origin,Search}) || Peer=/=Origin],
             case Hops>0 andalso utc()-Rev<?INTRODUCTION_SPREAD_MS of
                 true ->
-                    Next=ba_direct_path:connected()--[Peer,Origin],
+                    Next=swarm_direct_path:connected()--[Peer,Origin],
                     Selected=lists:sublist(lists:sort([{rand:uniform(),N} || N <- Next]),?INTRODUCTION_FANOUT),
                     forward([N || {_,N} <- Selected],Hops-1,Packet,S);
                 false -> ok

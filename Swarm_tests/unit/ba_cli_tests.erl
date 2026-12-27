@@ -54,17 +54,17 @@ readiness_needs_real_work_and_fresh_progress_test() ->
     Base=#{session => #{state => authorized},consent => #{speaker => true,microphone => false,broadcast => true},
         clock => #{state => synchronized,offset_policy => #{ready => true}},
         handler => #{audio => #{broadcast => #{state => starting}}},audio => #{}},
-    ?assertNot(maps:get(ready,ba_device_api:readiness(Base))),
+    ?assertNot(maps:get(ready,swarm_device_api:readiness(Base))),
     Active=Base#{handler := #{audio => #{broadcast => #{state => running,blocks => 4}}},
         audio := #{subscriptions => #{one => #{state => active,playing => true,mix_ready => true,
             transport => #{stats => #{packets => 8}}}}}},
-    ?assert(maps:get(ready,ba_device_api:readiness(Active))),
-    ?assert(maps:get('audio-flowing',ba_device_api:readiness(Active,#{<<"broadcast">> => 3,<<"speaker">> => 7}))),
-    ?assertNot(maps:get('audio-flowing',ba_device_api:readiness(Active,#{<<"broadcast">> => 4,<<"speaker">> => 8}))),
+    ?assert(maps:get(ready,swarm_device_api:readiness(Active))),
+    ?assert(maps:get('audio-flowing',swarm_device_api:readiness(Active,#{<<"broadcast">> => 3,<<"speaker">> => 7}))),
+    ?assertNot(maps:get('audio-flowing',swarm_device_api:readiness(Active,#{<<"broadcast">> => 4,<<"speaker">> => 8}))),
     NoSink=Active#{audio := #{subscriptions => #{one => #{state => active,playing => true,mix_ready => false,
         transport => #{stats => #{packets => 8}}}}}},
-    ?assertNot(maps:get('audio-flowing',ba_device_api:readiness(NoSink,#{}))),
-    ?assertNot(maps:get(ready,ba_device_api:readiness(Active#{clock := #{state => holdover}}))).
+    ?assertNot(maps:get('audio-flowing',swarm_device_api:readiness(NoSink,#{}))),
+    ?assertNot(maps:get(ready,swarm_device_api:readiness(Active#{clock := #{state => holdover}}))).
 
 helper_environment_does_not_receive_seed_test() ->
     Old=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED","must-stay-in-parent"),

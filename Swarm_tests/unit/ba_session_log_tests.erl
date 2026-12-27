@@ -1,10 +1,11 @@
 -module(ba_session_log_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-event(Reason) ->
+event(Reason) -> event(ba_session_device_handler,Reason).
+event(Module,Reason) ->
     #{msg => {report,#{label => {supervisor,child_terminated},report =>
         [{supervisor,{local,ba_session_device_sup}},{reason,Reason},
-         {offender,[{id,private_id},{mfargs,{ba_session_device_handler,start_link,[<<"PRIVATE_ARGUMENT">>]}}]}]}}}.
+         {offender,[{id,private_id},{mfargs,{Module,start_link,[<<"PRIVATE_ARGUMENT">>]}}]}]}}}.
 
 summary_does_not_forward_exception_data_test() ->
     _=application:stop(ba_device),
@@ -13,6 +14,11 @@ summary_does_not_forward_exception_data_test() ->
     receive {ba_crash_notice,Text} ->
         ?assertEqual(<<"System: ba_session_device_handler stopped (badmatch).">>,Text),
         ?assertEqual(nomatch,binary:match(Text,<<"PRIVATE">>))
+    after 1000 -> error(no_notice) end.
+
+crashes_of_swarm_modules_are_noticed_test() ->
+    ok=ba_crash_notices:log(event(swarm_gossip,{badarg,[]}),#{config => #{recipient => self()}}),
+    receive {ba_crash_notice,Text} -> ?assertEqual(<<"System: swarm_gossip stopped (badarg).">>,Text)
     after 1000 -> error(no_notice) end.
 
 flush() -> receive _ -> flush() after 0 -> ok end.

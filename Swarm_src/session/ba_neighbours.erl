@@ -38,7 +38,7 @@ initial() ->
 %% The signed author is a Reception address in this Session. The response
 %% goes to that Device, independently of the gossip hops that found us.
 introduction(Peer,Search,#{active := Active}=S) ->
-    [ba_direct_path:callback(Peer,Search) || not is_map_key(Peer,Active),available(Peer,S)],
+    [swarm_direct_path:callback(Peer,Search) || not is_map_key(Peer,Active),available(Peer,S)],
     S.
 
 callback(Peer,Search,Value,#{startup := #{until := Until}=Start,active := Active}=S) ->
@@ -46,9 +46,9 @@ callback(Peer,Search,Value,#{startup := #{until := Until}=Start,active := Active
     case Now<Until andalso not is_map_key(Peer,Active) andalso
             allows_callback(Peer,Search,Start,Now) andalso not ba_exclusions:blocked(Peer) of
         true ->
-            ba_direct_path:setup(Peer,Value,reception),
+            swarm_direct_path:setup(Peer,Value,reception),
             Next=add_candidate(Peer,S,Start,Search),
-            case ba_direct_path:connected(Peer) of true -> ready(Peer,Next); false -> Next end;
+            case swarm_direct_path:connected(Peer) of true -> ready(Peer,Next); false -> Next end;
         false -> S
     end;
 callback(_,_,_,S) -> S.
@@ -73,7 +73,7 @@ info({search_contacts,Search,URL,Result},#{startup := #{join := Search,lookup :=
     {noreply,contact_list(Result,S#{startup := Start#{lookup := undefined}})};
 info({search_tick,Search},#{startup := #{join := Search,requested := Requested,until := Until}}=S) ->
     [ba_gossip:neighbour(Peer,Search,request) || now_ms()<Until,
-        Peer <- maps:keys(Requested),ba_direct_path:connected(Peer)],
+        Peer <- maps:keys(Requested),swarm_direct_path:connected(Peer)],
     Next=advance(offer_neighbours(S)),
     [schedule_tick(Search) || is_map(maps:get(startup,Next))],
     {noreply,Next};
@@ -83,10 +83,10 @@ info({path_up,Peer,_},S) -> {noreply,refresh(path_up(Peer,S))};
 info({path_restored,Peer},S) ->
     case available(Peer,S) of
         true -> {noreply,refresh(accept_neighbour(Peer,S))};
-        false -> ba_direct_path:close(Peer),{noreply,S}
+        false -> swarm_direct_path:close(Peer),{noreply,S}
     end;
 info({departed,Peer},S) ->
-    ba_direct_path:close(Peer),
+    swarm_direct_path:close(Peer),
     info({path_down,Peer},S);
 info({path_down,Peer},#{active := Active}=S) ->
     Next=refresh(release_request(Peer,S#{active := maps:remove(Peer,Active)})),
@@ -119,7 +119,7 @@ advance(S) -> S.
 next_contact({_,Until,_},Now,S) when Now<Until -> S;
 next_contact({_,_,split},Now,#{startup := #{join := Join,queue := [],tried := Roots}=Start}=S) ->
     %% No spare Reception contact. Ask one live root again without quotas.
-    case [P || P <- Roots,ba_direct_path:connected(P)] of
+    case [P || P <- Roots,swarm_direct_path:connected(P)] of
         [Peer|_] -> ba_gossip:introduce(Peer,Join),
                     S#{startup := Start#{contact := {Peer,Now+?CONTACT_MS,collecting}}};
         [] -> select_contact(Now,S#{startup := Start#{contact := undefined}})
@@ -131,7 +131,7 @@ next_contact(_,Now,#{startup := Start}=S) ->
 %% candidates. A contact may independently have become an accepted neighbour
 %% or sent a callback while we were probing it. Keep those paths.
 close_unused_probes(#{startup := #{tried := Tried,peers := Peers},active := Active}) ->
-    [ba_direct_path:close(Peer) || Peer <- Tried,not is_map_key(Peer,Active),not is_map_key(Peer,Peers)],ok;
+    [swarm_direct_path:close(Peer) || Peer <- Tried,not is_map_key(Peer,Active),not is_map_key(Peer,Peers)],ok;
 close_unused_probes(_) -> ok.
 
 select_contact(Now,#{startup := #{queue := [Peer|Rest],tried := Tried}=Start,active := Active}=S) ->
@@ -193,10 +193,10 @@ start_contacts(#{startup := #{until := Until}=Start}=S,Now) when Now<Until ->
 start_contacts(S,_) -> advance(S).
 
 probe(Peer,S) ->
-    case ba_direct_path:connected(Peer) of
+    case swarm_direct_path:connected(Peer) of
         true -> path_up(Peer,S);
         false ->
-            [ba_direct_path:probe(Peer,reception) || not ba_direct_path:setting_up(Peer)],
+            [swarm_direct_path:probe(Peer,reception) || not swarm_direct_path:setting_up(Peer)],
             S
     end.
 
@@ -253,7 +253,7 @@ offer_neighbours(#{startup := #{join := Join,ready := Ready,requested := Request
     case now_ms()<Until andalso Slots>0 of
         true ->
             Peers = lists:sublist([P || P <- Ready,not maps:is_key(P,Active),not maps:is_key(P,Requested),
-                                       ba_direct_path:connected(P)],Slots),
+                                       swarm_direct_path:connected(P)],Slots),
             [ba_gossip:neighbour(P,Join,request) || P <- Peers],
             S#{startup := Start#{ready := Ready--Peers,requested := maps:merge(Requested,maps:from_keys(Peers,true))}};
         false -> S
@@ -264,7 +264,7 @@ offer_neighbours(S) -> S.
 %% expires. A simultaneous request from the same Device shares that slot.
 -spec neighbour(binary(),binary(),ba_gossip_record:decision(),map()) -> map().
 neighbour(Peer,Join,request,S) ->
-    case ba_direct_path:connected(Peer) of
+    case swarm_direct_path:connected(Peer) of
         true ->
             case available(Peer,S) of
                 true -> ba_gossip:neighbour(Peer,Join,accepted),accept_neighbour(Peer,S);
@@ -274,7 +274,7 @@ neighbour(Peer,Join,request,S) ->
     end;
 neighbour(Peer,Join,Decision,#{startup := #{join := Join,requested := Requested,until := Until}}=S)
         when is_map_key(Peer,Requested) ->
-    case now_ms()<Until andalso Decision=:= accepted andalso ba_direct_path:connected(Peer) of
+    case now_ms()<Until andalso Decision=:= accepted andalso swarm_direct_path:connected(Peer) of
         true -> accept_neighbour(Peer,S);
         false -> offer_neighbours(release_request(Peer,S))
     end;
@@ -292,7 +292,7 @@ accept_neighbour(Peer,#{active := Active,target := Target,session := Session}=S)
     case maps:is_key(Peer,Active) of
         true -> S;
         false ->
-            ba_direct_path:activate(Peer),
+            swarm_direct_path:activate(Peer),
             ba_sessions:remember_peer(Session,Peer),
             Next = release_request(Peer,encounter(Peer,S#{active := Active#{Peer => true},retry_ms := ?RETRY_MIN_MS})),
             Ready = refresh(progress(Next)),
@@ -313,7 +313,7 @@ finish_startup(#{startup := #{tried := Tried},active := Active,contacts := Conta
     close_unused_probes(S0),
     S=remember_failed(S0),
     Summary=#{contacts => length(Contacts),attempts => length(Tried),
-              connected_contacts => length([P || P <- Tried,ba_direct_path:connected(P)]),
+              connected_contacts => length([P || P <- Tried,swarm_direct_path:connected(P)]),
               accepted => map_size(Active)},
     Done=S#{startup := done,startup_result => Summary,searched := true},
     case map_size(Active)<Target of
@@ -354,7 +354,7 @@ remember_failed(#{startup := #{tried := Tried,peers := Peers},active := Active}=
     Now=now_ms(),
     Old=maps:filter(fun(_,Until) -> Until>Now end,maps:get(failed,S,#{})),
     New=lists:foldl(fun(Peer,Acc) -> Acc#{Peer => Now+?FAILED_MS} end,Old,
-        [Peer || Peer <- Tried,not is_map_key(Peer,Active),not is_map_key(Peer,Peers),not ba_direct_path:connected(Peer)]),
+        [Peer || Peer <- Tried,not is_map_key(Peer,Active),not is_map_key(Peer,Peers),not swarm_direct_path:connected(Peer)]),
     S#{failed => case map_size(New)>?FAILED_MAX of
         true -> maps:from_list(lists:sublist(lists:reverse(lists:keysort(2,maps:to_list(New))),?FAILED_MAX));
         false -> New
@@ -373,7 +373,7 @@ encounter(Peer,#{encountered := Seen}=S) ->
 
 refresh(#{state := authorized,active := Active,present := Previous}=S) ->
     %% Departure closes the path. No presence record is retained.
-    Present = lists:sort([Peer || Peer <- maps:keys(Active),ba_direct_path:connected(Peer)]),
+    Present = lists:sort([Peer || Peer <- maps:keys(Active),swarm_direct_path:connected(Peer)]),
     case Present=:=Previous of
         true -> S;
         false ->
@@ -385,7 +385,7 @@ refresh(S) -> S.
 %% Forget locally. Closing the path lets repair look for neighbours again.
 forget(Peer,#{encountered := Seen,session := Session}=S) ->
     ba_sessions:forget_peer(Session,Peer),
-    ba_direct_path:close(Peer),
+    swarm_direct_path:close(Peer),
     ba_session:publish(S#{encountered := lists:delete(Peer,Seen)}).
 
 %% ---- Neighbours --------------------------------------------------------------------------

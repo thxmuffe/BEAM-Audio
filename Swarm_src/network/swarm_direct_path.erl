@@ -25,7 +25,7 @@
 %%
 %% A path can carry introductions as soon as ICE connects. Only accepted
 %% neighbours carry the river. Pending paths and stuck reconnections expire.
--module(ba_direct_path).
+-module(swarm_direct_path).
 -behaviour(gen_server).
 -export([start_link/0,probe/2,callback/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/3,status/0,published_status/0,network_changed/0,route/1]).
 -export([diagnostic_status/0]).
@@ -74,7 +74,7 @@ diagnostic_status() ->
             end,View,Agents)
     end.
 published_status() ->
-    ba_published_state:get(ba_direct_path_state,[],#{}).
+    ba_published_state:get(swarm_direct_path_state,[],#{}).
 %% Gossip reads the last route classification without waiting for ICE.
 route(Peer) ->
     try ets:lookup_element(table(),{route,Peer},2,unknown)
@@ -145,7 +145,7 @@ answer(controlling,_,_) -> ignore.
 init([]) ->
     process_flag(trap_exit,true),
     ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
-    _=ba_published_state:open(ba_direct_path_state),
+    _=ba_published_state:open(swarm_direct_path_state),
     notify_session(path_ready),
     {ok,#{id => ba_authentication:device_id(),paths => #{},agents => #{}}}.
 
@@ -154,7 +154,7 @@ handle_info(Message,S) -> publish_result(S,on_info(Message,S)).
 
 publish_result(#{paths := Previous},{noreply,#{paths := Paths}}=Result) when Previous=/=Paths ->
     View=path_view(Paths),
-    ok=ba_published_state:publish(ba_direct_path_state,View,maps:map(fun(_,P) -> maps:get(state,P) end,View)),
+    ok=ba_published_state:publish(swarm_direct_path_state,View,maps:map(fun(_,P) -> maps:get(state,P) end,View)),
     Result;
 publish_result(_,Result) -> Result.
 

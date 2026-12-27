@@ -12,7 +12,7 @@ stored(Record,Definition) -> ba_gossip_owners:stored(Record,Definition).
 path_closed(Peer) -> ba_gossip_owners:event({path_closed,Peer}).
 
 %% Only a current neighbour search can accept an addressed callback.
-deliver(#{author := A,topic := <<"path">>,value := V},Via) -> ba_direct_path:setup(A,V,Via);
+deliver(#{author := A,topic := <<"path">>,value := V},Via) -> swarm_direct_path:setup(A,V,Via);
 deliver(#{author := A,topic := <<"neighbour_callback:",Search/binary>>,value := V},_) ->
     session({neighbour_callback,A,Search,V});
 deliver(Record,_) -> deliver(Record).

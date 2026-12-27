@@ -146,7 +146,7 @@ topic(<<"here">>) -> #{kind => here,subject => self,lifetime => 10000,delivery =
 %% records. Its author keeps it across restarts (remember).
 topic(<<"ban">>) -> #{kind => ban,subject => device,lifetime => infinity,remember => true,check => fun ban/1};
 %% A Device's direct path to one neighbour: its ICE credentials and candidates,
-%% and the neighbour's agent they answer (ba_direct_path). The newest one stands.
+%% and the neighbour's agent they answer (swarm_direct_path). The newest one stands.
 topic(<<"path">>) -> #{kind => path,subject => device,lifetime => 60000,delivery => setup,check => fun path/1};
 topic(<<"neighbour_search:",Search:32/binary>>) ->
     true=ba_hex:valid(Search,32),

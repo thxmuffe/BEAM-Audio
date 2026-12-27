@@ -6,7 +6,7 @@ settings (session-load.config: the broadcast is the synth's tone), then:
     beamaudio monitor --createsession                     an audio-less Monitor in a new Session
     beamaudio devices N --enable speaker                  N Devices join it
     beamaudio monitor --output graph --until joined       all in, each with a neighbour
-    beamaudio monitor --output graph --watch              every Device reports to a Watch (ba_watch)
+    beamaudio monitor --output graph --watch              every Device reports to a Watch (swarm_watch)
     beamaudio control --devicename device-N --onair true  on air, streaming to a neighbour
     (play)
     beamaudio monitor --output graph --until playing      every listener playing; 4 neighbours

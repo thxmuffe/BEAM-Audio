@@ -34,7 +34,7 @@ state() ->
     View=#{device => maps:get(device,S),device_name => maps:get(device_name,S),
       observed_at_ms => erlang:system_time(millisecond),
       session => maps:with([state,session,neighbours,participants,neighbour_discovery,neighbour_search],maps:get(session,S,#{})),
-      devices => maps:get(devices,S,[]),direct => ba_direct_path:diagnostic_status(),
+      devices => maps:get(devices,S,[]),direct => swarm_direct_path:diagnostic_status(),
       excluded => maps:get(excluded,S,[]),clock => maps:get(clock,S,#{}),
       audio => ba_stream_host:published_snapshot()},
     Wire=json:decode(iolist_to_binary(json:encode(View))),

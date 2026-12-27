@@ -46,7 +46,7 @@ should_forward(#{value := Value,revision := Rev}=Record,Definition) ->
 %% neighbour within ten seconds. Advance the rotation without probing twice.
 check_neighbour(#{context := undefined}=S) -> S;
 check_neighbour(#{banned := Banned}=S) ->
-    Peers=lists:sort(ba_direct_path:connected()--maps:keys(Banned)),
+    Peers=lists:sort(swarm_direct_path:connected()--maps:keys(Banned)),
     Last=maps:get(last_checked,S,undefined),
     case lists:dropwhile(fun(P) -> P=<Last end,Peers) ++ Peers of
         [] -> S;
@@ -191,7 +191,7 @@ resync(Peer,Ref,S) ->
     case maps:get(retry_timer,P,undefined)=:=Ref of
         false -> S;
         true ->
-            case lists:member(Peer,ba_direct_path:connected()) andalso
+            case lists:member(Peer,swarm_direct_path:connected()) andalso
                  not is_map_key(Peer,maps:get(banned,S)) of
                 false -> forget(Peer,S);
                 true ->
@@ -225,7 +225,7 @@ repair_send(Peer,Action,Data,S) ->
 %% still get a copy, including a sole bridge to another part of the Session.
 forward_river(From,#{author := Author,packet := Packet}=Record,Definition,S) ->
     %% A copy can arrive through a relay before the author's own copy.
-    Peers=ba_direct_path:connected()--[From,Author],
+    Peers=swarm_direct_path:connected()--[From,Author],
     {Count,Delay}=case ba_gossip_record:priority(Definition) of
         immediate -> {length(Peers),0};
         staggered -> {2,20}

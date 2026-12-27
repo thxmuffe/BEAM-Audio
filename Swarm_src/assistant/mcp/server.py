@@ -22,7 +22,7 @@ Read = Literal["state", "capabilities"]
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False)
 CHANGES = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
 GUIDE = (HERE / "messages.md").read_text(encoding="utf-8")
-# The public CLI receives ba_device_api:printable/1 messages on error.
+# The public CLI receives swarm_device_api:printable/1 messages on error.
 ERRORS = {
     "Not allowed in this Device's Settings.": "refused",
     "Waiting for this Device's approval in Requests.": "waiting_for_approval",

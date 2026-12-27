@@ -64,8 +64,8 @@ spec(Root) ->
           handler => fun(A) -> ba_cli_ai:run(A,Root) end},
       "list" => #{help => "Print the Session and Device list once, without a row limit. With --json, print responder names and IDs.",
           arguments => [ListScope,
-          #{name => die_off,long => "-die-off",type => {integer,[{min,1},{max,ba_quiescence:max_ms()}]},default => 5000,help => "Milliseconds without a new answer."},
-          #{name => t_max,long => "-t-max",type => {integer,[{min,1},{max,ba_quiescence:max_ms()}]},default => ba_quiescence:max_ms(),help => "Maximum request lifetime in milliseconds."}],
+          #{name => die_off,long => "-die-off",type => {integer,[{min,1},{max,swarm_collection:max_ms()}]},default => 5000,help => "Milliseconds without a new answer."},
+          #{name => t_max,long => "-t-max",type => {integer,[{min,1},{max,swarm_collection:max_ms()}]},default => swarm_collection:max_ms(),help => "Maximum request lifetime in milliseconds."}],
           handler => fun list_devices/1},
       "monitor" => #{help => "Refresh up to 20 other Devices per Session. Add --once for a single frame.",
           arguments => [ListScope,
@@ -192,7 +192,7 @@ spec(Root) ->
           "device" => Device(fun inspect_device/1,[]),
           "session" => Device(fun inspect_session/1,[#{name => sessionid,long => "-sessionid",type => string,required => true}])}},
       "get" => #{commands => #{
-          "methods" => #{handler => fun(_) -> emit(ba_device_api:methods(owner)) end},
+          "methods" => #{handler => fun(_) -> emit(swarm_device_api:methods(owner)) end},
           "devices" => Device(fun(A) -> R=request(one_name(A),#{<<"method">> => <<"session_devices">>}),emit(maps:get(<<"result">>,R)) end,[]),
           "web" => Device(fun(A) ->
               R=request(one_name(A),#{<<"method">> => <<"snapshot">>}),
@@ -246,7 +246,7 @@ list_devices(Name,A) ->
         false -> ba_cli_monitor:print_once(Name,maps:merge(Timing,maps:with([select],A)))
     end.
 %% --select: the Session answers a "devices" request with every Device's name
-%% (ba_quiescence); a Device is selected when its name matches the expression.
+%% (swarm_collection); a Device is selected when its name matches the expression.
 selected(Re,Name) ->
     Text=unicode:characters_to_list(Name),
     try re:run(Text,pattern(Re),[unicode,{capture,none}])=:=match
@@ -824,7 +824,7 @@ call_device(A) ->
     case byte_size(Data)=<16384 of true -> ok;false -> fail(2,<<"Device API JSON requests are limited to 16 KiB.">>) end,
     Command=try json:decode(Data) of
         #{<<"method">> := Method}=R when is_binary(Method) ->
-            case lists:member(Method,ba_device_api:methods(owner)) andalso not maps:is_key(<<"instance">>,R) of
+            case lists:member(Method,swarm_device_api:methods(owner)) andalso not maps:is_key(<<"instance">>,R) of
                 true -> R;
                 false -> fail(2,<<"Use a public Device method from 'beamaudio get methods'; instance credentials are managed by the CLI.">>)
             end;

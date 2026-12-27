@@ -1,6 +1,6 @@
 %% Bounded diagnostic/repair work inside the gossip owner. Classification is
 %% only a scheduling hint: queued incoming frames still pass every wire check.
--module(ba_gossip_work).
+-module(swarm_gossip_work).
 -export([cast/1,diagnostic/1,payload/1,put/3,tick/2,take/1,schedule/1,stats/1]).
 %% What the owner can process (4 every ?TICK_MS) before the work is ?AGE_MS old.
 %% A graph of 100 Devices arrives in one burst; a lost packet loses a report.

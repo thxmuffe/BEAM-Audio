@@ -14,14 +14,14 @@
 -type param() :: {binary(),binary(),required | optional,binary()}.
 
 %% {Method, Kind, What it does, Parameters}: the owner commands from
-%% the Device API's table (ba_device_api:commands/0), but these. The
+%% the Device API's table (swarm_device_api:commands/0), but these. The
 %% invitation's link lets anyone join; the assistant's own two would let it
 %% call itself.
 -define(NOT_FOR_THE_ASSISTANT,[invitation,assistant_spec,assistant_tool]).
 
 -spec index() -> [{binary(),kind(),binary(),[param()]}].
 index() ->
-    [{atom_to_binary(Name),Kind,What,Params} || {Name,For,Kind,What,Params} <- ba_device_api:commands(),For=/=host,
+    [{atom_to_binary(Name),Kind,What,Params} || {Name,For,Kind,What,Params} <- swarm_device_api:commands(),For=/=host,
         not lists:member(Name,?NOT_FOR_THE_ASSISTANT)].
 
 %% For the page: the instructions and the two tools, in a neutral form that
@@ -111,7 +111,7 @@ run(_) -> {error,<<"invalid_tool_call">>}.
 
 readable(<<"measurements">>,_,P) -> maps:get(<<"action">>,P,<<"status">>)=:=<<"status">>;
 readable(<<"inspect">>,_,P) -> not maps:is_key(<<"log">>,P);
-readable(Method,Kind,_) -> Kind=:=read andalso lists:member(Method,ba_device_api:methods(window)).
+readable(Method,Kind,_) -> Kind=:=read andalso lists:member(Method,swarm_device_api:methods(window)).
 
 validate(Call,Method,Params,Spec) ->
     Unknown=maps:keys(Params)--[N || {N,_,_,_} <- Spec],

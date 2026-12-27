@@ -18,7 +18,7 @@ open() ->
     end.
 
 load(Session,Self) ->
-    case ba_saved_sessions:load_profile(Session,session_audio) of
+    case swarm_saved_sessions:load_profile(Session,session_audio) of
         %% Records saved until 2026-12-25 also hold the delay (ba_session_alignment).
         #{session := Session,device := Self}=Profile -> maps:without([alignment,alignment_round],Profile);
         _ -> #{session => Session,device => Self}
@@ -37,7 +37,7 @@ key(K) when is_atom(K) ->
     end;
 key(K) -> K.
 
-save(#{session := Session}=Profile) -> ba_saved_sessions:save_profile(Session,session_audio,Profile).
+save(#{session := Session}=Profile) -> swarm_saved_sessions:save_profile(Session,session_audio,Profile).
 
 %% The latest round sets this Device's timing, once the calibration provider has
 %% answered (corrected/3); until then the earlier correction applies. The map, where everything is, is

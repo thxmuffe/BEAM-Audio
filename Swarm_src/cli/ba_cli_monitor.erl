@@ -55,7 +55,7 @@ create(A,Root) ->
     #{device => list_to_binary(Name),session => maps:get(<<"session">>,maps:get(<<"session">>,R))}.
 collect_graph(Name,A,Kind) ->
     Ms=ba_cli:timeout(#{timeout => maps:get(wait,A,"10s")}),
-    Ms=<ba_quiescence:max_ms() orelse fail(<<Kind/binary," collection wait must be at most 120s.">>),
+    Ms=<swarm_collection:max_ms() orelse fail(<<Kind/binary," collection wait must be at most 120s.">>),
     maps:get(<<"result">>,ba_cli:request(Name,
         #{<<"method">> => <<"session_connection_graph">>,<<"t_max_ms">> => Ms})).
 

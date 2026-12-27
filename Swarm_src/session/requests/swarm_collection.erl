@@ -1,6 +1,6 @@
 %% A bounded session-wide request over the signed gossip river. Each author
 %% answers once; an idle timeout or the deadline ends collection, never membership.
--module(ba_quiescence).
+-module(swarm_collection).
 -behaviour(gen_server).
 -export([start_link/0,collect/3,collect/4,partial/0,max_ms/0,request/4,report/4,decode_kind/1,answer/3,valid_request/1,valid_answer/1]).
 -export([graph_block/4,valid_graph_block/1,complete/2,complete_report/3]).
@@ -16,7 +16,7 @@
 %% Packets in a typical graph report.
 -define(REPORT_BLOCKS,4).
 %% Answers to one question aim to reach the asker at this rate, half of what
-%% its report queue can process (ba_gossip_work).
+%% its report queue can process (swarm_gossip_work).
 -define(ANSWERS_PER_S,400).
 
 max_ms() -> ?LIMIT_MS.
