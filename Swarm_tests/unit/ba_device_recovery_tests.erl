@@ -74,6 +74,24 @@ closed_scope_rejects_late_result_test() -> fixture(fun() ->
     ?assertNot(lists:any(fun(#{id := Slot}) -> Slot=:=Id end,Tabs))
 end).
 
+%% Closing goes on in the background; joining the same Session again waits for it.
+join_waits_for_close_test() -> fixture(fun() ->
+    #{sessions := [#{id := Id}|_]}=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    #{<<"error">> := null,session_id := Target}=ba_sessions:request(#{<<"method">> => <<"create_session">>,<<"session">> => Id,
+        <<"name">> => <<"Again">>,<<"receptions">> => [<<"ws://127.0.0.1:1/reception">>]}),
+    #{<<"error">> := null,<<"result">> := Link}=ba_sessions:request(#{<<"method">> => <<"invitation">>,<<"session">> => Target}),
+    Owner=whereis(ba_sessions),Join=scoped(Target,ba_join),ok=sys:suspend(Join),
+    #{<<"error">> := null}=ba_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Target}),
+    _=pending(Owner,close),
+    #{session_id := Slot}=ba_sessions:request(#{<<"method">> => <<"new_session">>}),
+    Client=client(#{<<"method">> => <<"join_session">>,<<"session">> => Slot,<<"invitation">> => Link}),
+    _=pending(Owner,replace),
+    ?assertEqual(Join,scoped(Target,ba_join)),
+    ok=sys:resume(Join),
+    ?assertMatch(#{<<"error">> := null,session_id := Target},result(Client)),
+    ?assertNotEqual(Join,scoped(Target,ba_join))
+end).
+
 pending_tree_start_is_cancelled_test() -> fixture(fun() ->
     _=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
     Owner=whereis(ba_sessions),Trees=whereis(ba_session_trees_sup),ok=sys:suspend(Trees),

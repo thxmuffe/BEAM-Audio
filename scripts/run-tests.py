@@ -166,7 +166,9 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
             # Lab VM code (bash, load average, POSIX file modes) runs on Linux; macOS can test it too.
             if (area.startswith('tests/lab/azure/') or p.name == 'test_azure_status.py') and sys.platform == 'win32':
                 platform = 'linux'
-            if (area.startswith('tests/control/cli-') and p.name != 'cli-self-listen-integration.py') or p.name == 'desktop-web-instances-smoke.py':
+            # session-volume builds the simulated room (room_engine.cpp) with Xcode.
+            if (area.startswith('tests/control/cli-') and p.name != 'cli-self-listen-integration.py') or p.name in (
+                    'desktop-web-instances-smoke.py', 'session-volume-integration.py'):
                 platform = 'darwin'
             if area.startswith('tests/control/'):
                 required.append(CORE/'builds/intermediates/control/default/lib/ba_device/ebin')

@@ -48,15 +48,18 @@ web_assets_are_reconfigured_for_running_device(Root) ->
     try
         {ok,_}=application:ensure_all_started(inets),
         {ok,B}=file:read_file(Record),Endpoint=json:decode(B),
-        Start=fun(Assets) ->
-            {ok,Reply}=ba_cli_device:call(Endpoint,#{<<"method">> => <<"start_web">>,
-                <<"assets">> => list_to_binary(Assets),<<"port">> => 0}),
+        Request=fun(Options) ->
+            {ok,Reply}=ba_cli_device:call(Endpoint,Options#{<<"method">> => <<"start_web">>}),
             ?assertEqual(null,maps:get(<<"error">>,Reply)),
             maps:get(<<"web_url">>,maps:get(<<"managed">>,Reply))
         end,
+        Start=fun(Assets) -> Request(#{<<"assets">> => list_to_binary(Assets),<<"port">> => 0}) end,
         URL1=Start(Assets1),
         ?assertNotEqual(nomatch,binary:match(fetch_web_page(URL1),<<"First UI">>)),
         URL2=Start(Assets2),
+        ?assertNotEqual(nomatch,binary:match(fetch_web_page(URL2),<<"Second UI">>)),
+        %% What a request leaves out stays as it is.
+        ?assertEqual(URL2,Request(#{<<"port">> => 0})),
         ?assertNotEqual(nomatch,binary:match(fetch_web_page(URL2),<<"Second UI">>))
     after
         _=application:stop(ba_device_web),
