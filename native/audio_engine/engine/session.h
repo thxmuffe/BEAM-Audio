@@ -90,6 +90,7 @@ struct Engine {
     void packet_loop();
     void receive(uint8_t *packet, int size, ConnId from, uint64_t arrived);
     Sender *find_sender(uint32_t ssrc);
+    Receiver *find_receiver(uint32_t ssrc);
 
     json command(const json &c);
     json clock_command(const std::string &op, const json &c);
@@ -107,7 +108,10 @@ struct Engine {
     json forward_route(uint32_t ssrc, const std::string &owner, std::vector<ConnId> conns, std::vector<ConnId> standby = {});
     json receiver_index(uint32_t ssrc);
 
-    void fade_out(Receiver *p);
+    void replace_receiver(Receiver *old, std::unique_ptr<Receiver> next = nullptr);
+    bool has_receivers() const;
+    void open_output();
+    void close_unused_output();
     json start_speaker(const json &command);
     json stop_speaker(uint32_t ssrc, const std::string &owner = {});
     json hold_output(bool hold, bool keep = false);

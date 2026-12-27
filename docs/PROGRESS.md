@@ -6,6 +6,23 @@ Added a protocol architecture proposal and [initial CDDL](protocols/neighbour.cd
 
 AVOIN added local two-platform TestFlight packaging. Shell syntax, Swift parsing and entitlement generation checked. Signing, runtime behaviour and upload remain unverified.
 
+## One stream lookup and output lifecycle in the engine (2026-12-27)
+
+`Engine::find_receiver` finds a received stream by its ID, as `find_sender` does for sent
+ones. In `speaker/output.cpp`, `open_output`, `close_unused_output` and `replace_receiver`
+(fade out, swap, free later) each replace two or three copies. Commands, replies and error
+texts are unchanged.
+
+## Shared helpers and one CLI test setup (2026-12-27)
+
+`ba_hex:random/1` makes identifiers and `ba_authentication:device_id/0` gives this Device's
+ID. `ba_json` holds the largest exact integer and the atom-to-text rule. The Device API lists
+capabilities and policies once, for its checks and its help text. Wire formats and the public
+command list are unchanged.
+
+`tests/control/cli_session.py` runs Reception, a time server and disposable CLI Devices for 21
+checks that each did this themselves. They now all use the local time server.
+
 ## One entry point for inspection (2026-12-27)
 
 `ba_inspection:ask/2,3` reads this Device or another. The Device API and the Session

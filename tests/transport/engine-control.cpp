@@ -116,6 +116,52 @@ void two_sessions(int fd, TestAdapter &adapter, int leaving) {
     call(3 - leaving, {{"op","close_context"}});
     check(adapter.outputs == 0 && adapter.inputs == 0, "last owner did not release hardware");
 }
+// A restarted stream replaces its speaker; the output closes only when no
+// stream plays and nothing holds it.
+void stream_lifecycle(int fd, TestAdapter &adapter) {
+    auto call = [&](ba::json command) {
+        command["context"] = 3, command["id"] = 7;
+        return control_exchange(fd, command);
+    };
+    auto ok = [&](const ba::json &command) {
+        auto reply = call(command);
+        if (reply.at("event") != "ok") throw std::runtime_error(reply.dump());
+        return reply;
+    };
+    auto refused = [&](const ba::json &command, const char *error) {
+        auto reply = call(command);
+        if (reply.at("event") != "error" || reply.at("error") != error) throw std::runtime_error(reply.dump());
+    };
+    auto start = [&](int delay) {
+        ok({{"op","start_speaker"}, {"ssrc",43}, {"rate",48000}, {"key",std::string(30, 'c')},
+            {"packet_index",0}, {"position",0}, {"delay_ms",delay}});
+    };
+    ok({{"op","hello"}});
+    const auto now = ba::host_now_ns();
+    ok({{"op","clock_map"}, {"internal_ns",now}, {"session_ns",now}, {"correction_ppm",0.0}, {"revision",1}});
+    start(150);
+    start(3000);
+    auto speakers = ok({{"op","stream_stats"}}).at("speakers");
+    check(speakers.size() == 1 && speakers.at(0).at("delay_ms") == 3000, "a restart did not replace its speaker");
+    check(adapter.outputs == 1, "a restart opened another output");
+    ok({{"op","volume"}, {"ssrc",43}, {"gain",0.5}});
+    ok({{"op","hold_output"}, {"hold",true}});
+    ok({{"op","stop_speaker"}, {"ssrc",43}});
+    check(adapter.outputs == 1, "a held output closed");
+    ok({{"op","hold_output"}, {"hold",false}});
+    check(adapter.outputs == 0, "an unused output stayed open");
+    ok({{"op","hold_output"}, {"hold",false}, {"keep",true}});
+    check(adapter.outputs == 1, "a kept output did not open");
+    refused({{"op","stop_speaker"}, {"ssrc",43}}, "no such speaker");
+    refused({{"op","volume"}, {"ssrc",43}, {"gain",0.5}}, "no such speaker");
+    refused({{"op","delay"}, {"ssrc",43}, {"delay_ms",150}}, "no such speaker");
+    refused({{"op","upstreams"}, {"ssrc",43}, {"conns",ba::json::array()}}, "no such receiver stream");
+    refused({{"op","forward_route"}, {"ssrc",43}, {"conns",ba::json::array()}}, "no such receiver stream");
+    refused({{"op","receiver_index"}, {"ssrc",43}}, "no such receiver stream");
+    refused({{"op","interrupt_audio"}, {"ssrc",43}, {"duration_ms",100}}, "no such received stream");
+    ok({{"op","close_context"}});
+    check(adapter.outputs == 0, "closing the Session left its output open");
+}
 int connect(uint16_t port) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     check(fd >= 0, "socket failed");
@@ -160,6 +206,7 @@ int main() {
         }
         two_sessions(fd, adapter, 1);
         two_sessions(fd, adapter, 2);
+        stream_lifecycle(fd, adapter);
         close(fd);
         // A new connection can authenticate after the old owner disconnects.
         fd = connect(port);
@@ -167,7 +214,7 @@ int main() {
         auto status = control_exchange(fd, {{"id", id++}, {"op", "status"}});
         check(status.at("captures").empty() && status.at("speakers").empty(), "new owner inherited media");
         close(fd);
-        std::cout << "PASS: authenticated control, reconnect, host identity, fraction limits and two isolated Sessions\n" << std::flush;
+        std::cout << "PASS: authenticated control, reconnect, host identity, fraction limits, two isolated Sessions and stream restarts\n" << std::flush;
         // The embedded engine has process lifetime, as in its iOS host.
         std::_Exit(0);
     } catch (const std::exception &e) {

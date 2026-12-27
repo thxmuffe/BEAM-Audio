@@ -46,7 +46,7 @@ void Engine::reset() {
         if (Sender *s = slot.load()) stop_capture(s->ssrc());
     for (auto &slot : receivers)
         if (Receiver *p = slot.load()) stop_speaker(p->ssrc());
-    if (out_rate.load()) device.stop_output(), out_rate.store(0);
+    close_unused_output();
     on_packet_thread([this] {
         ice.close_all();
     });

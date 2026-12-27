@@ -20,9 +20,9 @@ json Engine::route(uint32_t ssrc, std::vector<ConnId> conns, std::vector<ConnId>
 // All recovery inputs, including held connections, and the selected primary.
 json Engine::upstreams(uint32_t ssrc, std::vector<ConnId> conns, ConnId primary) {
     on_packet_thread([&] {
-        for (auto &slot : receivers)
-            if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) return s->set_upstreams(std::move(conns), primary);
-        fail("no such receiver stream");
+        Receiver *s = find_receiver(ssrc);
+        if (!s) fail("no such receiver stream");
+        s->set_upstreams(std::move(conns), primary);
     });
     return json::object();
 }
@@ -33,12 +33,9 @@ json Engine::forward_route(uint32_t ssrc, const std::string &owner, std::vector<
         if (owners == speaker_owners.end() || !owners->second.count(owner)) fail("no such speaker owner");
     }
     on_packet_thread([&] {
-        for (auto &slot : receivers)
-            if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
-                s->set_routes(owner, std::move(conns), std::move(standby));
-                return;
-            }
-        fail("no such receiver stream");
+        Receiver *s = find_receiver(ssrc);
+        if (!s) fail("no such receiver stream");
+        s->set_routes(owner, std::move(conns), std::move(standby));
     });
     return json::object();
 }
@@ -46,13 +43,10 @@ json Engine::forward_route(uint32_t ssrc, const std::string &owner, std::vector<
 json Engine::receiver_index(uint32_t ssrc) {
     json result;
     on_packet_thread([&] {
-        for (auto &slot : receivers)
-            if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
-                if (!s->fresh(host_now_ns())) fail("receiver has no fresh authenticated media");
-                result = {{"packet_index", s->packet_index()}, {"position", s->position()}};
-                return;
-            }
-        fail("no such receiver stream");
+        Receiver *s = find_receiver(ssrc);
+        if (!s) fail("no such receiver stream");
+        if (!s->fresh(host_now_ns())) fail("receiver has no fresh authenticated media");
+        result = {{"packet_index", s->packet_index()}, {"position", s->position()}};
     });
     return result;
 }

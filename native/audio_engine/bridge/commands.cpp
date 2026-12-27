@@ -175,11 +175,8 @@ json Engine::stream_command(const std::string &op, const json &c) {
         const uint32_t ssrc = c.at("ssrc");
         bool fresh = false;
         on_packet_thread([&] {
-            for (auto &slot : receivers)
-                if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
-                    fresh = s->fresh(host_now_ns());
-                    break;
-                }
+            Receiver *s = find_receiver(ssrc);
+            fresh = s && s->fresh(host_now_ns());
         });
         return {{"fresh", fresh}};
     }
@@ -204,12 +201,9 @@ json Engine::diagnostics_command(const std::string &op, const json &c) {
     if (op == "interrupt_audio") {
         json result;
         on_packet_thread([&] {
-            for (auto &slot : receivers)
-                if (Receiver *s = slot.load(); s && s->ssrc() == c.at("ssrc").get<uint32_t>()) {
-                    result = s->interrupt_audio(c.at("duration_ms").get<int>(), c.value("conn", ConnId(0)));
-                    return;
-                }
-            fail("no such received stream");
+            Receiver *s = find_receiver(c.at("ssrc"));
+            if (!s) fail("no such received stream");
+            result = s->interrupt_audio(c.at("duration_ms").get<int>(), c.value("conn", ConnId(0)));
         });
         return result;
     }

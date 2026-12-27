@@ -120,26 +120,18 @@ void Engine::receive(uint8_t *packet, int size, ConnId from, uint64_t arrived) {
     int count = 0;
     if (parse_nack(packet, size, ssrc, seqs, count)) {
         if (Sender *s = find_sender(ssrc)) s->retransmit(seqs, count, from);
-        else for (auto &slot : receivers)
-            if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
-                s->retransmit(ice, seqs, count, from);
-                break;
-            }
+        else if (Receiver *r = find_receiver(ssrc)) r->retransmit(ice, seqs, count, from);
         return;
     }
     if (Stamp t1, t2, t3; parse_probe_query(packet, size, ssrc, t1)) {
         // Answer at once, to this stream's receivers only.
         Sender *s = find_sender(ssrc);
         if (!s) {
-            for (auto &slot : receivers)
-                if (Receiver *r = slot.load(); r && r->ssrc() == ssrc) {
-                    r->forward_probe_query(ice, packet, size, from, t1);
-                    return;
-                }
+            if (Receiver *r = find_receiver(ssrc)) r->forward_probe_query(ice, packet, size, from, t1);
             return;
         }
         t2.host = int64_t(arrived), t3.host = int64_t(host_now_ns());
-        if (!s || !s->serves(from) || !clock.map(uint64_t(t2.host), t2.session) || !clock.map(uint64_t(t3.host), t3.session)) return;
+        if (!s->serves(from) || !clock.map(uint64_t(t2.host), t2.session) || !clock.map(uint64_t(t3.host), t3.session)) return;
         uint8_t reply[ProbeReply];
         write_probe_reply(reply, ssrc, t1, t2, t3);
         ice.send(from, reply, sizeof(reply));
@@ -147,48 +139,46 @@ void Engine::receive(uint8_t *packet, int size, ConnId from, uint64_t arrived) {
     }
     if (Stamp t1, t2, t3, t4{int64_t(arrived), 0}; parse_probe_reply(packet, size, ssrc, t1, t2, t3)) {
         if (!clock.map(arrived, t4.session)) return;
-        for (auto &slot : receivers)
-            if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
-                if (!s->forward_probe_reply(ice, packet, size, from, t1)) s->receive_probe(t1, t2, t3, t4);
-                return;
-            }
+        if (Receiver *s = find_receiver(ssrc); s && !s->forward_probe_reply(ice, packet, size, from, t1)) s->receive_probe(t1, t2, t3, t4);
         return;
     }
     if (is_rtcp(packet, size)) {
         ssrc = read32(packet + 4);
-        for (auto &slot : receivers)
-            if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
-                if (s->receive_report(packet, size, from)) {
-                    s->follow_volume(session_volume);
-                    s->forward(ice, packet, size, from, false);
-                }
-                return;
-            }
+        if (Receiver *s = find_receiver(ssrc); s && s->receive_report(packet, size, from)) {
+            s->follow_volume(session_volume);
+            s->forward(ice, packet, size, from, false);
+        }
         return;
     }
     if (!rtp_ssrc(packet, size, ssrc)) return;
-    for (auto &slot : receivers)
-        if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) {
-            DuplicateObservation observation;
-            const ConnId previous = s->source_conn();
-            if (s->receive(packet, size, from, arrived, observation)) {
-                s->forward(ice, packet, size, from, true);
-                if (previous != s->source_conn()) {
-                    DuplicateObservation event;
-                    event.reason = DuplicateObservation::Reason::source;
-                    event.ssrc = s->ssrc(), event.conn = s->source_conn();
-                    duplicates.push(event);
-                }
-            }
-            if (observation.reason != DuplicateObservation::Reason::none) duplicates.push(observation);
-            return;
+    Receiver *s = find_receiver(ssrc);
+    if (!s) return;
+    DuplicateObservation observation;
+    const ConnId previous = s->source_conn();
+    if (s->receive(packet, size, from, arrived, observation)) {
+        s->forward(ice, packet, size, from, true);
+        if (previous != s->source_conn()) {
+            DuplicateObservation event;
+            event.reason = DuplicateObservation::Reason::source;
+            event.ssrc = s->ssrc(), event.conn = s->source_conn();
+            duplicates.push(event);
         }
+    }
+    if (observation.reason != DuplicateObservation::Reason::none) duplicates.push(observation);
 }
 
 // Packet thread or control thread: senders only change on the packet thread.
 Sender *Engine::find_sender(uint32_t ssrc) {
     for (auto &slot : senders)
         if (Sender *s = slot.load(); s && s->ssrc() == ssrc) return s;
+    return nullptr;
+}
+
+// Packet thread or control thread: receivers only change on the control
+// thread, which frees them on the packet thread (replace_receiver).
+Receiver *Engine::find_receiver(uint32_t ssrc) {
+    for (auto &slot : receivers)
+        if (Receiver *s = slot.load(); s && s->ssrc() == ssrc) return s;
     return nullptr;
 }
 }  // namespace ba
