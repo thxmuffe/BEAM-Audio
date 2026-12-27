@@ -37,3 +37,16 @@ cancellation_token_survives_a_changed_request_id_test() ->
     S=#{waiting => #{<<"retried-id">> => #{token => Token,monitor => Ref,timers => [Timer]},<<"other">> => Other}},
     ?assertEqual({noreply,#{waiting => #{<<"other">> => Other}}},ba_reads:handle_cast({cancel,Token},S)),
     ?assertEqual(false,erlang:read_timer(Timer)).
+
+reply_uses_receiving_scope_test() ->
+    Owner=self(),
+    Request=ba_session_scope:run(<<"home">>,fun() ->
+        swarm:reply_handle(fun(Result) ->
+            Owner ! {ba_session_scope:current(),Result},ok
+        end)
+    end),
+    ba_session_scope:run(<<"concert">>,fun() ->
+        ok=swarm:reply(Request,{error,refused}),
+        ?assertEqual(<<"concert">>,ba_session_scope:current())
+    end),
+    receive {<<"home">>,{error,refused}} -> ok after 1000 -> error(wrong_scope) end.

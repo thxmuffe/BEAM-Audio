@@ -1,8 +1,8 @@
 %% A peer in one local swarm. The existing Session runtime supplies the
 %% scope until join and leave move behind this interface.
 -module(swarm).
--export([current/0,peer/2,peer_id/1,request/3]).
--export_type([swarm/0,peer/0]).
+-export([current/0,peer/2,peer_id/1,request/3,reply_handle/1,reply/2]).
+-export_type([swarm/0,peer/0,request/0]).
 
 -opaque swarm() :: {swarm,binary() | undefined}.
 -opaque peer() :: {peer,swarm(),binary()}.
@@ -30,3 +30,14 @@ request({peer,{swarm,Scope},Id}=Peer,read,Read) ->
         Owner ! {swarm,Ref,Event}
     end),
     {ok,Ref}.
+
+%% The receiving adapter binds the return address and wire ID in Send.
+%% Preserve its scope even if another local process supplies the result.
+-opaque request() :: {reply,swarm(),fun((term()) -> ok)}.
+
+-spec reply_handle(fun((term()) -> ok)) -> request().
+reply_handle(Send) -> {reply,current(),Send}.
+
+-spec reply(request(),term()) -> ok.
+reply({reply,{swarm,Scope},Send},Result) ->
+    ba_session_scope:run(Scope,fun() -> Send(Result) end).

@@ -61,14 +61,15 @@ valid(R) -> (reads()):valid_read(R).
 lane(R) -> (reads()):read_lane(R).
 
 %% What a read asks, answers and may return belongs to the Device
-%% (application environment private_reads: valid_read/1, read_lane/1, answer_read/2, check_reply/2).
+%% (application environment private_reads: valid_read/1, read_lane/1, handle_read/3, check_reply/2).
 reads() -> ba_settings:component(private_reads).
 
 %% Executor of a read addressed to this Device (ba_requests): answered by a
 %% worker, so a consent that waits holds up nothing else.
 execute(Peer,#{<<"kind">> := <<"read">>,<<"id">> := Id}=Payload,_Context) ->
     Read=maps:without([<<"kind">>,<<"id">>],Payload),
-    _=ba_session_scope:spawn(fun() -> answer(Peer,Id,(reads()):answer_read(Read,Peer)) end),ok.
+    Request=swarm:reply_handle(fun(Result) -> answer(Peer,Id,Result) end),
+    _=ba_session_scope:spawn(fun() -> (reads()):handle_read(Read,Peer,Request) end),ok.
 
 %% From gossip: a block addressed to this Device.
 answered(Author,Id,N,Value) -> gen_server:cast(ba_session_scope:ref(?MODULE),{block,Author,Id,N,Value}).

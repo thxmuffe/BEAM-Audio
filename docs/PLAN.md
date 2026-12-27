@@ -2,11 +2,13 @@
 
 ## Now
 
-The [A–B–C trace and first caller](SWARM-READ.md) cover step 1 and part of
-step 2. Next, isolate the responder behind an opaque reply handle. Keep read
-validation, consent and capability values with the Device. Check a lost relay
-during retry before changing routing. Keep signed records and native audio intact. Product features, packaging and business
-development are tracked in AVOIN under `docs/internal/PLAN.md`.
+The [A–B–C read](SWARM-READ.md) now uses Swarm at both ends. Simulated
+relay loss followed by direct recovery passed. Next in step 2, measure
+per-request state and cleanup with an unanswered retry, then compare the
+existing return hop with alternatives before changing routing.
+
+Product features, packaging and business development are tracked in AVOIN
+under `docs/internal/PLAN.md`.
 
 ## Extracting Swarm
 

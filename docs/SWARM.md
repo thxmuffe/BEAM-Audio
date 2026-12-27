@@ -6,8 +6,9 @@ product experience. See [architecture and ownership](PROTOCOL-ARCHITECTURE.md)
 and the [extraction plan](PLAN.md#extracting-swarm).
 
 The [first implemented peer read](SWARM-READ.md) uses `current/0`, `peer/2`,
-`peer_id/1` and `request/3` with the existing read protocol. The examples below
-describe the target API. Join, group requests and responder handles remain proposals.
+`peer_id/1`, `request/3` and `reply/2` with the existing read protocol. The
+receiving adapter creates the opaque handle with `reply_handle/1`. The examples
+below describe the target API. Join and group requests remain proposals.
 
 ## One addressing model
 

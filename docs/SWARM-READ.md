@@ -30,6 +30,25 @@ the same blocking read in a worker in that scope. This preserves the existing
 worker count. It does not implement cancellation on cache exit. The reads
 server monitors the worker, which can finish after the cache goes away.
 
+## What C knows
+
+The [read adapter](../src/session/requests/ba_reads.erl) binds the verified
+requester and wire ID in a local callback. Swarm captures the receiving scope.
+The [Device handler](../src/device/monitoring/ba_inspection.erl) receives the
+requester's identity for consent and an opaque handle for the answer.
+
+```erlang
+handle_read(Read, Peer, Request) ->
+    swarm:reply(Request, answer_read(Read, Peer)).
+```
+
+The same `answer_read/2` validates and answers local reads. For remote reads
+the result is `{ok, Value}` or `{error, Reason}`. The handler calls reply once.
+The handle is a local Erlang value with no separate process or route table.
+It can be passed to another worker and still sends in the original scope.
+It does not enforce single use or expiry. An `ok` return means the adapter
+submitted the blocks for sending. It gives no confirmation of delivery.
+
 ## What crosses the network
 
 | Hop | Action |
@@ -66,8 +85,11 @@ can use ordinary addressed delivery and an intermediate can try direct delivery.
 [swarm_capabilities_via_one_relay_test](../test/ba_gossip_tests.erl) drives
 three gossip states, the real reads server, signing, forwarding and the facts
 cache. It substitutes transport endpoints and C's local capabilities. The
-[deadline tests](../test/ba_reads_deadline_tests.erl) exercise expiry and
-cleanup. Live link loss, scale and physical playback remain untested here.
+second case, `swarm_retry_after_relay_loss_test`, removes B before C sends.
+The real retry timer fires and a new direct A–C path completes the original
+lookup under a fresh wire ID. The [deadline tests](../test/ba_reads_deadline_tests.erl)
+also check scope restoration, expiry and cleanup. Live link loss, scale and
+physical playback remain untested here.
 
 For [20 left-surround speakers](SWARM.md#freeze-a-calibration-group), freeze
 the expected IDs once. Use a round reference and count each verified peer

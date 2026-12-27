@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Swarm replies and relay recovery (2026-12-27)
+
+Remote reads now give [the Device handler](SWARM-READ.md#what-c-knows) an
+opaque reply handle. Consent stays with the Device. The adapter retains the
+request ID, encoding, block sizes and existing return path. Local reads still
+return their result directly.
+
+Rebar3 compiled the core and all 18 focused EUnit checks passed. The fixture
+lost B before C replied and recovered over a new direct link on the existing
+retry timer. A separate check used a handle from another scope and verified
+that the original scope sent the response. No live network test or deployment.
+
 ## First Swarm peer read (2026-12-27)
 
 [Device facts now use Swarm](SWARM-READ.md). The existing scoped read worker,

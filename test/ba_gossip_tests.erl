@@ -801,7 +801,10 @@ promises_wait_for_the_session_test() ->
 %% it is never the author, and only reads are accepted.
 %% Drive three gossip states with real signatures and the real reads server.
 %% The test supplies the links and C's local capabilities.
-swarm_capabilities_via_one_relay_test() ->
+swarm_capabilities_via_one_relay_test() -> capabilities_read(connected).
+swarm_retry_after_relay_loss_test() -> capabilities_read(disconnected).
+
+capabilities_read(LinkState) ->
     {A,AK}=device(),{B,BK}=device(),{C,CK}=device(),
     with_state([A,B,C],fun(S,{Session,InvKey,Ctx}) ->
         Endpoint=fun(Id,Key) ->
@@ -809,8 +812,8 @@ swarm_capabilities_via_one_relay_test() ->
             S#{id := Id,private := Key,context := Context,peers := [B]}
         end,
         Caps=#{<<"instance">> => ba_hex:random(16),<<"revision">> => 1,<<"device_name">> => <<"Studio">>},
-        Provider=spawn(fun() ->
-            receive {'$gen_call',From,capabilities} -> gen_server:reply(From,Caps) end
+        Provider=spawn(fun Serve() ->
+            receive {'$gen_call',From,capabilities} -> gen_server:reply(From,Caps),Serve() end
         end),
         true=register(ba_session_device_handler,Provider),
         true=register(ba_gossip,self()),
@@ -827,10 +830,27 @@ swarm_capabilities_via_one_relay_test() ->
             [ReturnLink]=ets:take(ba_direct_path,A),
             Target=hop(B,C,Endpoint(C,CK)),
             Answer=receive {'$gen_cast',{direct,A,_,_}=R} -> R after 1000 -> error(no_answer) end,
-            _=cast(Answer,Target),
-            true=ets:insert(ba_direct_path,ReturnLink),
-            _=hop(C,B,Relay),
-            _=hop(B,A,Reader),
+            case LinkState of
+                connected ->
+                    _=cast(Answer,Target),
+                    true=ets:insert(ba_direct_path,ReturnLink),
+                    _=hop(C,B,Relay),
+                    _=hop(B,A,Reader);
+                disconnected ->
+                    %% C loses B before sending. A and C gain a direct path
+                    %% before the real reads timer asks again.
+                    true=ets:delete(ba_direct_path,B),
+                    true=ets:delete(ba_direct_path,{neighbour,B}),
+                    Sent=cast(Answer,Target),
+                    true=ets:insert(ba_direct_path,ReturnLink),
+                    Retry=receive {'$gen_cast',{make,C,_,_}=Q2} -> Q2 after 3500 -> error(no_retry) end,
+                    ?assertNotEqual(element(3,Request),element(3,Retry)),
+                    Waiting=cast(Retry,Reader#{peers := [C]}),
+                    Reached=hop(A,C,Sent#{peers := [A]}),
+                    Reply=receive {'$gen_cast',{direct,A,_,_}=R2} -> R2 after 1000 -> error(no_second_answer) end,
+                    _=cast(Reply,Reached),
+                    _=hop(C,A,Waiting)
+            end,
             Event=receive {swarm,_,{reply,_,Caps}}=E -> E after 1000 -> error(no_reply) end,
             {noreply,Ready}=ba_device_facts:handle_info(Event,Pending),
             ?assertMatch(#{facts := #{C := #{<<"name">> := <<"Studio">>}}},Ready),
