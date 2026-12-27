@@ -80,11 +80,11 @@ For anyone, person or AI, who asks why a Session behaved as it did.
 
 All reads go through one running local Device (`--devicename NAME`) and obey
 each Device's Inspect setting. Histories live in the Device's memory and end when
-its app does, so read them before a restart. The [usage guide](../src/cli/README.md)
+its app does, so read them before a restart. The [usage guide](../Swarm_src/cli/README.md)
 explains every field.
 
 The `/ai` assistant and the MCP server read the same summary as `session_report`.
-Their advice is the short form of this page, in `src/bridge/ba_assistant_tools.erl`:
+Their advice is the short form of this page, in `Swarm_src/bridge/ba_assistant_tools.erl`:
 change both when a lesson should reach every AI. A Device with a build from before
 2026-12-25 does not answer the summary; read its histories with `inspect` instead.
 

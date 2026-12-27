@@ -14,10 +14,10 @@ install -D -m 644 scripts/platforms/Linux/device.config "$1/priv/release.config"
 bash scripts/platforms/Linux/build-engine.sh
 install -m 755 builds/CLI/ba_audio_engine builds/CLI/ba_synth builds/CLI/ba_analysis "$REL/bin/"
 git rev-parse HEAD > "$REL/commit.txt"
-# The web service (src/webapp) and its dependencies, for HTTP hosts
+# The web service (Swarm_src/webapp) and its dependencies, for HTTP hosts
 # when BA_WEB_PORT is set. They are on the same OTP as the release, not in it.
-(cd src/webapp && rebar3 compile)
-bash src/webapp/build-ui.sh
+(cd Swarm_src/webapp && rebar3 compile)
+bash Swarm_src/webapp/build-ui.sh
 mkdir -p "$REL/assets"
 cp builds/webapp/assets/* "$REL/assets/"
 for lib in builds/webapp/default/lib/*; do

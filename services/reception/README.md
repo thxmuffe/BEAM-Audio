@@ -24,7 +24,7 @@ client feature, role or audio changes must work without deploying Reception.
 Only an actual transport-contract or service-operational change needs a service
 update; do not add aliases, a membership database or application logic here.
 
-The separate [Device Web service](../../src/webapp/README.md) uses the same Cowboy
+The separate [Device Web service](../../Swarm_src/webapp/README.md) uses the same Cowboy
 web server for an owner-local HTTP command API. It serves
 frontend assets supplied by an app; Reception remains public authentication and
 routing infrastructure. Neither service needs a Python bridge. There is no

@@ -11,4 +11,4 @@ if [ "${1:-}" = report ]; then
   shift
   exec "$(command -v python3 || echo python)" "$ROOT/scripts/session-report/report.py" "$@"
 fi
-exec escript "$ROOT/src/cli/beamaudio.escript" "$@"
+exec escript "$ROOT/Swarm_src/cli/beamaudio.escript" "$@"

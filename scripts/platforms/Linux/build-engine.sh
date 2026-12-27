@@ -12,7 +12,7 @@ WORK="$ROOT/builds/intermediates/engine/Linux"
 mkdir -p "$(dirname "$OUTPUT")" "$WORK"
 FLAGS=(-std=c++17 -O2 -g -Wall -Wextra -I "$DEPS/include" -I "$EI/include")
 OBJECTS=()
-for SOURCE in "$ROOT"/native/audio_engine/*/*.cpp "$ROOT/native/audio_engine/adapters/Linux/adapter.cpp"; do
+for SOURCE in "$ROOT"/Audio_src/native/audio_engine/*/*.cpp "$ROOT/Audio_src/native/audio_engine/adapters/Linux/adapter.cpp"; do
   OBJECT="$WORK/$(basename "$SOURCE").o"
   g++ "${FLAGS[@]}" -c "$SOURCE" -o "$OBJECT"
   OBJECTS+=("$OBJECT")
@@ -22,8 +22,8 @@ g++ "${OBJECTS[@]}" \
   -o "$OUTPUT"
 printf 'Built audio engine: %s\n' "$OUTPUT"
 # The synth: its own program beside the engine (docs/PLAN.md, Synth and DSP processes).
-g++ -std=c++17 -O2 -Wall -Wextra "$ROOT/native/synth/synth.cpp" -lpthread -o "$ROOT/builds/CLI/ba_synth"
+g++ -std=c++17 -O2 -Wall -Wextra "$ROOT/Audio_src/native/synth/synth.cpp" -lpthread -o "$ROOT/builds/CLI/ba_synth"
 printf 'Built synth: %s\n' "$ROOT/builds/CLI/ba_synth"
 # The analysis: measurements on recordings, its own program too.
-g++ -std=c++17 -O2 -Wall -Wextra "$ROOT/native/analysis/analysis.cpp" -o "$ROOT/builds/CLI/ba_analysis"
+g++ -std=c++17 -O2 -Wall -Wextra "$ROOT/Audio_src/native/analysis/analysis.cpp" -o "$ROOT/builds/CLI/ba_analysis"
 printf 'Built analysis: %s\n' "$ROOT/builds/CLI/ba_analysis"

@@ -12,30 +12,38 @@ artifacts live under each repository's `builds/` directory.
 
 ## Where things live
 
-The Erlang source is one folder per part, lowest first. A module calls only
-its own part and the parts below it; the layer check
-(`tests/control/dependency-check.escript`) reads each module's part from its
-folder and fails on any upward call; none are left. Where a lower part must
+The repository is split at the top. `Audio_src/` holds what is specific to
+audio, streams included because they use RTP. `Swarm_src/` holds everything
+else and is the default when in doubt; code moves from it to `Audio_src/`.
+`Audio_tests/` and `Swarm_tests/` follow the same split.
+
+Inside both, the Erlang source is one folder per part, listed lowest first. A
+module calls only its own part and the parts below it. The dependency check
+(`Swarm_tests/control/dependency-check.escript`) reads each module's place from its
+folder and fails on any upward call; none are left. It also fails on a new call
+from Swarm to Audio. The known ones are in `swarm-audio-baseline.txt` beside
+it, which may only shrink. Where a lower part must
 reach a higher one, the application environment names the module
 (`network_events`, `gossip_lanes`, `session_reports`, `private_reads`, `stream_payload`) or the
 higher part subscribes to an event ([plan](PLAN.md), "Code structure").
 
 | Location | Part | Responsibility |
 | --- | --- | --- |
-| `src/base/` | base | Settings and configuration (`configuration/`, with the master `device.config`), encoding and signing helpers (`protocol/`), Session scope, published state, incident records (`ba_trace`) |
-| `src/time/` | time | SNTP, UTC mapping and scoped clock supervision |
-| `src/network/` | network | Local IP, network changes, direct ICE paths and Reception transport |
-| `src/session/` | session | Joining, neighbour selection, chat, gossip, requests and privileges. `swarm_network_events` handles transport events and exclusion checks. `ba_session_operations` owns name resolution, validation and rename. |
-| `src/streams/` | streams | Subscriptions and publications, stream setup (host, builder, routing) and failover, the connection map, Response time; reaches what it carries only through `ba_stream_payload` |
-| `src/audio/` | audio | The engine host (`engine/`), capture and playback and the streams' payload (`io/`, `ba_audio_payload`), calibration and analysis, the synth, audio diagnostics |
-| `src/device/` | device | Wires the parts together on one Device: state, label, facts, monitoring |
-| `src/assistant/` | assistant | The AI client and its providers; the MCP adapter for desktop AI clients (`mcp/`) |
-| `src/bridge/`, `src/cli/`, `src/` root | edge | Shared Device API and what the /ai assistant may run of it (`ba_assistant_tools`), pushed views, host bridges (native host pieces in `platforms/`); the headless CLI; the application, root supervisor and entry point |
-| `src/webapp/` | edge | Independently built local HTTP bridge, not the product frontend |
-| `src/styles/` | Artwork and styles shared by the websites and WebApps |
-| `native/audio_engine/` | C++ media engine; OS bindings in `adapters/`, shared code grouped by responsibility |
+| `Swarm_src/base/` | base | Settings and configuration (`configuration/`, with the master `device.config`), encoding and signing helpers (`protocol/`), Session scope, published state, incident records (`ba_trace`) |
+| `Swarm_src/time/` | time | SNTP, UTC mapping and scoped clock supervision |
+| `Swarm_src/network/` | network | Local IP, network changes, direct ICE paths and Reception transport |
+| `Swarm_src/session/` | session | Joining, neighbour selection, chat, gossip, requests and privileges. `swarm_network_events` handles transport events and exclusion checks. `ba_session_operations` owns name resolution, validation and rename. |
+| `Audio_src/streams/` | streams | Subscriptions and publications, stream setup (host, builder, routing) and failover, the connection map, Response time; reaches what it carries only through `ba_stream_payload` |
+| `Audio_src/{engine,io,calibration,synth,diagnostics}/` | audio | The engine host (`engine/`), capture and playback and the streams' payload (`io/`, `ba_audio_payload`), calibration and analysis, the synth, audio diagnostics |
+| `Swarm_src/device/`, `Audio_src/device/` | device | Wires the parts together on one Device: state, label, facts, monitoring; its audio Worker in `Audio_src/device/` |
+| `Swarm_src/assistant/` | assistant | The AI client and its providers; the MCP adapter for desktop AI clients (`mcp/`) |
+| `Swarm_src/bridge/`, `Swarm_src/cli/`, `Swarm_src/` root | edge | Shared Device API and what the /ai assistant may run of it (`ba_assistant_tools`), pushed views, host bridges (native host pieces in `platforms/`); the headless CLI; the application, root supervisor and entry point |
+| `Audio_src/bridge/` | edge | Audio measurement and test commands of the Device API |
+| `Swarm_src/webapp/` | edge | Independently built local HTTP bridge, not the product frontend |
+| `Swarm_src/styles/` | Artwork and styles shared by the websites and WebApps |
+| `Audio_src/native/audio_engine/` | C++ media engine; OS bindings in `adapters/`, shared code grouped by responsibility |
 | `services/reception/` | Independently deployed introduction/opaque routing service |
-| `test/`, `tests/` | Core unit tests; cross-component/integration checks |
+| `Audio_tests/`, `Swarm_tests/` | Core unit tests in `unit/`; cross-component/integration checks beside it. Shared CLI test tools are in `Swarm_tests/control/` |
 | `scripts/`, `builds/` | Repository tooling; ignored generated artifacts |
 | Sibling AVOIN `src/Apps/` | Product apps, shared frontend, branding and packaging |
 
@@ -52,8 +60,8 @@ Completed moves and speculative layouts are in [old stuff](old-stuff/2026-12-07/
 
 ## Website
 
-Run `bash src/Website/build.sh` for the static site in `builds/Website/`.
-See the [website guide](../src/Website/README.md) for requirements and publication.
+Run `bash Swarm_src/Website/build.sh` for the static site in `builds/Website/`.
+See the [website guide](../Swarm_src/Website/README.md) for requirements and publication.
 
 ## Root build commands
 
@@ -129,7 +137,7 @@ On one host, after building the core and local Reception, use the existing
 regression with the fixed address:
 
 ```sh
-BA_LOCAL_IP=127.0.0.1 python3 tests/control/session-load.py --devices 16
+BA_LOCAL_IP=127.0.0.1 python3 Swarm_tests/control/session-load.py --devices 16
 ```
 
 For a multi-host installation, give each host its own assigned IP, never
@@ -233,7 +241,7 @@ C++ tools are required. The audio engine is built by
 it builds the pinned engine libraries with Visual Studio's CMake and Ninja under
 `builds/intermediates/engine-deps/Windows`, links them statically (`/MT`) with
 the WASAPI shell and writes `builds/CLI/ba_audio_engine.exe` and its `.pdb`.
-`escript tests/macOS/audio-engine-sync.escript` runs on Windows too. See the
+`escript Audio_tests/macOS/audio-engine-sync.escript` runs on Windows too. See the
 [Windows guide](../../AVOIN/docs/Windows/README.md).
 
 ## Ownership and checks
@@ -261,7 +269,7 @@ There are two levels of tests, both registered in `scripts/run-tests.py`:
   integration checks. `python3 scripts/run-tests.py` runs them.
   The final summary counts the unit tests per suite.
 - **Regression:** Session load at 16, 100 and 1000 Devices
-  (`tests/control/session-load.py`). `python3 scripts/run-tests.py --all`
+  (`Swarm_tests/control/session-load.py`). `python3 scripts/run-tests.py --all`
   runs both levels.
   Use `python3 scripts/run-tests.py --regression-size 16` for the automatic
   tests plus only the 16-Device regression. The parent AVOIN workspace's
@@ -286,7 +294,7 @@ settings still win. Updating an existing VM preserves its choices.
 
 On macOS and Linux, `build android` prepares both mobile runtimes and native
 dependencies. Plain `build` includes them when ANDROID_HOME and Gradle are
-available. See [Android tools](../tests/Android/README.md). Actions also builds
+available. See [Android tools](../Swarm_tests/Android/README.md). Actions also builds
 the two-ABI runtime host APK as a separate test artifact.
 
 Targets are linux and windows (x86-64), mac, ios and android (ARM64).
@@ -295,7 +303,7 @@ archives. Android is an embedding kit: the packages hold the runtime, and an app
 builds the audio engine itself (`prepare-engine-deps.py --platform Android-arm64`,
 then the bridge's CMake file with `-DBA_AUDIO_ENGINE=ON`; the NDK is found through
 `ANDROID_HOME`). `prepare-runtime.py --target x86_64` prepares the emulator's runtime; the
-[runtime host](../tests/Android/README.md) starts either one in a test app.
+[runtime host](../Swarm_tests/Android/README.md) starts either one in a test app.
 Every push to main builds Linux independently. The publish-linux job updates
 the lab-device prerelease with the current main runtime, its SHA-256 and
 commit.txt. The tarball includes the Main and Share WebApp in assets/.

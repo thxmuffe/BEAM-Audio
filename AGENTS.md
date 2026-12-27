@@ -13,7 +13,7 @@ work without any product built on it.
 - **Style:** prefer OTP and existing code to new code. Keep changes small and
   readable, and avoid unrelated edits.
 - **System tests** start, control and inspect Devices only through the
-  `beamaudio` CLI ([usage](src/cli/README.md)). Extend its Device API when
+  `beamaudio` CLI ([usage](Swarm_src/cli/README.md)). Extend its Device API when
   something is missing.
 - **Why did a Session misbehave?** Start with `beamaudio report --summary`, then
   follow [the investigation guide](docs/INVESTIGATING.md): what data exists, how to

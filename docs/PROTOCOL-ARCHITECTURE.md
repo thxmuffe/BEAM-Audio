@@ -24,10 +24,10 @@ The [first peer read](SWARM-READ.md) is implemented. The remaining boundaries ar
 | Peer connectivity | Connect to a Device, deliver bounded control data, report path generation, availability, overload and route changes | ba_direct_path, ExICE and swarm_network_events |
 | Protocol selection | Match compatible roles and versions on a link in one swarm. Apply local permission separately | Proposed. Start from topic ownership and [extensions](EXTENDING.md) |
 | Communication | Signed objects, distribution, expiry, repair, requests and answers. Treat graph collection as an optional consumer | ba_gossip, ba_gossip_owners, [communication draft](COMMUNICATION.md) |
-| Stream builder | Find providers, select routes, manage capacity, relay and standby policy, orchestrate media connection setup | src/streams, ba_stream_ice |
-| Audio engine | Native sockets, media transport, packet timing, buffering, playback and correction | native/audio_engine |
-| Audio processing | Native DSP, analysis and recording where supported. Only settings and bounded summaries cross into OTP | Native components supervised through src/audio |
-| Timing and calibration | Erlang owns shared time, target response time and presentation policy. Calibration methods estimate corrections. Native code executes them | src/time, src/audio/calibration |
+| Stream builder | Find providers, select routes, manage capacity, relay and standby policy, orchestrate media connection setup | Audio_src/streams, ba_stream_ice |
+| Audio engine | Native sockets, media transport, packet timing, buffering, playback and correction | Audio_src/native/audio_engine |
+| Audio processing | Native DSP, analysis and recording where supported. Only settings and bounded summaries cross into OTP | Native components supervised through Audio_src |
+| Timing and calibration | Erlang owns shared time, target response time and presentation policy. Calibration methods estimate corrections. Native code executes them | Swarm_src/time, Audio_src/calibration |
 | Speaker layout | Physical pose of each output in a named coordinate system, independent of channel assignment | Existing placement and calibration features |
 
 A Device may move or have several outputs. An estimate needs a frame, observation time and uncertainty. Keep precise position local by default. Locality can suggest candidates. Measured delay, loss, headroom and independent failure paths determine routes. Keep occasional links outside a local cluster. A measurement graph, control links and directed media feeds need not have the same edges.
@@ -78,7 +78,7 @@ A controller requests all 20 assigned left-surround speakers in a cinema, includ
 
 Freeze a versioned participant set for the round. Address it through bounded messages, independent of neighbour count. Distinguish readiness from scheduling and measured acoustic success. A route change must not repeat a sweep. Support larger sets by paging membership and coordinating subsets where the calibration method allows it. Document any method-specific limits separately.
 
-Current [selection](../src/audio/calibration/ba_session_calibration.erl) takes at most eight participants including the starter from directly connected candidates. The [wire validator](../src/audio/calibration/ba_calibration_records.erl) also caps the list at eight and round messages are neighbour-only. Raising one constant cannot achieve this goal. Start with a silent readiness check. Review timing, participant roles, message size and compatibility before any audible test.
+Current [selection](../Audio_src/calibration/ba_session_calibration.erl) takes at most eight participants including the starter from directly connected candidates. The [wire validator](../Audio_src/calibration/ba_calibration_records.erl) also caps the list at eight and round messages are neighbour-only. Raising one constant cannot achieve this goal. Start with a silent readiness check. Review timing, participant roles, message size and compatibility before any audible test.
 
 ## Extraction boundary
 

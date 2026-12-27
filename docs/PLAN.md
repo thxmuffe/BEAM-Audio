@@ -2,9 +2,13 @@
 
 ## Now
 
-[Direct-path retry](SWARM-ROUTING.md#implemented-retry-policy) implemented
-and tested locally. Next, verify on devices with one relay failure at a time.
-Trace matching request IDs and reply blocks at both ends.
+[Direct-path retry](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
+works on two iPhones. Next, find why a new direct path often takes seconds to
+form after a relay is lost.
+
+The core is split into `Audio_src/` and `Swarm_src/` ([layout](BUILDING.md#where-things-live)).
+Remove the calls from Swarm to Audio listed in
+`Swarm_tests/control/swarm-audio-baseline.txt` as step 8 below approaches.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.
@@ -16,7 +20,7 @@ Review one step at a time. The first read spans steps 1 and 2.
 Keep BEAM Audio running through each step. Preserve invitation links, existing
 Session IDs, rights, return behaviour, CLI contracts and native media paths.
 
-1. **Specify and trace one request (done in a fixture).** Follow an existing [read and reply](../src/session/gossip/swarm_gossip_send.erl) over A–B–C. Document what happens if B leaves, the request expires or two replies arrive. Write down what the caller must know. Apply the same contract on paper to the 20-speaker case. Keep the existing wire format.
+1. **Specify and trace one request (done in a fixture).** Follow an existing [read and reply](../Swarm_src/session/gossip/swarm_gossip_send.erl) over A–B–C. Document what happens if B leaves, the request expires or two replies arrive. Write down what the caller must know. Apply the same contract on paper to the 20-speaker case. Keep the existing wire format.
 2. **Introduce the Swarm API and hide return routing.** Implement the smallest group values first, a peer and the whole swarm. Move one existing caller behind the contract without changing delivery. Today the first incoming hop is stored with a request. Keep that short-lived mechanism as the baseline. Compare it with a bidirectional stream to a known endpoint and, separately, a routed query implementation such as Zenoh. A direct stream still needs discovery and cannot by itself collect multiple replies. Measure state per outstanding request, bytes, expiry cleanup and success after link loss. Never retry a non-idempotent action blindly.
 3. **Isolate connectivity and negotiate one role.** Move join, leave, discovery and link recovery behind a swarm handle. Keep tab management, audio consent and playback lifecycle in BEAM Audio. Separate link lifecycle from neighbour policy. Specify bootstrap, versions, refusal and older-peer behaviour with [CDDL](protocols/neighbour.cddl) and examples. Exercise an optional capability on one link before forwarding it. Compare Iroh with ExICE only at this boundary. Keep existing wire identity and rights.
 4. **Improve neighbour and route selection.** Use bounded exploration and accumulated path measurements beyond one hop. Prefer stable improvements and independent backup paths. Preserve outside contacts for partition recovery. Use HyParView and Plumtree as references. Move generic signing, publication and repair behind Swarm while leaving audio topic meanings with BEAM Audio. Migrate one gossip operation and one stream provider search independently. Compare with current first-available selection under the same conditions.

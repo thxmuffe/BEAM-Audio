@@ -1,6 +1,6 @@
 # BEAM Audio
 
-<img src="src/styles/beam-audio.svg" width="96" height="96" alt="BEAM Audio logo">
+<img src="Swarm_src/styles/beam-audio.svg" width="96" height="96" alt="BEAM Audio logo">
 
 BEAM Audio is an open-source **Erlang/OTP runtime for synchronized network audio and cooperative processing**. Independent Devices can publish and subscribe to live sound, voluntarily offer their speakers, microphones and computing resources, and gather in **Sessions**. Each Device derives Session time from UTC. A stream maps its audio sample positions to that timeline so receivers can schedule the same sound for the same time.
 
@@ -52,7 +52,7 @@ beamaudio ui
 ```
 
 The last command starts a Device and opens its WebApp in the browser. Stop it with
-`beamaudio stop all --yes`. More: [CLI](src/cli/README.md), [WebApp](src/webapp/README.md).
+`beamaudio stop all --yes`. More: [CLI](Swarm_src/cli/README.md), [WebApp](Swarm_src/webapp/README.md).
 
 ### Working on the code
 
@@ -114,10 +114,10 @@ bash ../AVOIN/scripts/test-all.sh
 ```
 
 Use `--match TEXT` for a subset. A Linux run cannot validate native Apple
-or Windows apps or audio. See the [test guide](tests/README.md) for coverage,
+or Windows apps or audio. See the [test guide](Swarm_tests/README.md) for coverage,
 platform prerequisites and exit codes.
 
-See [building and platform setup](docs/BUILDING.md), [headless Device CLI](src/cli/README.md), [local Device Web service](src/webapp/README.md), and [audio architecture](native/audio_engine/README.md). For the current design and progress, see [terminology](docs/DESIGN.md), [development plan](docs/PLAN.md) and [validation record](docs/PROGRESS.md).
+See [building and platform setup](docs/BUILDING.md), [headless Device CLI](Swarm_src/cli/README.md), [local Device Web service](Swarm_src/webapp/README.md), and [audio architecture](Audio_src/native/audio_engine/README.md). For the current design and progress, see [terminology](docs/DESIGN.md), [development plan](docs/PLAN.md) and [validation record](docs/PROGRESS.md).
 
 The separately developed **AVOIN App** is the commercial user interface built on this open-source core. BEAM Audio can be built and used without it.
 

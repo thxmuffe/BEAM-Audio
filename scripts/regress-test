@@ -32,4 +32,4 @@ case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) python=python ;;
     *) python=python3 ;;
 esac
-"$python" tests/control/session-load.py --devices "$devices" --wait "$seconds" "$@"
+"$python" Swarm_tests/control/session-load.py --devices "$devices" --wait "$seconds" "$@"

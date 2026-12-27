@@ -26,8 +26,8 @@ def fingerprint():
         return subprocess.check_output(["git", *args], cwd=ROOT)
     digest = hashlib.sha256(git("rev-parse", "HEAD"))
     files = git("ls-files", "-co", "--exclude-standard", "-z", "--", "build.sh", "rebar.*",
-                "scripts", "src", "native", "services").decode().split("\0")
-    for name in sorted(set(files) | {"src/base/configuration/device.local.config"}):
+                "scripts", "Swarm_src", "Audio_src", "services").decode().split("\0")
+    for name in sorted(set(files) | {"Swarm_src/base/configuration/device.local.config"}):
         path = ROOT / name
         if name and path.is_file():
             digest.update(name.encode() + b"\0")

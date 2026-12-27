@@ -372,7 +372,7 @@ as a port (`spawn_executable`, 4-byte length-prefixed messages) and it exits whe
 side closes, with a parent-PID watch on Windows. On iOS, which cannot spawn processes, it
 runs on its own thread inside the app with the same messages, so an engine crash ends the app.
 
-**Where it lives.** `native/audio_engine` is one codebase for every platform. A small
+**Where it lives.** `Audio_src/native/audio_engine` is one codebase for every platform. A small
 shell per platform (`adapters/macOS`, `iOS`, `Windows`, `Linux`) owns permissions, the audio
 session and the device callbacks, and calls two functions: `ba_engine_render` and
 `ba_engine_capture`, each with the callback's host time. The Device's `ba_audio_device`
@@ -714,10 +714,11 @@ is cut. They are agreed; the code does not follow them everywhere yet.
    (Reception client, direct paths, neighbours), *session* (gossip, membership, rights, settings),
    *streams* (stream setup and its engine commands), *device* (Device state and monitoring), *edge*
    (Device API, CLI, web service, apps). The module-to-layer table is in
-   `tests/control/dependency-check.escript`.
+   `Swarm_tests/control/dependency-check.escript`.
 2. **Calls go down.** A module calls its own layer or below, never above. Upward information moves
    as published state or messages. The check runs with the tests; the known violations are listed
-   in `tests/control/dependency-baseline.txt` (32 today) and the list may only shrink.
+   in `Swarm_tests/control/dependency-baseline.txt` (none today) and the list may only shrink.
+   The same check lists the calls from `Swarm_src/` to `Audio_src/` that extraction must remove.
 3. **Context is passed in.** A component takes the Session, its settings and its clock as arguments.
    It does not look them up from the environment (`ba_session_scope`, `ba_settings`: 249 and 84
    calls today). The process that starts a component reads them once. This is what lets a
@@ -786,7 +787,7 @@ Never persist runtime PIDs, sockets or monotonic deadlines as ownership evidence
 The earlier namespace migration is historical, not an instruction to rebuild
 or redeploy Reception for ordinary feature changes.
 
-Folders: [where things live](BUILDING.md#where-things-live). Current commands: [CLI](../src/cli/README.md).
+Folders: [where things live](BUILDING.md#where-things-live). Current commands: [CLI](../Swarm_src/cli/README.md).
 
 ## 8. Limitations and restrictions
 
@@ -831,7 +832,7 @@ timing metadata and bounded results cross into Erlang.
 2. **Update PRIVACY.md.** The code seals Session messages with a key Reception does not have
    (`ba_authentication`). PRIVACY.md says control messages are not necessarily hidden from the
    Reception operator, which is more cautious than the code.
-3. **Backup path behaviour.** The [four-Device check](../tests/control/README.md#audio-failover)
+3. **Backup path behaviour.** The [four-Device check](../Swarm_tests/control/README.md#audio-failover)
    exercised interruptions and primary promotion with a backed listener.
    Section 6.5 describes path validation. Whether the alternate survives a
    particular upstream failure depends on which relays the two paths share.

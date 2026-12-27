@@ -24,16 +24,16 @@ with tarfile.open(archive, 'w:gz', dereference=True) as tar:
     if platform != 'common':
         add('builds/packages/platform.txt','platform.txt')
     if platform == 'common':
-        for path in ['LICENSE','rebar.config','src/webapp/shared','src/styles','scripts/check-runtime-calls.escript','scripts/manual.escript']:
+        for path in ['LICENSE','rebar.config','Swarm_src/webapp/shared','Swarm_src/styles','scripts/check-runtime-calls.escript','scripts/manual.escript']:
             add(path)
-        add('builds/packages/device.config','src/base/configuration/device.config')
+        add('builds/packages/device.config','Swarm_src/base/configuration/device.config')
         for folder in ['builds/intermediates/control/default/lib','builds/webapp/default/lib']:
             for lib in sorted((root/folder).iterdir()):
                 for part in ['ebin','priv',*lib.glob('LICENSE*'),*lib.glob('NOTICE*')]:
                     path = lib/part
                     if path.exists():
                         add(path.relative_to(root).as_posix())
-        for path in ['scripts/cli','scripts/session-report','src/cli/beamaudio.escript','builds/webapp/assets']:
+        for path in ['scripts/cli','scripts/session-report','Swarm_src/cli/beamaudio.escript','builds/webapp/assets']:
             add(path)
         add('builds/packages/device.config','builds/CLI/device.config')
     elif platform in ('ios','android'):
@@ -44,16 +44,16 @@ with tarfile.open(archive, 'w:gz', dereference=True) as tar:
         if platform=='ios':
             for f in ['libba_audio_engine.a','libba_audio_engine_broadcast.a']:
                 add(prefix+'engine-device/'+f)
-            add('src/bridge/platforms/iOS')
-            add('src/bridge/platforms/Apple')
-            add('native/audio_engine/adapters/iOS')
+            add('Swarm_src/bridge/platforms/iOS')
+            add('Swarm_src/bridge/platforms/Apple')
+            add('Audio_src/native/audio_engine/adapters/iOS')
     else:
         for exe in ['ba_audio_engine','ba_synth','ba_analysis']:
             add('builds/CLI/'+exe+('.exe' if platform=='windows' else ''))
         if platform=='mac':
-            add('src/bridge/platforms/Apple')
+            add('Swarm_src/bridge/platforms/Apple')
         if platform=='windows':
-            for f in ['src/bridge/platforms/Windows','scripts/platforms/Windows/setup.py',
+            for f in ['Swarm_src/bridge/platforms/Windows','scripts/platforms/Windows/setup.py',
                       'builds/intermediates/Windows/otp','builds/CLI/ba_audio_engine.pdb']:
                 add(f)
 with archive.open('rb') as f:

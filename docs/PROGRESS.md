@@ -1,5 +1,26 @@
 # Current implementation and validation
 
+## Audio and Swarm folders (2026-12-27)
+
+The core is split at the top into `Audio_src/`, `Swarm_src/`, `Audio_tests/` and
+`Swarm_tests/` ([layout](BUILDING.md#where-things-live)). Streams are audio
+because they use RTP. Swarm is the default when in doubt. Files moved without
+renaming modules or changing the wire. AVOIN uses the new core paths.
+
+The dependency check now also lists calls from Swarm to Audio: 47 today, in a
+baseline that may only shrink. `rebar.config` names both unit test folders,
+because rebar3 otherwise skips tests not named after a module.
+
+On this Mac all 759 core unit tests, the web tests and every Session and audio
+test available here passed, including the 16-Device load test. The Mac engine,
+web UI, website and unsigned iPhone app build. The load test sizes share one
+runtime folder, so run them one at a time.
+Android, Windows and Linux builds are not yet verified.
+
+The [phone test](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026) of the
+immediate retry answered within a median 32 ms of a direct path forming. How long
+that path takes to form is now the limit.
+
 ## Read retry investigation (2026-12-27)
 
 Renamed the read server and transport event adapter to `swarm_reads` and
@@ -34,7 +55,7 @@ All 20 focused checks and the lookup benchmark passed under the new names.
 
 ## Compact incoming read routes integrated (2026-12-27)
 
-[swarm_gossip](../src/session/gossip/swarm_gossip.erl) owns the private
+[swarm_gossip](../Swarm_src/session/gossip/swarm_gossip.erl) owns the private
 [return routes](SWARM-ROUTING.md#expiry-and-cleanup) and their cleanup timer.
 The `ba_gossip` API, registered role and shared table keep their names.
 Removed the test-only routing switches. Unknown and expired routes stop a
@@ -166,7 +187,7 @@ ID. `ba_json` holds the largest exact integer and the atom-to-text rule. The Dev
 capabilities and policies once, for its checks and its help text. Wire formats and the public
 command list are unchanged.
 
-`tests/control/cli_session.py` runs Reception, a time server and disposable CLI Devices for 21
+`Swarm_tests/control/cli_session.py` runs Reception, a time server and disposable CLI Devices for 21
 checks that each did this themselves. They now all use the local time server.
 
 ## One entry point for inspection (2026-12-27)
@@ -264,7 +285,7 @@ on x86_64 emulators with Android 10 and Android 16 (16 KB pages). It shares
 audio. The arm64 build links but has not run on a
 device. Sessions, networking and background running are untested. iOS was not
 rebuilt; the shared C file passes a syntax check on macOS.
-See the [runtime host](../tests/Android/README.md).
+See the [runtime host](../Swarm_tests/Android/README.md).
 
 ## Live collection and audio controls
 
@@ -362,7 +383,7 @@ the macOS adapter syntax check and iOS project lint. No app builds or hardware t
 ## BEAM Audio website
 
 GitHub Pages now uses Actions. Both sites share the docs renderer, manual search
-and src/styles/styles.css. The home page is in src/Website. Local builds passed.
+and Swarm_src/styles/styles.css. The home page is in Swarm_src/Website. Local builds passed.
 The workflow still needs its first push and live verification.
 
 ## AVOIN build and documentation
@@ -885,7 +906,7 @@ Two live graphs covered 78 Devices. All advanced playback callbacks and packets 
 ## One volume for the Session — 2026-12-25
 
 - The last volume a Device on air set with its knob applies to every stream and to calibration's
-  sweeps, on every Device ([ba_session_volume](../src/audio/io/ba_session_volume.erl)). Audio is
+  sweeps, on every Device ([ba_session_volume](../Audio_src/io/ba_session_volume.erl)). Audio is
   still sent as it is; the volume travels beside it. Before, each stream kept its own broadcaster's
   volume. Going on air changes nothing while another Device's volume stands.
 - Only a Mac on air can read its knob. The other platforms set no volume: with only them on air,
@@ -987,7 +1008,7 @@ Two live graphs covered 78 Devices. All advanced playback callbacks and packets 
   what other Devices offer, so it lit up again when a second one went on air. A
   press asked to open the speaker instead of muting it.
 - It now follows the speaker's own running state (`speakerStatus` in
-  `src/webapp/shared/device-state.mjs`). The rule was older than the gossip lanes:
+  `Swarm_src/webapp/shared/device-state.mjs`). The rule was older than the gossip lanes:
   a local Session behaved the same with the code from before the graph and stream lanes.
 - Checked: shared UI tests, and both rules on a local Session with a synthetic
   source. Not tried in the Mac app.
@@ -1146,7 +1167,7 @@ Two live graphs covered 78 Devices. All advanced playback callbacks and packets 
 - `scripts/session-report/report.py` collects joins, stream decisions and levels
   from every known Device and writes one HTML page: coverage first, then a
   timeline, curves, neighbours, Devices and the decision log. See the
-  [usage guide](../src/cli/README.md#session-report-for-a-time-range).
+  [usage guide](../Swarm_src/cli/README.md#session-report-for-a-time-range).
 - Level history rows also keep this Device's own delay and the Response time in
   force. No added periodic traffic. Rebuild every Device and the collector.
 - Checked on a live Session of six Devices. Affected unit tests pass. The delay
@@ -1385,7 +1406,7 @@ response tests preceded the rename. The rename checks are listed separately.
 
 `beamaudio --version` works; before, it was an error. The compile step stores
 0.<commits> with the commit and build time it already kept in the application
-(`src/ba_device.app.src.script`), so packages carry it. The CLI's help and status, Monitor, the minimal web page, the snapshot
+(`Swarm_src/ba_device.app.src.script`), so packages carry it. The CLI's help and status, Monitor, the minimal web page, the snapshot
 (`version`) and the build scripts show it. AVOIN's number comes from its `scripts/version.py`.
 
 Reception shows it on its start page, in `/health` and in its log (unit tests
@@ -1515,7 +1536,7 @@ command dispatch and test listings only, without platform builds or full tests.
 ## Shared Session UI and project homepage — 2026-12-23
 
 Moved the store, Device state, invitations, navigation, Session actions,
-Share, audio controls and manual requests to src/webapp/shared. The
+Share, audio controls and manual requests to Swarm_src/webapp/shared. The
 product retains preview, Devices rows and Response time controls.
 59 targeted Node checks passed after fixing two missing imports. Product
 UI staging and module imports passed. The core entry page remains unfinished.
@@ -1836,7 +1857,7 @@ Replaced on 2026-12-25 by one volume for the Session (above).
 
 While on air, a Mac's volume knob sets how loud its stream plays on every
 listener, so two broadcasters balance by their knobs. See the
-[engine README](../native/audio_engine/README.md). A listener's own knob still
+[engine README](../Audio_src/native/audio_engine/README.md). A listener's own knob still
 affects only that Device. Older builds play the stream at full volume.
 
 Checked: player and packet unit tests, and real engines with null output in a
@@ -2141,7 +2162,7 @@ got quieter as broadcasts joined. Measured first through the CLI
 (`cli-mix-level-integration.py`, synth senders and a recording listener):
 two on air were 2.7 dB and four 5.8 dB quieter than one.
 
-Now (`native/audio_engine/mixer/mix.h`): an equal-power share, 1/sqrt(N),
+Now (`Audio_src/native/audio_engine/mixer/mix.h`): an equal-power share, 1/sqrt(N),
 ramped as before, and a peak limiter at -1 dBFS in place of the clip,
 instant attack and 100 ms release. The same test now measures +0.3 dB with
 two and +0.8 dB with four, and four sample-aligned sweeps (in phase) peak at
@@ -2304,7 +2325,7 @@ No behaviour change.
   `ba_app` registers that summary with `ba_trace` as it already registered
   the sink, so `ba_chat` asks `ba_trace:report/4` and no longer reads the
   audio handler's or the connection stats' published state.
-- **MCP under assistant.** `src/mcp` is now `src/assistant/mcp`: it is how a
+- **MCP under assistant.** `src/mcp` is now `Swarm_src/assistant/mcp`: it is how a
   desktop AI client reaches a Device, next to the AI inside AVOIN Chat.
   Its alias, README and paths followed.
 
@@ -2469,9 +2490,9 @@ Checked: scratch compile, layer check, 476 unit tests.
 
 The Erlang source moved into one folder per part, lowest first: `base`,
 `session`, `streams`, `audio`, `device`, `assistant`, and the edge
-(`bridge`, `cli`, `src/` root). 76 files moved, none changed; the master
+(`bridge`, `cli`, `Swarm_src/` root). 76 files moved, none changed; the master
 `device.config` moved with its configuration modules to
-`src/base/configuration/`, and every build script, the Xcode project and the
+`Swarm_src/base/configuration/`, and every build script, the Xcode project and the
 docs that named a moved path were updated. The layer check now reads a
 module's part from its folder instead of a hand-kept list. Its known upward
 calls are 36: eight disappeared (neighbours and gossip are one part), twelve
@@ -2620,7 +2641,7 @@ cannot establish audible quality or reproduce the original hardware timing.
 
 ## Route stability — 2026-12-20
 
-The [standby decision](../src/cli/README.md#when-a-primary-goes-quiet)
+The [standby decision](../Swarm_src/cli/README.md#when-a-primary-goes-quiet)
 is in `ba_stream_routing`. The engine reports primary progress and the
 measured stall threshold. Erlang rechecks the affected connection, allows
 a bounded wait for overlapping gaps, and records the outcome. A disconnect
@@ -2774,7 +2795,7 @@ and normalizes virtual default roles before taking the temporary route, so OFF
 AIR restores physical speakers. Both stereo and 16-channel cable endpoints are
 excluded from physical selection. Multiple physical outputs still require an
 explicit Windows default. Routing unit tests and the Windows build passed.
-The manual `tests/Windows/system-audio-route.py` check passed through the public
+The manual `Audio_tests/Windows/system-audio-route.py` check passed through the public
 CLI: ON AIR captured 86,880 frames using silent samples through the installed
 cable, and OFF AIR closed capture. An OS defaults check confirmed all three
 playback roles returned to Realtek Speakers and no test engine remained.
@@ -2934,7 +2955,7 @@ its neighbours, and every Device repeats it as it arms. The plan follows from
 the stack alone: start 3 s after the last entry, slots in entry order. A
 silent member fails the round after 20 s.
 
-[cli-session-calibration-integration.py](../tests/control/README.md) runs four
+[cli-session-calibration-integration.py](../Swarm_tests/control/README.md) runs four
 CLI Devices with a neighbour target of 1 in a simulated room
 (`room_engine.cpp`, the engine core with a fake sound card, 50 ms of air).
 On the chain d1–d0–d2–d3, d0's round calibrated d0 and d2, with all 4 paths
@@ -2993,7 +3014,7 @@ visual review, new physical measurement or app rebuild.
 
 Session rounds now report each path's 1/3-octave bands and strongest
 reflection, computed in the engine with the analysis program's code (moved to
-`native/analysis/response.h`). The Space view shows them for every Device,
+`Audio_src/native/analysis/response.h`). The Space view shows them for every Device,
 with each path's slot, onset and the recording's length, rates and stride;
 tags drop the ID part. Scroll, touch and trackpad pinch zoom toward the
 pointer. `beamaudio --calibrate --all` starts a round and prints the
@@ -3039,7 +3060,7 @@ audible CLI measurement and Chat test remain to be run.
 
 ## Local acoustic calibration — 2026-12-19
 
-[CLI usage](../src/cli/README.md#local-acoustic-calibration-on-macos).
+[CLI usage](../Swarm_src/cli/README.md#local-acoustic-calibration-on-macos).
 One idle Device can measure its own outputs and inputs. A temporary OTP
 worker checks calibration consent, opens the Device's engine, asks the native
 synth for a mono sweep, records each input through both output slots and
@@ -3568,8 +3589,8 @@ iPhone 12 mini incident to the expired signing certificate. Both items
 are closed. Larger audio packets were declined. Receive batching remains
 separate from packet size.
 
-[Capture](../native/audio_engine/transport/sender.cpp) anchors samples to the
-Session clock. [Playback](../native/audio_engine/playback/playback.cpp) still
+[Capture](../Audio_src/native/audio_engine/transport/sender.cpp) anchors samples to the
+Session clock. [Playback](../Audio_src/native/audio_engine/playback/playback.cpp) still
 uses the receiver's shared delay in both `remaining_ns` and the render
 position calculation. The sender does not fix a final playback deadline.
 
@@ -3723,7 +3744,7 @@ not empty after other tests.
 
 ## Stream setup names the publication — 2026-12-13
 
-`tests/control/audio-relays.py` (16 audio Devices, two independent broadcasters,
+`Audio_tests/control/audio-relays.py` (16 audio Devices, two independent broadcasters,
 target four) showed a listener losing one broadcast: its relay served the other
 and never opened the second. Every Device publishes system audio as
 `default-output`, and stream setup (`listen:`, `stream:`, `flow:`,
@@ -3743,7 +3764,7 @@ one peer asking for two publications with the same source key.
 
 ## Neighbourhood simulation — 2026-12-13
 
-Ran tests/control/neighbourhood.cpp for 10,000 Devices, three seeds per
+Ran Swarm_tests/control/neighbourhood.cpp for 10,000 Devices, three seeds per
 model and target. Every source reached every other Device on all 18 graphs.
 Mean hops averages all ordered pairs excluding self. Mean furthest averages
 each source's maximum. Max is the largest shortest path across all seeds.
@@ -3763,7 +3784,7 @@ churn or failed links. Fixed graphs control actual degree. Nine is hypothetical
 because ba_neighbours caps the configured target at eight. These are ideal
 shortest paths, not measured media routes or upper bounds on live paths.
 No runtime settings changed. Local CSV in builds/test-artifacts/neighbourhood.
-See tests/control/README.md for reproduction and assumptions.
+See Swarm_tests/control/README.md for reproduction and assumptions.
 
 ## Gossip delivery latency — 2026-12-13
 
@@ -4212,7 +4233,7 @@ constant sample values (no user audio): original ordering returned -12731 with
 0 destination bytes; setting frameLength first returned noErr with 1536 bytes
 and preserved sample value 0.125. Source and command output are retained in
 `/tmp/ba-pcm-copy-check.m` and `/tmp/ba-pcm-copy-check`. Corrected the order in
-`native/audio_engine/adapters/iOS/BroadcastExtension/BASystemAudioHandler.m`.
+`Audio_src/native/audio_engine/adapters/iOS/BroadcastExtension/BASystemAudioHandler.m`.
 Copy errors now log their OSStatus once per extension instance to the native
 console; no audio samples enter logs or Erlang. The iOS arm64 source passed
 `clang -fsyntax-only` with the current iphoneos SDK (one existing unused
@@ -4449,7 +4470,7 @@ metadata. This prevents a new ICE connection to the same Device from being
 mistaken for promotion to another Device. Routing and native recovery policy
 were not changed for this test.
 
-Focused run: `python3 tests/control/audio-backup-integration.py
+Focused run: `python3 Audio_tests/control/audio-backup-integration.py
 --primary-switch-only` FAILED on this Mac. Baseline cadence passed at
 4.001/3.789/3.934 ms against 4 ms expected. No other Device became primary
 within the 4 s observation window. The monitored listener recovered 597
@@ -4489,7 +4510,7 @@ primary-RTP drop. No media payload crosses Erlang. ICE, RTCP, signalling,
 backup inputs and other Devices stay running. The fault restores on the native
 clock, with first-drop/first-backup timestamps and a dropped-packet count.
 
-`tests/control/audio-backup-integration.py` replaces the manual four-engine
+`Audio_tests/control/audio-backup-integration.py` replaces the manual four-engine
 forwarding scenario (`audio-engine-sync.escript --forwarding` now delegates).
 It starts/controls/reads exactly four real CLI Devices, one ON AIR and three
 listeners, with native null output and a fixed 200 ms Response time. It asserts
@@ -5127,7 +5148,7 @@ window. Default primary-only behavior is unchanged. The engine executes the
 timed RTP drop; the waiting API job carries no audio and does not block the
 native control/audio threads.
 
-`python3 tests/control/audio-backup-integration.py --stream-sweep` starts one
+`python3 Audio_tests/control/audio-backup-integration.py --stream-sweep` starts one
 sender and nine listeners through the public CLI, fixes Response time at 200 ms,
 checks baseline arrival cadence, takes the monitor stream list and requests
 60 ms interruptions one at a time with no cooldown. The list is a snapshot;

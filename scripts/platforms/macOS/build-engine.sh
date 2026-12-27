@@ -12,7 +12,7 @@ mkdir -p "$(dirname "$OUTPUT")" "$WORK"
 # Objects stay on disk so dsymutil can collect their DWARF for crash traces.
 FLAGS=(-std=c++17 -O2 -g -Wall -Wextra -mmacosx-version-min=14.2 -I "$DEPS/include" -I "$EI/include")
 OBJECTS=()
-for SOURCE in "$ROOT"/native/audio_engine/*/*.cpp "$ROOT/native/audio_engine/adapters/macOS/adapter.mm"; do
+for SOURCE in "$ROOT"/Audio_src/native/audio_engine/*/*.cpp "$ROOT/Audio_src/native/audio_engine/adapters/macOS/adapter.mm"; do
   OBJECT="$WORK/$(basename "$SOURCE").o"
   xcrun clang++ "${FLAGS[@]}" -fobjc-arc -c "$SOURCE" -o "$OBJECT"
   OBJECTS+=("$OBJECT")
@@ -21,17 +21,17 @@ done
 xcrun clang++ -mmacosx-version-min=14.2 "${OBJECTS[@]}" \
   -L "$DEPS/lib" -L "$EI/lib" -lFLAC -lsrtp2 -lsamplerate -ljuice -lcpptrace -ldwarf -lzstd -lz -lei \
   -framework Foundation -framework CoreAudio -framework AudioToolbox -framework AVFoundation \
-  -Wl,-sectcreate,__TEXT,__info_plist,"$ROOT/src/cli/AudioInput-Info.plist" \
+  -Wl,-sectcreate,__TEXT,__info_plist,"$ROOT/Audio_src/native/audio_engine/adapters/macOS/AudioInput-Info.plist" \
   -o "$OUTPUT" 2> >(grep -v 'was built for newer' >&2)
 # Keep DWARF next to the binary so crash traces show files and lines.
 dsymutil "$OUTPUT" -o "$OUTPUT.dSYM"
 codesign --force --sign - "$OUTPUT"
 printf 'Built audio engine: %s\n' "$OUTPUT"
 # The synth: its own program beside the engine (docs/PLAN.md, Synth and DSP processes).
-xcrun clang++ -std=c++17 -O2 -Wall -Wextra -mmacosx-version-min=14.2 "$ROOT/native/synth/synth.cpp" -o "$ROOT/builds/CLI/ba_synth"
+xcrun clang++ -std=c++17 -O2 -Wall -Wextra -mmacosx-version-min=14.2 "$ROOT/Audio_src/native/synth/synth.cpp" -o "$ROOT/builds/CLI/ba_synth"
 codesign --force --sign - "$ROOT/builds/CLI/ba_synth"
 printf 'Built synth: %s\n' "$ROOT/builds/CLI/ba_synth"
 # The analysis: measurements on recordings, its own program too.
-xcrun clang++ -std=c++17 -O2 -Wall -Wextra -mmacosx-version-min=14.2 "$ROOT/native/analysis/analysis.cpp" -o "$ROOT/builds/CLI/ba_analysis"
+xcrun clang++ -std=c++17 -O2 -Wall -Wextra -mmacosx-version-min=14.2 "$ROOT/Audio_src/native/analysis/analysis.cpp" -o "$ROOT/builds/CLI/ba_analysis"
 codesign --force --sign - "$ROOT/builds/CLI/ba_analysis"
 printf 'Built analysis: %s\n' "$ROOT/builds/CLI/ba_analysis"

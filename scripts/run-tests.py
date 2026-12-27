@@ -20,7 +20,7 @@ import time
 import threading
 
 CORE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(CORE/'tests/control'))
+sys.path.insert(0, str(CORE/'Swarm_tests/control'))
 from machine_load import Sampler
 # Session load sizes for the regression level.
 LOAD_DEVICES = (16, 100, 1000)
@@ -99,6 +99,11 @@ class Test:
         return 'missing Python module: ' + ', '.join(missing) if missing else ''
 
 
+def unit_modules(project):
+    """A rebar3 project's EUnit files: the core's are in Audio_tests and Swarm_tests."""
+    return [*project.glob('test/*.erl'), *project.glob('*_tests/unit/*.erl')]
+
+
 def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
     result = []
     node = shutil.which('node') or 'node'
@@ -107,7 +112,7 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
         paths = list(files(root))
         for p in paths:
             label = f'{root.name}/{p.relative_to(root).as_posix()}'
-            if p.name == 'rebar.config' and (p.parent/'test').is_dir():
+            if p.name == 'rebar.config' and unit_modules(p.parent):
                 rebar = CORE/'builds/intermediates/tools/rebar3'
                 command = ['escript', str(rebar)] if sys.platform == 'win32' and rebar.is_file() else ['rebar3']
                 result.append(Test(label+' (EUnit)', command + ['do', 'compile,', 'eunit'], p.parent))
@@ -121,19 +126,21 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
                 [node, '--test', *map(str, sorted(directory.glob('*.test.mjs')))], directory))
         for p in paths:
             relative = p.relative_to(root).as_posix()
+            # The core keeps Audio_tests and Swarm_tests; a product has one tests folder.
+            area = re.sub(r'^(Audio|Swarm)_tests/', 'tests/', relative)
             if relative == 'src/Apps/WebApp/tests/device-view-browser.mjs':
                 chrome = os.environ.get('BA_TEST_CHROME') or ('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
                     if sys.platform == 'darwin' else 'C:/Program Files/Google/Chrome/Application/chrome.exe')
                 result.append(Test(f'{root.name}/{relative} (Chromium)',
                     [node, str(p)], root, required=(Path(chrome),)))
             python = p.suffix == '.py' and (p.name.startswith('test_') or
-                (relative.startswith('tests/') and (p.name.endswith(('-smoke.py', '-integration.py', '-e2e.py'))
+                (area.startswith('tests/') and (p.name.endswith(('-smoke.py', '-integration.py', '-e2e.py'))
                  or p.name in {'smoke.py', 'naming-check.py', 'srtp-rejoin.py', 'clock-filter.py'})))
-            if not python and not (relative.startswith('tests/') and p.suffix == '.escript'):
+            if not python and not (area.startswith('tests/') and p.suffix == '.escript'):
                 continue
             command = [sys.executable, str(p)] if python else ['escript', str(p)]
             platform, required, modules = '', [], ()
-            if relative.startswith('tests/apple/'):
+            if area.startswith('tests/apple/'):
                 platform = 'darwin'
             if p.name == 'srtp-rejoin.py':
                 platform = 'darwin'
@@ -147,25 +154,25 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
             if relative.startswith('src/Apps/Windows/tests/'):
                 platform = 'win32'
             # The MCP client library is an optional install (pip install mcp).
-            if relative == 'src/assistant/mcp/test_integration.py':
+            if relative == 'Swarm_src/assistant/mcp/test_integration.py':
                 modules = ('mcp',)
-            if relative.startswith('tests/Windows/'):
+            if area.startswith('tests/Windows/'):
                 platform = 'win32'
                 if root == product:
                     required.append(product/('builds/WebApp' if p.name == 'web-session-rejoin-integration.py'
                                              else 'builds/Windows/AVOIN'))
-            if relative == 'tests/Reception/release-smoke.py':
+            if area == 'tests/Reception/release-smoke.py':
                 required.append(CORE/'builds/Reception/default/rel/reception/bin')
             # Lab VM code (bash, load average, POSIX file modes) runs on Linux; macOS can test it too.
-            if (relative.startswith('tests/lab/azure/') or p.name == 'test_azure_status.py') and sys.platform == 'win32':
+            if (area.startswith('tests/lab/azure/') or p.name == 'test_azure_status.py') and sys.platform == 'win32':
                 platform = 'linux'
-            if (relative.startswith('tests/control/cli-') and p.name != 'cli-self-listen-integration.py') or p.name == 'desktop-web-instances-smoke.py':
+            if (area.startswith('tests/control/cli-') and p.name != 'cli-self-listen-integration.py') or p.name == 'desktop-web-instances-smoke.py':
                 platform = 'darwin'
-            if relative.startswith('tests/control/'):
+            if area.startswith('tests/control/'):
                 required.append(CORE/'builds/intermediates/control/default/lib/ba_device/ebin')
             if p.name == 'desktop-web-instances-smoke.py':
                 required.append(CORE/'builds/webapp/assets/index.html')
-            if p.name == 'audio-backup-integration.py' or relative.startswith('tests/control/automatic-'):
+            if p.name == 'audio-backup-integration.py' or area.startswith('tests/control/automatic-'):
                 required.extend((CORE/'builds/CLI'/('ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'),
                                  CORE/'builds/CLI'/('ba_synth.exe' if os.name == 'nt' else 'ba_synth'),
                                  CORE/'builds/Reception/default/lib/reception/ebin'))
@@ -176,7 +183,7 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
             variants = [('default', [])]
             if p.name == 'audio-backup-integration.py':
                 variants.append(('stream-sweep', ['--stream-sweep']))
-            if relative == 'tests/macOS/audio-engine-sync.escript':
+            if area == 'tests/macOS/audio-engine-sync.escript':
                 variants.append(('routing', ['--routing']))
                 variants.append(('recording', ['--recording']))
             for name, args in variants:
@@ -184,14 +191,14 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
                     p.parent if p.name.startswith('test_') else root, platform, tuple(required), modules, ()))
     if scope == 'product':
         return result
-    load = CORE/'tests/control/session-load.py'
+    load = CORE/'Swarm_tests/control/session-load.py'
     for devices in load_sizes:
         required = (CORE/'builds/intermediates/control/default/lib/ba_device/ebin',)
         if devices in (16, 100):
             filename = 'ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'
             engine = Path(os.environ.get('BA_AUDIO_ENGINE', CORE/'builds/CLI'/filename))
             required += (engine, engine.with_name(filename.replace('ba_audio_engine', 'ba_synth')))
-        result.append(Test(f'{CORE.name}/tests/control/session-load.py [{devices} Devices]',
+        result.append(Test(f'{CORE.name}/Swarm_tests/control/session-load.py [{devices} Devices]',
             [sys.executable, str(load), '--devices', str(devices)], CORE,
             required=required, level='regression', memory=devices*DEVICE_MEMORY))
     # Integration scripts load the default core ebin, not EUnit's test profile.
@@ -344,7 +351,7 @@ def main():
             if t in selected:
                 continue
             if t.name.endswith('(EUnit)'):
-                modules = sorted(m.stem for m in (t.cwd/'test').glob('*.erl') if args.match in m.stem)
+                modules = sorted(m.stem for m in unit_modules(t.cwd) if args.match in m.stem)
                 if modules:
                     selected.append(Test(f'{t.cwd.name}/test/{",".join(modules)} (EUnit modules)',
                                          t.command[:-1] + ['eunit', '--module=' + ','.join(modules)], t.cwd))

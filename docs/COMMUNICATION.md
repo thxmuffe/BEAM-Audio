@@ -4,16 +4,16 @@ The names below describe the existing wire protocol. See the [Swarm interface](S
 
 ## Current signed records
 
-The [topic definitions](../src/session/gossip/ba_gossip_record.erl) map binary
+The [topic definitions](../Swarm_src/session/gossip/ba_gossip_record.erl) map binary
 wire topics to typed atom kinds. What the gossip core needs itself
 (paths, neighbours, presence, bans) is defined there. Every other topic has
 an owner on one of the lanes: Device (the main one), chat, Session, streams, graph and playback ([DESIGN](DESIGN.md)
 section 9, point 13). An owner names a topic with one of the kinds in
-[ba_gossip_owners](../src/session/gossip/ba_gossip_owners.erl), which set its
+[ba_gossip_owners](../Swarm_src/session/gossip/ba_gossip_owners.erl), which set its
 subject, delivery and retention, and receives what arrives through its lane's
-own process ([ba_gossip_lane](../src/session/gossip/ba_gossip_lane.erl)). Only fixed patterns select atoms. Dynamic
+own process ([ba_gossip_lane](../Swarm_src/session/gossip/ba_gossip_lane.erl)). Only fixed patterns select atoms. Dynamic
 IDs remain binary. Both forms of collect_answer share one kind and have
-separate validators. [Delivery](../src/session/gossip/ba_gossip_record.erl) is
+separate validators. [Delivery](../Swarm_src/session/gossip/ba_gossip_record.erl) is
 one of `river` (through every node, kept and repaired), `neighbours` (one hop),
 `path` (to one Device, directly or relayed), `setup` and `introduction`. The
 wire frames keep their names (`river`, `neighbour`, `control`, `relay`).

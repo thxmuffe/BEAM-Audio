@@ -1,7 +1,7 @@
 # The calibration round
 
 How a group of neighbours measures every speaker with every microphone at
-once, without a leader. Code, in [src/audio/calibration](../../src/audio/calibration):
+once, without a leader. Code, in [Audio_src/calibration](../../Audio_src/calibration):
 
 | Module | Does |
 |---|---|
@@ -86,7 +86,7 @@ audio leaves the separate calibration permissions in effect.
    the lowest ID; with nobody on air, UTC as last read. If that sender's own clock is wrong, all
    corrections shift by the same amount, which a Device outside the round does not get. Nothing about it is sent, so
    a member on a build before 2026-12-25 still counts its clock error as lateness.
-   Code: [ba_calibration_clock](../../src/audio/calibration/ba_calibration_clock.erl).
+   Code: [ba_calibration_clock](../../Audio_src/calibration/ba_calibration_clock.erl).
 
    Each Device applies alignment in the measured Session only, and only its own,
    always from its latest round. A Device that heard nobody else keeps the
@@ -107,7 +107,7 @@ audio leaves the separate calibration permissions in effect.
 BEAM Audio runs the round, asks for consent, measures, and checks, applies and
 saves a correction. Working out the correction belongs to an optional process
 that anyone can write. Code:
-[ba_calibration_provider](../../src/audio/calibration/ba_calibration_provider.erl).
+[ba_calibration_provider](../../Audio_src/calibration/ba_calibration_provider.erl).
 
 - **Address:** an OTP process registered locally as `ba_calibration_provider`,
   one per Device. It belongs to its own application and supervisor, so its
@@ -176,7 +176,7 @@ the bell of the Device itself.
 - Each member waits 20 s from opening its audio for the full stack. A member
   that hasn't answered by then fails the round, and the failure names it.
 - Live `calibrate:<round>` records travel one hop and expire after 6 seconds.
-- The [Session audio profile](../../src/audio/calibration/ba_session_audio.erl)
+- The [Session audio profile](../../Audio_src/calibration/ba_session_audio.erl)
   holds this Device's measurements, what its neighbours heard in the same round,
   role and optional XYZ position under the invitation's Session ID. The latest
   solved round sets the timing, which `ba_session_alignment` saves with its round. The map (where everything is) changes only when a round measured
