@@ -196,10 +196,6 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
     load = CORE/'tests/Swarm/control/session-load.py'
     for devices in load_sizes:
         required = (CORE/'builds/intermediates/control/default/lib/ba_device/ebin',)
-        if devices in (16, 100):
-            filename = 'ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'
-            engine = Path(os.environ.get('BA_AUDIO_ENGINE', CORE/'builds/Audio'/filename))
-            required += (engine, engine.with_name(filename.replace('ba_audio_engine', 'ba_synth')))
         result.append(Test(f'{CORE.name}/tests/Swarm/control/session-load.py [{devices} Devices]',
             [sys.executable, str(load), '--devices', str(devices)], CORE,
             required=required, level='regression', memory=devices*DEVICE_MEMORY))

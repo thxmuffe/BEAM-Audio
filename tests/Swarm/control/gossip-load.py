@@ -126,7 +126,9 @@ def trial(mode, count, seconds, home, port, clock, messages):
     try:
         print(mode, "starting", count, "Devices including Monitor", flush=True)
         run("monitor", "--createsession", "--reception", url, "--timeout", "60s")
-        run("devices", str(count-1), "--reception", url, "--timeout", "90s")
+        # Idle mode kills one Device to measure churn. Keep its VM isolated.
+        placement = "separate" if mode == "idle" else "shared"
+        run("devices", str(count-1), "--beamvm", placement, "--reception", url, "--timeout", "90s")
         graph = json.loads(run("monitor", "--output", "graph", "--until", "settled",
                                "--expect", str(count), "--wait", "90s"))["graph"]
         degrees = [len(d["neighbours"]) for d in graph["devices"].values()]

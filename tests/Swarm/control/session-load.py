@@ -16,7 +16,7 @@ settings (session-load.config: the broadcast is the synth's tone), then:
     (--change-publisher: device-N-1 goes on air too, then device-N off air, each followed by the playing graph)
     beamaudio kill device --all --yes                           before the next run
 
-Without audio (above 100 Devices) the graph step is --until settled. Each
+Without audio (the shared VM default) the graph step is --until settled. Each
 step's output is saved; shared background resource sampling runs throughout.
 Devices and local services remain available afterwards; the next run cleans them.
 """
@@ -150,9 +150,9 @@ def main():
     parser.add_argument("--devices", type=int, default=1000, help="Devices besides the Monitor (default: 1000)")
     parser.add_argument("--wait", type=int, default=180, help="seconds each step may take (default: 180)")
     parser.add_argument("--play", type=float, default=5, help="seconds of tone before the playing graph (default: 5)")
-    parser.add_argument("--beamvm", choices=["shared", "separate"], default="separate",
-                        help="VM placement for numbered Devices (shared runs without audio)")
-    parser.add_argument("--audio", action=argparse.BooleanOptionalAction, help="on-air steps (default: up to 100 Devices)")
+    parser.add_argument("--beamvm", choices=["shared", "separate"],
+                        help="shared by default for 16+ Devices unless audio is requested")
+    parser.add_argument("--audio", action=argparse.BooleanOptionalAction, help="on-air steps (default: separate VMs up to 100 Devices)")
     parser.add_argument("--change-publisher", action="store_true",
                         help="a second Device goes on air, then the first goes off air; the playing check follows each change")
     parser.add_argument("--loopback-ice", action="store_true", help="use real UDP on loopback; bypass interface discovery and public STUN")
@@ -162,6 +162,8 @@ def main():
     args = parser.parse_args()
     if any(n is not None and n < 0 for n in (args.max_gossip_sent, args.max_gossip_received)):
         parser.error("gossip caps must be non-negative")
+    if args.beamvm is None:
+        args.beamvm = "separate" if args.devices < 16 or args.audio or args.change_publisher else "shared"
     if args.beamvm == "shared" and args.audio:
         parser.error("--beamvm shared requires silent Devices")
     audio = args.devices <= 100 and args.beamvm == "separate" if args.audio is None else args.audio

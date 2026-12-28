@@ -58,13 +58,19 @@ The repository runner includes both by default; the Session load test is the reg
 ## Session load (regression level)
 
 ```sh
-./scripts/regress-test 16        # macOS: compiles, then 16 Devices, 60 s a step
-./scripts/regress-test 16 30 --beamvm shared --loopback-ice  # silent Devices, separate Monitor
+./scripts/regress-test 16 5      # shared VM, 5 s per step
+./scripts/regress-test 16 30 --audio  # separate VMs with playback
 ./scripts/regress-test 100 120   # 100 Devices, 120 s a step
 python3 tests/Swarm/control/session-load.py --devices 16            # after rebar3 compile and mix compile
 python3 tests/Swarm/control/session-load.py --devices 1000          # no audio above 100 Devices
 python3 tests/Swarm/control/session-load.py --devices 16 --loopback-ice  # same-host real UDP, no public STUN
 ```
+
+Session load defaults to a shared VM at 16 or more Devices, including all
+three regression sizes in the test runner. Use `--beamvm separate` for the
+previous defaults or `--beamvm separate --no-audio` for a silent comparison.
+The gossip load test shares a VM except in the `--debug-off` churn test,
+which kills an individual Device.
 
 Shared mode omits the audio phase. It runs the same joined, watch and
 settled graph checks with a separate Monitor. Its CLI home is
@@ -82,7 +88,7 @@ opening OS speakers). A
 per-run copy sets `clock_reference` to the loopback SNTP server's actual port;
 no public time-server queries are needed. Then
 `monitor --createsession` starts an audio-less Monitor in a new Session,
-`devices N` joins N Devices (speakers on), and `monitor --output graph --until`
+`devices N` joins N Devices (speakers on only for audio runs), and `monitor --output graph --until`
 collects the Session graph until a condition holds or `--wait` passes:
 
 - `joined`: every Device present and reported, each with a neighbour.
@@ -99,7 +105,7 @@ collects the Session graph until a condition holds or `--wait` passes:
 - `silent`: no audio streams.
 
 After `joined`, every run checks `monitor --output graph --watch` for
-missing reports. With audio (default up to 100 Devices), it then runs
+missing reports. With audio (default for separate VMs up to 100 Devices), it then runs
 `control --devicename device-N --onair true` (the Monitor grants `on_air`; it
 returns once a stream to a neighbour is open), `--play` seconds of tone,
 `playing`, off air, `silent`. Without audio, the Watch check leads straight to `settled`.

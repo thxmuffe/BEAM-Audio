@@ -9,8 +9,9 @@
 %% while the engine still plays, and valid while the engine holds its clock.
 read(Engine,Self) ->
     View=ba_stream_host:published_snapshot(),
-    Speakers=case ba_published_state:read(ba_audio_connection_stats) of
-        {ok,#{value := #{audio := #{speakers := Rows}}}} -> Rows;
+    %% The periodic snapshot can predate the first sender clock measurement.
+    Speakers=case ba_audio_engine:command(Engine,#{op => stream_stats}) of
+        {ok,#{speakers := Rows}} -> Rows;
         _ -> []
     end,
     case reference(Self,View,Speakers) of
