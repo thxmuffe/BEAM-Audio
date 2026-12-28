@@ -1,9 +1,11 @@
 name: BEAM Audio builds
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
+      rolling_linux:
+        description: Refresh the rolling Linux runtime without publishing SDKs
+        type: boolean
+        default: false
       publish:
         description: Publish SDKs and refresh the rolling Linux runtime
         type: boolean
@@ -53,7 +55,7 @@ jobs:
 
   publish-linux:
     needs: linux
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+    if: github.ref == 'refs/heads/main' && (inputs.rolling_linux || inputs.publish)
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -11,4 +11,4 @@ Keep historical material under `old-stuff/`. Both sites exclude those
 directories and internal documentation from publication.
 
 Set Settings → Pages → Source to GitHub Actions. The Website workflow
-publishes the generated directory on relevant pushes to main or manual runs.
+publishes the generated directory on manual runs.

@@ -1,8 +1,5 @@
 name: Website
 on:
-  push:
-    branches: [main]
-    paths: ['docs/**', 'src/**', 'services/reception/src/**', 'scripts/session-report/**', 'scripts/manual.escript', '.github/workflows/website.yml', '!**/old-stuff/**']
   workflow_dispatch:
 permissions:
   contents: read

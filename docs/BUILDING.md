@@ -307,7 +307,8 @@ builds the audio engine itself (`prepare-engine-deps.py --platform Android-arm64
 then the bridge's CMake file with `-DBA_AUDIO_ENGINE=ON`; the NDK is found through
 `ANDROID_HOME`). `prepare-runtime.py --target x86_64` prepares the emulator's runtime; the
 [runtime host](../tests/Apps/Android/README.md) starts either one in a test app.
-Every push to main builds Linux independently. The publish-linux job updates
+Builds are manual. Run `gh workflow run core-builds.yml --ref main -f rolling_linux=true`
+from this checkout to build and refresh the rolling runtime. The publish-linux job updates
 the lab-device prerelease with the current main runtime, its SHA-256 and
 commit.txt. The tarball includes the Main and Share WebApp in assets/.
 A manual main run with publish enabled also publishes versioned SDKs. Each

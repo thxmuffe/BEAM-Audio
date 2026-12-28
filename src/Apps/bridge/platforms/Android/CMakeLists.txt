@@ -10,7 +10,7 @@ elseif(ANDROID_ABI STREQUAL "x86_64")
 else()
   message(FATAL_ERROR "No Erlang runtime for ${ANDROID_ABI}")
 endif()
-get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
+get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.." ABSOLUTE)
 set(otp "${root}/builds/intermediates/Android/otp-${target}/erts-17.1.1/lib")
 
 add_library(ba_beam SHARED ba_beam_android.c ../iOS/ba_beam.c)
