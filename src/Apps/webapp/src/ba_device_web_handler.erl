@@ -1,4 +1,4 @@
-%% HTTP is only an adapter. Device policy and snapshots stay in swarm_device_api.
+%% HTTP is only an adapter. Device policy and snapshots stay in device_api.
 -module(ba_device_web_handler).
 -export([init/2]).
 -define(MAX_REQUEST,16384).
@@ -115,7 +115,7 @@ command(Command,Req,State) ->
     end.
 
 allowed(#{<<"method">> := Method}=Command) ->
-    not maps:is_key(<<"instance">>,Command) andalso lists:member(Method,swarm_device_api:methods(window));
+    not maps:is_key(<<"instance">>,Command) andalso lists:member(Method,device_api:methods(window));
 allowed(_) -> false.
 
 dispatch(_,Req,#{mode := preview}) ->

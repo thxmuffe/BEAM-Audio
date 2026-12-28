@@ -4,10 +4,10 @@
 %% statistics and fault injection. The CLI only: apps and web pages cannot
 %% send them. The Device API dispatches them through the configured provider list.
 -module(ba_maintenance_api).
--behaviour(swarm_device_api).
+-behaviour(device_api).
 -export([commands/0,command/2]).
 
--spec commands() -> [swarm_device_api:command()].
+-spec commands() -> [device_api:command()].
 commands() -> [
     {record_speaker,owner,action,<<"Write this Device's speaker mix to a float WAV (and Path.json when stopped).">>,
         [{<<"path">>,<<"string">>,required,<<"An absolute path.">>}]},

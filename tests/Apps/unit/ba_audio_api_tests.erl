@@ -6,7 +6,7 @@
 audio_ack_test() ->
     R=#{<<"method">> => <<"audio_control">>,<<"request_id">> => <<"test">>},
     ?assertEqual(#{<<"request_id">> => <<"test">>,<<"error">> => <<"invalid_audio_control">>},
-                 swarm_device_api:request(R)).
+                 device_api:request(R)).
 
 readiness_needs_real_work_and_fresh_progress_test() ->
     Base=#{session => #{state => authorized},consent => #{speaker => true,microphone => false,broadcast => true},

@@ -8,14 +8,17 @@
 start(Options) ->
     #{device_apis := Defaults}=swarm_devices:components(),
     Providers=Defaults++maps:get(components,Options,[]),
-    swarm_device:start(Options,#{device_apis => Providers}).
+    swarm_device:start(Options,#{command_api => device_api,device_apis => Providers}).
 
 %% Late extensions add commands. Workers belong to the startup tree or
 %% the extension's own OTP supervisor. Serialize registration in this VM only.
 -spec install(swarm_device:device(),module()) -> ok | {error,atom()}.
 install(Device,Module) when is_atom(Module) ->
     swarm_device:run(Device,fun() ->
-        global:trans({{?MODULE,Device},self()},fun() -> install(Module) end,[node()])
+        case swarm_settings:component(command_api) of
+            device_api -> global:trans({{?MODULE,Device},self()},fun() -> install(Module) end,[node()]);
+            _ -> {error,unsupported}
+        end
     end).
 
 install(Module) ->
@@ -24,7 +27,7 @@ install(Module) ->
         true -> ok;
         false ->
             New=Providers++[Module],
-            case swarm_device_api:validate(New) of
+            case device_api:validate(New) of
                 ok ->
                     case erlang:function_exported(Module,children,0) of
                         true -> {error,requires_restart};
@@ -37,7 +40,7 @@ install(Module) ->
 stop(Device) -> swarm_device:stop(Device).
 
 describe(Device) ->
-    swarm_device:run(Device,fun() -> maps:from_list(swarm_device_api:tables()) end).
+    swarm_device:run(Device,fun() -> maps:from_list(device_api:tables()) end).
 
 invoke(Device,Component,Action,Args) when is_atom(Action),is_map(Args) ->
     case lists:keymember(Action,1,maps:get(Component,describe(Device),[])) of

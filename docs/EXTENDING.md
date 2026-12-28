@@ -30,7 +30,7 @@ This application adds the command `hello` to the Device API:
 %% my_audio/src/my_audio_app.erl
 -module(my_audio_app).
 -behaviour(application).
--behaviour(swarm_device_api).
+-behaviour(device_api).
 -export([start/2,stop/1,commands/0,command/2]).
 
 start(_,_) ->

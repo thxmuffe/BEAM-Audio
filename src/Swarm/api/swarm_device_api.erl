@@ -1,49 +1,9 @@
-%% The Device API: every command this Device's own user can give it, from an
-%% app window, the app's native host or the CLI. Never network RPC: requests
-%% to other Devices go through swarm_requests and swarm_reads.
-%%
-%% commands/0 lists each command once. What the table says is used for:
-%%   - who may send it: the app bridge and the web bridge send window (and
-%%     host) commands, the CLI any (methods/1);
-%%   - read or action, description and parameters for API clients.
-%% Each provider declares its commands and handles only its own names.
+%% Built-in Swarm operations. A standalone host has a fixed command set
+%% and needs neither application providers nor an application dispatcher.
 -module(swarm_device_api).
--export([request/1,tables/0,validate/1,commands/0,methods/1,config_options/1,printable/1]).
+-export([commands/0,command/2,request/1,reply/2,config_options/1,printable/1]).
 
--type caller() :: window | host | owner.
--type kind() :: read | action.
--type param() :: {binary(),binary(),required | optional,binary()}.
--type command() :: {atom(),caller(),kind(),binary(),[param()]}.
--export_type([caller/0,command/0]).
-
--callback commands() -> [command()].
--callback command(atom(),map()) -> ok | null | {ok,term()} | {error,term()} | {ack,map()}.
-
--callback children() -> [supervisor:child_spec()].
--optional_callbacks([children/0]).
-
-%% The CLI uses one method namespace across all providers.
-validate(Providers) ->
-    try
-        Commands=lists:append([Rows || {_,Rows} <- tables(Providers)]),
-        Names=[N || {N,_,_,_,_} <- Commands,is_atom(N)],
-        true=length(lists:usort(Names))=:=length(Commands),
-        true=length(lists:usort(Providers))=:=length(Providers),
-        true=lists:all(fun(M) -> erlang:function_exported(M,command,2) end,Providers),
-        ok
-    catch error:_ -> {error,invalid_components} end.
-
-%% Every command also takes request_id, which the reply echoes, and session,
-%% which Session tab it is for (swarm_sessions). Settings changes take
-%% expected_revision, refused if the settings changed meanwhile.
--spec commands() -> [command()].
-commands() -> lists:append([Table || {_,Table} <- tables()]).
-
-tables() -> tables(swarm_settings:component(device_apis)).
-tables(Providers) ->
-    [{?MODULE,local_commands()} | [{Module,Module:commands()} || Module <- Providers]].
-
-local_commands() -> [
+commands() -> [
     %% ---- The Session as this Device sees it
     {snapshot,window,read,<<"This Device's whole state: Session, members, privileges, audio, settings, requests.">>,[]},
     {list_sessions,window,read,<<"The Session tabs open on this Device (answered by swarm_sessions).">>,[]},
@@ -120,20 +80,21 @@ local_commands() -> [
         [{<<"key">>,<<"string">>,required,<<"The setting.">>},{<<"value">>,<<"any">>,optional,<<"Its new value.">>}]}
   ].
 
-%% The commands a caller may send, as their wire names: the app window its
-%% own; the native host those and its own; the CLI every one.
--spec methods(caller()) -> [binary()].
-methods(Caller) -> [atom_to_binary(Name) || {Name,For,_,_,_} <- commands(),open(For,Caller)].
-open(window,_) -> true;
-open(host,Caller) -> Caller=/=window;
-open(owner,Caller) -> Caller=:=owner.
+request(Request) ->
+    reply(Request,fun network_command/2).
 
-%% ---- Requests: a method name in, a reply with the whole snapshot out
+network_command(<<"readiness">>,Request) -> swarm_device_state:command(readiness,Request);
+network_command(Wire,Request) ->
+    case [N || {N,_,_,_,_} <- commands(),atom_to_binary(N)=:=Wire] of
+        [Name] -> command(Name,Request);
+        _ -> {error,<<"Unsupported request.">>}
+    end.
 
-request(Request) when is_map(Request) ->
+%% Keep the same snapshot, acknowledgement and request ID on both paths.
+reply(Request,Dispatch) when is_map(Request) ->
     Wire=maps:get(<<"method">>,Request,null),
     %% Only declared names can dispatch. Never turn caller input into atoms.
-    Reply=try run(Wire,Request) of
+    Reply=try Dispatch(Wire,Request) of
         {ack,Ack} -> Ack;
         {ok,Data} -> (swarm_device_state:application_snapshot())#{<<"error">> => null,<<"result">> => Data};
         ok -> (swarm_device_state:application_snapshot())#{<<"error">> => null};
@@ -141,14 +102,7 @@ request(Request) when is_map(Request) ->
         {error,R} -> (swarm_device_state:application_snapshot())#{<<"error">> => printable(R)}
     catch _:_ -> (swarm_device_state:application_snapshot())#{<<"error">> => <<"Invalid request or unavailable worker.">>} end,
     maps:merge(Reply,maps:with([<<"request_id">>],Request));
-request(_) -> request(#{}).
-
-run(Wire,Request) ->
-    case [{M,N} || {M,Table} <- tables(),{N,_,_,_,_} <- Table,atom_to_binary(N)=:=Wire] of
-        [{?MODULE,Name}] -> command(Name,Request);
-        [{Module,Name}] -> Module:command(Name,Request);
-        _ -> {error,<<"Unsupported request.">>}
-    end.
+reply(_,Dispatch) -> reply(#{},Dispatch).
 
 %% ---- The handlers, in the table's order
 

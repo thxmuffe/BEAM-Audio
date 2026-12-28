@@ -265,7 +265,7 @@ call_device(A) ->
     case byte_size(Data)=<16384 of true -> ok;false -> fail(2,<<"Device API JSON requests are limited to 16 KiB.">>) end,
     Command=try json:decode(Data) of
         #{<<"method">> := Method}=R when is_binary(Method) ->
-            case lists:member(Method,swarm_device_api:methods(owner)) andalso not maps:is_key(<<"instance">>,R) of
+            case lists:member(Method,device_api:methods(owner)) andalso not maps:is_key(<<"instance">>,R) of
                 true -> R;
                 false -> fail(2,<<"Use a public Device method from 'beamaudio get methods'; instance credentials are managed by the CLI.">>)
             end;

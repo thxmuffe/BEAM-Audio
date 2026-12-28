@@ -21,7 +21,7 @@ refused_test() ->
 %% Owner tools include inspection and mutation.
 index_test() ->
     Methods=[M || {M,_,_,_} <- ba_assistant_tools:index()],
-    ?assertEqual([],Methods--swarm_device_api:methods(owner)),
+    ?assertEqual([],Methods--device_api:methods(owner)),
     [?assert(lists:member(M,Methods)) || M <- [<<"manual">>,<<"audio_streams">>,<<"config">>,<<"output_correction">>]],
     ?assertEqual(length(Methods),length(lists:usort(Methods))),
     #{<<"instructions">> := I,<<"tools">> := [_,_]}=ba_assistant_tools:spec(),

@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Public command composition and dispatch
+
+[Device](../src/Device/device_api.erl) now owns provider validation, command
+discovery, caller method lists and application dispatch. The CLI, app bridges,
+web service and assistant use that catalogue. Standalone Swarm uses a fixed
+handler. The API provider behaviour moved from swarm_device_api to device_api.
+
+Core and web bridge compiled. Passed 43 focused core tests and 20 AVOIN
+tests. The updated Device tests passed again after adding the standalone
+installation guard. Three Swarm tests also passed with only Swarm compiled
+in a fresh VM. Dependency check passed for 181 modules. No platform builds,
+live network trials or scale regressions were run.
+
 ## Component lifetime
 
 Default and scoped Devices share command validation, startup worker order

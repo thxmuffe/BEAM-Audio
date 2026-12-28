@@ -57,7 +57,7 @@ the VM. It creates a new directory and identity and starts idle. The test owns
 the directory and its cleanup.
 `swarm_join:create/3`, `join/1` and `leave/0` control participation; `swarm_session:ban/2` and
 `forget/1` act on another Device. Membership provides
-`request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `swarm_device_api`;
+`request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `device_api`;
 frontends submit commands and display snapshots, without owning policy.
 
 `swarm_chat_command:submit/1` offers locally typed slash commands to the
@@ -75,7 +75,11 @@ privileges on submission, validates settings and results, describes changes
 and applies them after consent. A deferred change returns `pending`.
 The volume handler calls `swarm_config_request:report/3` when it finishes.
 
-[The Device API](api/swarm_device_api.erl) combines local commands with
+Standalone Swarm handles [built-in commands](api/swarm_device_api.erl)
+and readiness without loading Device or Audio. Use `device:start/1` when
+the application needs additional command providers.
+
+[The Device API](../Device/device_api.erl) combines Swarm commands with
 the `device_apis` list in the application configuration. Each provider declares
 `commands/0` and handles its own names in `command/2`. The bridge and CLI use
 `methods/1` for caller permissions. The dispatcher attaches the application

@@ -26,6 +26,7 @@
            {stall_history, ba_stream_history},
            {network_events, swarm_network_events},
            {device_state, ba_device_state},
+           {command_api, device_api},
            {device_apis, [ba_audio_api, ba_maintenance_api, ba_manual, ba_assistant_tools]},
            {chat_commands, ba_chat_command},
            {config_policy, ba_config_request},

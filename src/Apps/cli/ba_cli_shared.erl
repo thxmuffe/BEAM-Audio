@@ -88,7 +88,7 @@ start(Name,Instance,Root) ->
     %% the payload provider for an existing engine without starting one.
     Providers=maps:from_list([{K,swarm_settings:component(K)} ||
                               K <- [session_reports,private_reads,stream_payload]]),
-    {ok,D}=swarm_device:start_in(Name,Dir,Providers),
+    {ok,D}=swarm_device:start_in(Name,Dir,Providers#{command_api => device_api}),
     try swarm_device:run(D,fun() ->
         Reply=case ba_cli_device:startup_session(C) of
             undefined -> #{};

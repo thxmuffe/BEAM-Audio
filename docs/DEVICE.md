@@ -121,7 +121,7 @@ Paths below are relative to [src](../src/). The last column is a proposal.
 | Identity and state | Swarm/base/swarm_device_scope, base/protocol/swarm_authentication, base/configuration/swarm_settings | Device selects persistent identity and storage. Swarm authenticates messages with the supplied identity. |
 | Membership | Swarm/session/swarm_join, swarm_session, swarm_saved_sessions | Device remembers where to return and what it promises there. Swarm handles admission, connections and recovery. |
 | Messaging | Swarm/network, session/gossip, session/requests/swarm and swarm_reads | Swarm owns routing, delivery, expiry and replies. The consuming component interprets its payload. |
-| Commands and state | Swarm/api/swarm_device_api, device/swarm_device_state, Audio/playback/ba_device_state | Device assembles providers. Swarm supplies the network view. Audio supplies playback state. |
+| Commands and state | Device/device_api, Swarm/api/swarm_device_api, device/swarm_device_state, Audio/playback/ba_device_state | Device assembles providers. Swarm supplies the network view. Audio supplies playback state. |
 | Rights | Swarm/session/requests/swarm_privileges, swarm_session | Device owns per-membership rights, requests and answers. Swarm transports their signed records. Audio declares on_air. |
 | Local consent | Swarm/base/configuration/swarm_device_config, session/requests/swarm_device_permission | Device owns approval, expiry and revocation. Audio maps playback, recording and calibration to resources. |
 | Media policy | Swarm/session/swarm_response_setting, swarm_session, swarm_chat | Audio owns response time, broadcast and silence rules and their messages. Preserve existing wire topics. |
@@ -195,8 +195,22 @@ example should only read simulated temperature, requiring no real hardware.
 These are design references. No performance comparison or interoperability
 claim follows from the similarity of the models.
 
+## Command dispatch
+
+The [Device API](../src/Device/device_api.erl) combines the built-in
+[Swarm commands](../src/Swarm/api/swarm_device_api.erl) with current
+providers, checks name collisions and supplies the permitted methods for
+each caller. Apps check the caller before submitting a request. The Session
+owner selects the tab and calls the configured handler. Device resolves
+the wire name against the current tables, so late registrations take effect
+without restarting Sessions. Only declared names can invoke a handler.
+
+The default application, hosted Devices and shared CLI select `device_api`.
+Bare `swarm_device:start/1` uses the fixed Swarm handler and readiness check.
+Both handlers share response formatting, snapshots and request IDs.
+The CLI and wire method names are unchanged.
+
 ## Next extraction
 
-Move public command composition and dispatch into Device without making
-Swarm depend on Device. Keep lower-level network operations available
-independently. Preserve wire names, caller checks and Session selection.
+Separate VM services from the workers that belong to each Device. Preserve
+restart order, permission token lifetime and shutdown behaviour.

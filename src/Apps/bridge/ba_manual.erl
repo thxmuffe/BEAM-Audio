@@ -1,6 +1,6 @@
 %% Search the manuals built into this runtime. No checkout or network needed.
 -module(ba_manual).
--behaviour(swarm_device_api).
+-behaviour(device_api).
 -export([commands/0,command/2,search/1]).
 -include("../../../builds/intermediates/manual.hrl").
 

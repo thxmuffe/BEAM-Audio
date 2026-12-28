@@ -1,5 +1,5 @@
 -module(device_tests).
--behaviour(swarm_device_api).
+-behaviour(device_api).
 -export([commands/0,command/2]).
 -include_lib("eunit/include/eunit.hrl").
 
@@ -9,6 +9,9 @@ command(temperature,_) -> {ok,4.2}.
 components_test() ->
     {ok,Host}=swarm_devices:start_link(),unlink(Host),
     try
+        {ok,Raw}=swarm_device:start(#{name => <<"Network only">>}),
+        ?assertEqual({error,unsupported},device:install(Raw,?MODULE)),
+        ok=swarm_device:stop(Raw),
         Options=#{name => <<"Fridge">>,components => [?MODULE]},
         ?assertEqual({error,invalid_components},device:start(Options#{components := [?MODULE,?MODULE]})),
         {ok,A}=device:start(Options),

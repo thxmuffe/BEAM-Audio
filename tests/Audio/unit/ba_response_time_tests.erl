@@ -327,7 +327,7 @@ app_response_time_acknowledges_without_a_session_snapshot_test() ->
     true=register(swarm_session,Session),
     try
         ?assertEqual(#{<<"error">> => null,<<"request_id">> => <<"offset-test">>},
-            swarm_device_api:request(#{<<"method">> => <<"offset">>,<<"offset_ms">> => <<"automatic">>,
+            device_api:request(#{<<"method">> => <<"offset">>,<<"offset_ms">> => <<"automatic">>,
                                     <<"ack_only">> => true,<<"request_id">> => <<"offset-test">>}))
     after exit(Session,kill) end.
 

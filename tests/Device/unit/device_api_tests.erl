@@ -1,9 +1,9 @@
--module(swarm_device_api_tests).
+-module(device_api_tests).
 -include_lib("eunit/include/eunit.hrl").
 
 %% The table names each command once, in a known shape.
 table_test() ->
-    Commands=swarm_device_api:commands(),
+    Commands=device_api:commands(),
     Names=[N || {N,_,_,_,_} <- Commands],
     ?assertEqual(length(Names),length(lists:usort(Names))),
     [begin
@@ -17,7 +17,7 @@ table_test() ->
 
 %% Each caller may send its own commands and those of the callers below it.
 callers_test() ->
-    Window=swarm_device_api:methods(window),Host=swarm_device_api:methods(host),Owner=swarm_device_api:methods(owner),
+    Window=device_api:methods(window),Host=device_api:methods(host),Owner=device_api:methods(owner),
     ?assertEqual([],Window--Host),
     ?assertEqual([],Host--Owner),
     ?assert(lists:member(<<"network_changed">>,Host--Window)),
@@ -31,14 +31,11 @@ handled_test() ->
         Names=[N || {N,_,_,_,_} <- Module:commands()],
         ?assertEqual([],Names--handlers(Module,[command]))
     end || Module <- Providers],
-    try
-        ok=application:set_env(ba_device,device_apis,[]),
-        Local=[N || {N,_,_,_,_} <- swarm_device_api:commands()],
-        Handled=handlers(swarm_device_api,[command])++[list_sessions,new_session,close_session],
-        ?assertEqual([],Local--Handled),
-        ?assertEqual([],[join_session,session_devices,send,network_changed,measurements]--Local),
-        [?assertNot(lists:member(N,Local)) || N <- [audio_control,readiness,speakers,record_speaker]]
-    after application:set_env(ba_device,device_apis,Providers) end.
+    Local=[N || {N,_,_,_,_} <- swarm_device_api:commands()],
+    Handled=handlers(swarm_device_api,[command])++[list_sessions,new_session,close_session],
+    ?assertEqual([],Local--Handled),
+    ?assertEqual([],[join_session,session_devices,send,network_changed,measurements]--Local),
+    [?assertNot(lists:member(N,Local)) || N <- [audio_control,readiness,speakers,record_speaker]].
 
 handlers(Module,Functions) ->
     {ok,{_,[{debug_info,{debug_info_v1,erl_abstract_code,_}=Info}]}}=beam_lib:chunks(code:which(Module),[debug_info]),

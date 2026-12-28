@@ -32,7 +32,7 @@ configure_logger() ->
     logger:set_primary_config(level,info).
 
 start_link() ->
-    case swarm_device_api:validate(swarm_settings:component(device_apis)) of
+    case validate(swarm_settings:component(command_api),swarm_settings:component(device_apis)) of
         ok -> supervisor:start_link({local, swarm_device_sup}, ?MODULE, []);
         Error -> Error
     end.
@@ -40,10 +40,15 @@ start_link() ->
 %% supervisor:start_child/2 returns the handle as extra start information.
 start_link(Name,Dir,Providers) ->
     Components=maps:merge(swarm_devices:components(),Providers),
-    case swarm_device_api:validate(maps:get(device_apis,Components)) of
+    case validate(maps:get(command_api,Components),maps:get(device_apis,Components)) of
         ok -> start_scoped(Name,Dir,Components);
         Error -> Error
     end.
+
+%% The standalone Swarm handler has no extension table.
+validate(swarm_device_api,[swarm_device_state]) -> ok;
+validate(swarm_device_api,_) -> {error,invalid_components};
+validate(Api,Providers) -> Api:validate(Providers).
 
 start_scoped(Name,Dir,Providers) ->
     Ref=make_ref(),
@@ -78,6 +83,6 @@ tree(Host) ->
          ++ maps:get(after_reception,Children,[]) ++ Workers ++
          [#{id => swarm_join_history,start => {swarm_join_history,start_link,[]}},
           #{id => swarm_collection_limits,start => {swarm_collection_limits,start_link,[]}},
-          #{id => swarm_sessions_sup,start => {swarm_sessions_sup,start_link,[swarm_device_api]},
+          #{id => swarm_sessions_sup,start => {swarm_sessions_sup,start_link,[swarm_settings:component(command_api)]},
             type => supervisor,shutdown => infinity}]
          ++ maps:get(runtime,Host,[])}}.

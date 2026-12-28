@@ -222,7 +222,7 @@ spec(Root) ->
           "device" => Device(fun swarm_cli:inspect_device/1,[]),
           "session" => Device(fun swarm_cli:inspect_session/1,[#{name => sessionid,long => "-sessionid",type => string,required => true}])}},
       "get" => #{commands => #{
-          "methods" => #{handler => fun(_) -> emit(swarm_device_api:methods(owner)) end},
+          "methods" => #{handler => fun(_) -> emit(device_api:methods(owner)) end},
           "devices" => Device(fun swarm_cli:get_devices/1,[]),
           "web" => Device(fun(A) ->
               R=request(one_name(A),#{<<"method">> => <<"snapshot">>}),

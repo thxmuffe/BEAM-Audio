@@ -11,7 +11,7 @@ Put this module on the Erlang code path alongside the compiled core.
 
 ```erlang
 -module(refrigeration).
--behaviour(swarm_device_api).
+-behaviour(device_api).
 -export([commands/0,command/2]).
 
 commands() ->
@@ -37,7 +37,7 @@ ok = gen_server:stop(Host).
   optional list of trusted provider modules. Each Device retains its own
   built-in commands. The host must already be running.
 - `describe/1` returns the local provider modules and their existing
-  [command descriptors](../Swarm/api/swarm_device_api.erl). Keep declarations
+  [command descriptors](device_api.erl). Keep declarations
   stable and side-effect free. The current CLI requires unique method names
   across providers. A collision fails startup with `{error,invalid_components}`.
 - `invoke/4` takes the handle, provider module, command atom and request map
@@ -76,3 +76,12 @@ exporting `children/0` returns `{error,requires_restart}` and remains absent.
 Include it at the next startup, or supervise its workers in your own OTP
 application and install a command-only provider. Duplicate method names
 return `{error,invalid_components}`.
+
+## Migrating command providers
+
+Use `-behaviour(device_api).` and `device_api:command()` for provider types.
+Use `device_api:commands/0` for the combined catalogue and
+`device_api:methods/1` for the caller's permitted methods. Providers keep
+their existing `commands/0` and `command/2` callbacks. The built-in
+`swarm_device_api` provider still handles network operations. A bare
+`swarm_device:start/1` handle cannot install application providers.

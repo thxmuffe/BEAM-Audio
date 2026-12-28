@@ -1,14 +1,14 @@
 %% BEAM Audio commands for the local Device API. The shared dispatcher
 %% enforces the declared vocabulary and attaches snapshots and request IDs.
 -module(ba_audio_api).
--behaviour(swarm_device_api).
+-behaviour(device_api).
 -export([commands/0,command/2,readiness/1,readiness/2]).
 
 %% What the user allows, and everything that has a policy (always, ask or no).
 -define(CAPABILITIES,[speaker,microphone,broadcast,inspect,calibrate_speaker,calibrate_microphone]).
 -define(POLICIES,?CAPABILITIES++[on_air_requests,rights_requests,location,playback_control,config_requests,calibration,dsp]).
 
--spec commands() -> [swarm_device_api:command()].
+-spec commands() -> [device_api:command()].
 commands() -> [
     {connection_graph,window,read,<<"This Device's own neighbour links and streams.">>,[]},
     {session_connection_graph,window,read,<<"Neighbour links and audio streams of the whole Session.">>,
