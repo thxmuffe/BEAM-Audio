@@ -14,6 +14,8 @@ boundary and protocol; there is no duplicate custom HTTP server to maintain.
 The shared/ directory contains browser HTTP transport, Session state and navigation,
 manual approvals, audio controls, sharing, Session entry,
 DOM helpers, Home and Share styles and the QR generator with its MIT notice.
+HTTP response errors identify the endpoint, operation, status, content type and
+body size without including the response body or request credentials.
 The standalone Main and Share shell uses the same Device header and bottom
 navigation as AVOIN, with Friendly and Strict controls on Main and no links to
 the product's Devices or Settings pages.
