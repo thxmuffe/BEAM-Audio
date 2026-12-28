@@ -26,10 +26,16 @@ native audio and OTP supervision order as the baseline.
      branch quotas, deadlines, failed-contact ordering and backoff.
    - **1c. Done.** Replay join, departure and recovery events against the existing
      policy without live sockets. Keep admission distinct from link health.
-2. **Next. Link interface.** Separate discovery from signalling. Put ExICE behind
-   connect, close, send, status and link events. Preserve the fast send path,
-   diagnostics, identity and sealed packets. Verify restart and mobility.
-3. **Protocol negotiation and groups.** Specify one optional protocol in
+2. **Link interface.** Preserve the fast send path, diagnostics, identity and
+   sealed packets.
+   - **2a. Done.** Put ExICE behind connect, close, send, status and link events
+     in `swarm_link`. The setup offer/answer rules moved with it.
+   - **2b. Done.** Separate discovery from signalling. The path owner hands out
+     and accepts setups without knowing that Reception carries them or supplies
+     the relay servers.
+   - **2c. Phone test open (owner).** Fake-link and local restart tests pass.
+     Still to try: a phone moving between Wi-Fi and mobile.
+3. **Next. Protocol negotiation and groups.** Specify one optional protocol in
    CDDL, including refusal and older peers. Select neighbours by negotiated
    support separately from rights and consent. Freeze identities for a round.
 4. **Route discovery.** Extract bounded search, duplicate suppression and

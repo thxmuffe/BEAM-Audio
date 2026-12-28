@@ -358,7 +358,7 @@ callbacks_send_ice_setup_directly_to_the_searching_device_test() ->
         Value=#{<<"ufrag">> => <<"callback">>,<<"pwd">> => <<"password">>,
                 <<"candidates">> => #{},<<"to">> => null},
         Topic= <<"neighbour_callback:",Search/binary>>,
-        _=cast({path,Peer,Value,{callback,Search}},S),
+        _=cast({path,Peer,Value,Search},S),
         {Peer,#{<<"kind">> := <<"control">>,<<"record">> := Out}}=sent(),
         ?assertMatch({ok,#{author := Id,subject := Peer,topic := Topic,value := Value}},
                      swarm_gossip_record:check(Out,Ctx,now_ms())),

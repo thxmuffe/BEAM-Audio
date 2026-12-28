@@ -176,10 +176,11 @@ handle_cast_now({fold,Peer,Summary},S) ->
     swarm_gossip_river:repair_send(Peer,fold,swarm_cose:encode(swarm_fold:to_wire(Summary)),S),
     {noreply,S};
 handle_cast_now({renew,Topic,Seen},S) -> {noreply,renew_own(Topic,Seen,S)};
-handle_cast_now({path,Peer,Value,{callback,Search}},S) ->
-    {noreply,sign_own(Peer,<<"neighbour_callback:",Search/binary>>,Value,callback,S)};
-handle_cast_now({path,Peer,Value,reception},S) ->
+%% A link setup for Peer: the path promise, or the answer to its neighbour search.
+handle_cast_now({path,Peer,Value,none},S) ->
     {noreply,sign_own(Peer,<<"path">>,Value,S)};
+handle_cast_now({path,Peer,Value,Search},S) ->
+    {noreply,sign_own(Peer,<<"neighbour_callback:",Search/binary>>,Value,callback,S)};
 handle_cast_now({path_closed,Peer},#{tree := Tree,outbox := Box}=S) ->
     {noreply,swarm_gossip_receive:forget_neighbour(Peer,(swarm_gossip_river:forget(Peer,S))#{setup_pending => maps:remove(Peer,maps:get(setup_pending,S,#{})),
         tree := swarm_gossip_tree:drop(Peer,Tree),outbox := maps:filter(fun({_,P},_) -> P=/=Peer end,Box)})};

@@ -78,5 +78,5 @@ introduce(Peer,Search) -> cast({introduce,Peer,Search}).
 pass_on(From,Device,Topic,Rev) -> cast({pass_on,From,Device,Topic,Rev}).
 -spec neighbour(binary(),binary(),swarm_gossip_record:decision()) -> ok.
 neighbour(Peer,Join,Decision) -> cast({neighbour,Peer,Join,Decision}).
-path(Peer,Value,Via) -> cast({path,Peer,Value,Via}).
+path(Peer,Value,Search) -> cast({path,Peer,Value,Search}).
 path_closed(Peer) -> cast({path_closed,Peer}).

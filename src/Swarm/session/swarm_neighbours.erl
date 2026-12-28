@@ -25,7 +25,7 @@ callback(Peer,Search,Value,#{startup := #{until := Until}=Start,active := Active
     case Now<Until andalso not is_map_key(Peer,Active) andalso
             ?POLICY:allows_callback(Peer,Search,Start,Now) andalso not swarm_exclusions:blocked(Peer) of
         true ->
-            swarm_direct_path:setup(Peer,Value,reception),
+            swarm_direct_path:setup(Peer,Value),
             Next=?POLICY:candidate(Peer,Search,now_ms(),S),
             case swarm_direct_path:connected(Peer) of true -> ready(Peer,Next); false -> Next end;
         false -> S
@@ -56,7 +56,7 @@ info({search_tick,Search},#{startup := #{join := Search,requested := Requested,u
     Next=advance(offer_neighbours(S)),
     [schedule_tick(Search) || is_map(maps:get(startup,Next))],
     {noreply,Next};
-info({path_up,Peer,_},S) -> {noreply,refresh(path_up(Peer,S))};
+info({path_up,Peer},S) -> {noreply,refresh(path_up(Peer,S))};
 %% This path was already accepted before its ICE restart. It counts again
 %% only now that transport works; replacements may have filled the capacity.
 info({path_restored,Peer},S) ->
@@ -114,7 +114,7 @@ probe(Peer,S) ->
     case swarm_direct_path:connected(Peer) of
         true -> path_up(Peer,S);
         false ->
-            [swarm_direct_path:probe(Peer,reception) || not swarm_direct_path:setting_up(Peer)],
+            [swarm_direct_path:probe(Peer) || not swarm_direct_path:setting_up(Peer)],
             S
     end.
 

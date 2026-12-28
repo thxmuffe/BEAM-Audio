@@ -1,5 +1,31 @@
 # Current implementation and validation
 
+## Link interface, steps 2b and 2c
+
+`swarm_direct_path` hands out and accepts link setups without route tags; a
+setup answering a neighbour search carries only its search ID. Gossip decides
+how each travels. STUN and TURN servers, and remembering that a Device needs a
+relay, moved to [swarm_network_events](../src/Swarm/session/swarm_network_events.erl).
+Reception and wire formats are unchanged.
+
+A new test with a stand-in link covers a peer starting over: the neighbour slot
+is freed, a new offer goes out and the neighbour is restored. All 821 unit tests,
+the dependency check, and the local neighbour, restart and reconnect tests
+passed. A phone moving between Wi-Fi and mobile has not been tried.
+
+## Link interface, step 2a
+
+[swarm_link](../src/Swarm/network/swarm_link.erl) is now the only module that
+knows ICE: the agent, offer and answer, candidate choice, route reading and
+link events. It is not a process, so sending is still one table lookup and a
+call to the agent. `swarm_direct_path` keeps which paths exist, their deadlines,
+neighbour acceptance and relay servers. Wire format and status output are unchanged.
+
+All 820 Erlang unit tests passed, the dependency check found no upward calls,
+and the local neighbour test passed, including path restart and a signalled
+network change over loopback. Not tried: apps, real networks, a phone, or old
+and new builds in one Session.
+
 ## Neighbour policy, step 1c
 
 The production policy initializes neighbour state, checks admission replies,

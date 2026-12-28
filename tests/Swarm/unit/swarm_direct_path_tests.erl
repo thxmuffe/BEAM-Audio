@@ -4,6 +4,7 @@
 
 %% A control-only ICE stand-in: the tests drive state notifications directly.
 init([]) -> {ok,#{}}.
+handle_call(get_local_credentials,_,S) -> {reply,{ok,<<"new">>,<<"secret">>},S};
 handle_call(_,_,S) -> {reply,ok,S}.
 handle_cast(_,S) -> {noreply,S}.
 
@@ -13,11 +14,11 @@ reconnecting_neighbour_frees_its_slot_and_has_a_deadline_test() ->
         ?assertNot(swarm_direct_path:connected(Peer)),
         ?assert(swarm_direct_path:setting_up(Peer)),
         ?assert(ets:member(swarm_direct_path,{neighbour,Peer})),
-        #{Peer := #{state := checking,expiry := Ref}}=maps:get(paths,Next),
+        #{Peer := #{link := #{state := checking},expiry := Ref}}=maps:get(paths,Next),
         ?assert(is_reference(Ref)),
         receive {path_down,Peer} -> ok after 0 -> error(neighbour_slot_not_released) end,
         %% An accepted relationship must not exempt a stalled restart.
-        {noreply,Expired}=swarm_direct_path:handle_info({timeout,Ref,{path_expired,Peer,Agent}},Next),
+        {noreply,Expired}=swarm_direct_path:handle_info({timeout,Ref,{path_expired,Peer}},Next),
         ?assertEqual(#{},maps:get(paths,Expired)),
         ?assertNot(ets:member(swarm_direct_path,{neighbour,Peer}))
     end).
@@ -32,7 +33,7 @@ reconnected_neighbour_restores_acceptance_and_ignores_old_deadline_test() ->
         ?assertNot(swarm_direct_path:setting_up(Peer)),
         ?assertNot(maps:is_key(expiry,maps:get(Peer,maps:get(paths,Ready)))),
         receive {path_restored,Peer} -> ok after 0 -> error(no_restoration) end,
-        ?assertEqual({noreply,Ready},swarm_direct_path:handle_info({timeout,Ref,{path_expired,Peer,Agent}},Ready))
+        ?assertEqual({noreply,Ready},swarm_direct_path:handle_info({timeout,Ref,{path_expired,Peer}},Ready))
     end).
 
 ice_failure_releases_an_accepted_neighbour_test() ->
@@ -41,6 +42,36 @@ ice_failure_releases_an_accepted_neighbour_test() ->
         ?assertEqual(#{},maps:get(paths,Next)),
         ?assertNot(swarm_direct_path:connected(Peer)),
         receive {path_down,Peer} -> ok after 0 -> error(no_failure_notification) end
+    end).
+
+%% The other side started over (its network changed): this side restarts the
+%% link, hands out a new offer without naming a route, and restores the neighbour.
+a_restarted_peer_gets_a_new_offer_and_is_restored_test() ->
+    with_connected_neighbour(fun(Peer,Agent,#{paths := Paths}=S) ->
+        %% Receive what the path owner hands to gossip.
+        Previous=whereis(swarm_gossip),
+        [unregister(swarm_gossip) || is_pid(Previous)],
+        Test=self(),
+        Gossip=spawn_link(fun() -> receive Cast -> Test ! Cast end end),
+        true=register(swarm_gossip,Gossip),
+        try
+            #{Peer := #{link := Link}=Path}=Paths,
+            Answered=Path#{link := Link#{local => <<"mine">>,pwd => <<"p">>,remote => {<<"theirs">>,<<"p">>}}},
+            {noreply,Restarted}=swarm_direct_path:handle_cast(
+                {setup,Peer,#{<<"ufrag">> => <<"fresh">>,<<"pwd">> => <<"p">>,<<"candidates">> => #{},<<"to">> => null}},
+                S#{paths := Paths#{Peer => Answered}}),
+            ?assertNot(swarm_direct_path:connected(Peer)),
+            receive {path_down,Peer} -> ok after 0 -> error(neighbour_slot_not_released) end,
+            {noreply,Offered}=swarm_direct_path:handle_info({ex_ice,Agent,{gathering_state_change,complete}},Restarted),
+            receive {'$gen_cast',{path,Peer,#{<<"ufrag">> := <<"new">>,<<"to">> := null},none}} -> ok
+            after 1000 -> error(no_offer) end,
+            {noreply,_}=swarm_direct_path:handle_info({ex_ice,Agent,{connection_state_change,connected}},Offered),
+            ?assert(swarm_direct_path:connected(Peer)),
+            receive {path_restored,Peer} -> ok after 0 -> error(no_restoration) end
+        after
+            [unregister(swarm_gossip) || whereis(swarm_gossip)=:=Gossip],
+            [register(swarm_gossip,Previous) || is_pid(Previous),is_process_alive(Previous)]
+        end
     end).
 
 %% The network changed under a working neighbour: both roles start a fresh
@@ -58,7 +89,7 @@ network_change(Id,Neighbour) ->
         #{Peer := Path}=Paths,
         {noreply,Next}=swarm_direct_path:handle_cast(network_changed,
             S#{id => Id,paths := #{Peer => Path#{neighbour := Neighbour}}}),
-        #{Peer := #{agent := Fresh,neighbour := Kept}}=maps:get(paths,Next),
+        #{Peer := #{link := #{agent := Fresh},neighbour := Kept}}=maps:get(paths,Next),
         ?assertNotEqual(Agent,Fresh),
         ?assertEqual(Neighbour,Kept),
         ?assertEqual(Neighbour,swarm_reception_sup:turn_servers(Peer)=/=[]),
@@ -75,10 +106,10 @@ with_connected_neighbour(Fun) ->
     Table=ets:new(swarm_direct_path,[named_table,public]),
     true=register(swarm_session,self()),
     {ok,Agent}=gen_server:start(?MODULE,[],[]),Peer=binary:copy(<<"A">>,64),
-    Path=#{agent => Agent,state => connected,neighbour => true,via => reception,
-           received => 0,candidates => [],route_request => make_ref()},
+    Path=#{link => #{agent => Agent,role => controlling,state => connected,candidates => []},
+           neighbour => true,search => none,received => 0,route_request => make_ref()},
     ets:insert(Table,[{Peer,Agent},{{neighbour,Peer},true}]),
-    try Fun(Peer,Agent,#{paths => #{Peer => Path},agents => #{Agent => Peer}})
+    try Fun(Peer,Agent,#{paths => #{Peer => Path},handles => #{Agent => Peer}})
     after
         unregister(swarm_session),ets:delete(Table),
         gen_server:stop(Graph),
@@ -101,78 +132,13 @@ old_route_read_cannot_label_a_restarted_path_test() ->
     _=swarm_published_state:open(swarm_direct_path_state),
     Table=ets:new(swarm_direct_path,[named_table,public]),
     Peer= <<"peer">>,Old=make_ref(),Current=make_ref(),
-    S=#{paths => #{Peer => #{state => connected,route_request => Current}}},
+    S=#{paths => #{Peer => #{link => #{state => connected},route_request => Current}}},
     try
         ?assertEqual({noreply,S},swarm_direct_path:handle_info({route_read,Peer,Old,server},S)),
         ?assertEqual(unknown,swarm_direct_path:route(Peer)),
         {noreply,_}=swarm_direct_path:handle_info({route_read,Peer,Current,direct},S),
         ?assertEqual(direct,swarm_direct_path:route(Peer))
     after ets:delete(Table),gen_server:stop(Graph) end.
-
-gossip_route_uses_the_selected_pair_not_available_turn_candidates_test() ->
-    Ice=#{selected_pair_id => 1,checklist => #{1 => #{local_cand_id => 10,remote_cand_id => 20},
-        2 => #{local_cand_id => 11,remote_cand_id => 21}},
-        local_cands => #{10 => #{base => #{type => host}},11 => #{base => #{type => relay}}},
-        remote_cands => #{20 => #{type => srflx},21 => #{type => relay}}},
-    ?assertEqual(direct,swarm_direct_path:selected_route(#{ice_agent => Ice})),
-    ?assertEqual(server,swarm_direct_path:selected_route(#{ice_agent => Ice#{selected_pair_id := 2}})),
-    ?assertEqual(server,swarm_direct_path:selected_route(#{ice_agent => Ice#{
-        remote_cands := #{20 => #{type => relay}}}})),
-    ?assertEqual(server,swarm_direct_path:selected_route(#{ice_agent => Ice#{
-        local_cands := #{10 => #{base => #{type => relay}}}}})),
-    ?assertEqual(unknown,swarm_direct_path:selected_route(#{ice_agent => Ice#{selected_pair_id := undefined}})).
-
-late_public_candidate_survives_many_local_interfaces_test() ->
-    Hosts=[iolist_to_binary(io_lib:format("~B 1 UDP ~B fe80::~B 50000 typ host",[N,2130000000-N,N]))
-           || N <- lists:seq(1,8)],
-    Public= <<"9 1 UDP 1693426431 185.11.210.42 56246 typ srflx raddr 0.0.0.0 rport 9">>,
-    Wifi= <<"10 1 UDP 2120000000 10.16.6.141 56246 typ host">>,
-    Kept=lists:foldl(fun(C,Cs) -> swarm_direct_path:candidates([C|Cs]) end,[],Hosts++[Wifi,Public]),
-    ?assert(lists:member(Public,Kept)),
-    ?assert(lists:member(Wifi,Kept)),
-    ?assertEqual(8,length(Kept)),
-    ?assert(lists:sum([byte_size(C) || C <- Kept])=<640).
-
-%% ICE offer and answer between two neighbours (swarm_direct_path): what a setup from
-%% the neighbour means for this side's path to it.
-setup(U,To) -> #{<<"ufrag">> => U,<<"pwd">> => <<"p">>,<<"candidates">> => #{},<<"to">> => To}.
-path(Local,Remote) ->
-    maps:merge(#{agent => self(),state => checking,candidates => [],received => 0},
-        maps:from_list([{local,Local} || Local=/=undefined]++[{remote,{Remote,<<"p">>}} || Remote=/=undefined])).
-
-the_same_credentials_again_change_nothing_test() ->
-    [?assertEqual(ignore,swarm_direct_path:answer(Role,path(<<"mine">>,<<"theirs">>),setup(<<"theirs">>,To)))
-        || Role <- [controlled,controlling],To <- [null,<<"mine">>,<<"old">>]].
-
-the_controlled_side_follows_the_newest_offer_test() ->
-    %% First offer, or a new one after the controller restarted: take it
-    %% (ex_ice restarts this agent if it had other credentials).
-    ?assertEqual(take,swarm_direct_path:answer(controlled,path(<<"mine">>,undefined),setup(<<"offer">>,null))),
-    ?assertEqual(take,swarm_direct_path:answer(controlled,path(<<"mine">>,<<"offer">>),setup(<<"new offer">>,null))),
-    ?assertEqual(take,swarm_direct_path:answer(controlled,path(undefined,undefined),setup(<<"offer">>,null))).
-
-the_controller_takes_only_answers_to_its_current_agent_test() ->
-    ?assertEqual(take,swarm_direct_path:answer(controlling,path(<<"mine">>,undefined),setup(<<"answer">>,<<"mine">>))),
-    %% An answer to an older agent, or a setup before this side has an offer.
-    ?assertEqual(ignore,swarm_direct_path:answer(controlling,path(<<"mine">>,undefined),setup(<<"answer">>,<<"old">>))),
-    ?assertEqual(ignore,swarm_direct_path:answer(controlling,path(undefined,undefined),setup(<<"answer">>,null))).
-
-new_credentials_answering_the_current_agent_mean_a_restart_test() ->
-    %% The other side restarted after it answered: offer again, once. Its
-    %% answer then reaches an agent without remote credentials and is taken.
-    ?assertEqual(restart,swarm_direct_path:answer(controlling,path(<<"mine">>,<<"answer">>),setup(<<"restarted">>,<<"mine">>))),
-    ?assertEqual(take,swarm_direct_path:answer(controlling,path(<<"new">>,undefined),setup(<<"next">>,<<"new">>))).
-
-%% The controlled side's network changed and it started over: new credentials
-%% that answer nothing. A controller that had its answer restarts and offers
-%% again, once. One still waiting repeats its offer, which the other side takes;
-%% ignoring it left both waiting for the setup deadline.
-a_controlled_side_that_starts_over_gets_a_new_offer_test() ->
-    ?assertEqual(restart,swarm_direct_path:answer(controlling,path(<<"mine">>,<<"answer">>),setup(<<"fresh">>,null))),
-    ?assertEqual(ignore,swarm_direct_path:answer(controlling,path(<<"mine">>,<<"answer">>),setup(<<"answer">>,null))),
-    ?assertEqual(offer,swarm_direct_path:answer(controlling,path(<<"mine">>,undefined),setup(<<"fresh">>,null))),
-    ?assertEqual(take,swarm_direct_path:answer(controlled,path(<<"fresh">>,undefined),setup(<<"mine">>,null))),
-    ?assertEqual(ignore,swarm_direct_path:answer(controlled,path(<<"fresh">>,<<"mine">>),setup(<<"mine">>,null))).
 
 %% Gossip paths use the same STUN and TURN servers as audio: a relay carries the
 %% path on networks that allow no direct one (isolated Wi-Fi, carrier NAT). It is
@@ -185,12 +151,12 @@ turn_servers_reach_ice_test() ->
         application:set_env(ba_device,direct_stun_urls,[<<"stun:stun.example.invalid:19302">>]),
         ok=swarm_reception_sup:turn(<<"test">>,[#{host => <<"turn.example.invalid">>,port => 3478,
             username => <<"user">>,password => <<"secret">>,expires => erlang:system_time(second)+600}]),
-        ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>}],swarm_direct_path:ice_servers(<<"peer">>)),
+        ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>}],swarm_network_events:ice_servers(<<"peer">>)),
         ok=swarm_reception_sup:relay_needed(<<"peer">>),
         ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>},
                       #{urls => <<"turn:turn.example.invalid:3478?transport=udp">>,username => <<"user">>,credential => <<"secret">>}],
-                     swarm_direct_path:ice_servers(<<"peer">>)),
-        ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>}],swarm_direct_path:ice_servers(<<"other">>))
+                     swarm_network_events:ice_servers(<<"peer">>)),
+        ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>}],swarm_network_events:ice_servers(<<"other">>))
     after
         ets:delete(swarm_turn,<<"test">>),
         [ets:delete(swarm_turn) || Owned],[ets:delete(swarm_turn_need) || OwnedNeed],
