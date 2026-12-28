@@ -6,20 +6,24 @@
 %% same round compare without them: this Device's own speaker is the reference
 %% for what a separate one adds.
 -module(ba_speaker_history).
--export([add/3,values/1,shared_id/1]).
+-export([add/4,measured/2,values/1,shared_id/1]).
 -define(KEEP,10).
 
 %% A round reports again as more is heard: its latest word replaces the earlier.
-add([],_,_) -> ok;
-add(Speakers,Round,At) ->
+add([],_,_,_) -> ok;
+add(Speakers,Session,Round,At) ->
     _=ba_settings:update(speaker_history,fun(All) ->
         lists:foldl(fun({Id,Name,Ms},Acc) ->
             Earlier=[V || #{round := R}=V <- maps:get(values,maps:get(Id,Acc,#{}),[]),R=/=Round],
-            Acc#{Id => #{name => Name,values => lists:sublist([#{at => At,ms => Ms,round => Round}|Earlier],?KEEP)}}
+            Acc#{Id => #{name => Name,values => lists:sublist([#{at => At,ms => Ms,round => Round,session => Session}|Earlier],?KEEP)}}
         end,All,Speakers)
     end,#{}),ok.
 
 values(Id) -> maps:get(values,maps:get(Id,ba_settings:get(speaker_history,#{}),#{}),[]).
+
+%% Its latest value in this Session, applied or not.
+measured(Id,Session) ->
+    case [Ms || #{ms := Ms,session := In} <- values(Id),In=:=Session] of [Ms|_] -> Ms;[] -> null end.
 
 %% The same for one Bluetooth speaker on every Device whose OS puts the speaker's
 %% address first in its ID, as macOS and iOS do; null for others. The address

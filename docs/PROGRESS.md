@@ -5565,3 +5565,10 @@ to answer. No measured values were seen live, because no round was run.
 A Device keeps the last 10 calibration values of each speaker in `user.device.config`, and the
 speaker list shows them. It starts with the next round. Bluetooth speakers get a `speaker_id` that
 matches between Macs and iPhones. Checked with unit tests; no real round or Bluetooth speaker yet.
+
+## Measuring apart from applying (2026-12-28)
+
+`measure output_sync` runs a round that changes no delay, `apply` makes its members use the result,
+and `measure clock_sync` lists each Device's own clock error. Every Device in a measuring round
+needs this build; older ones are left out. Checked with unit tests, the CLI Session test and
+simulated calibration rounds with AVOIN's solver. Not tried with real speakers.

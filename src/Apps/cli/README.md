@@ -1154,6 +1154,28 @@ keys, audio or message bodies.
   or not_solved), `calibration_volume` and `volume_request`, and `clock_sync` or
   `clock_sync_failed` for each reading of UTC.
 
+### Measure first, apply later
+
+```sh
+beamaudio measure output_sync   # an audible round; no delay changes
+beamaudio apply                 # everyone in that round uses what it measured
+beamaudio measure clock_sync    # how well every Device knows UTC
+```
+
+`measure output_sync` runs the same round as `calibrate all`, so it stops other
+sound on the Devices that take part. It then prints the speaker list: compare
+Measured offset with Applied offset. `apply` reaches every member of this
+Device's latest round and changes output delays only. Working out a delay needs
+a calibration provider such as AVOIN's. `calibrate all` measures and applies.
+
+Every Device in a measuring round needs this build. An older one would apply the
+result at once, so it is left out and reported as not answering.
+
+`measure clock_sync` shows each Device's own latest reading of UTC: its source,
+the error that source allows, the last change and what is still being corrected.
+It does not compare two Devices, and there is nothing to apply: clocks correct
+themselves all the time.
+
 ### Speakers and microphones
 
 ```sh

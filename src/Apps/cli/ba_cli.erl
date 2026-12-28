@@ -155,8 +155,11 @@ spec(Root) ->
                        arguments => [#{name => all,long => "-all",action => {store,true},default => false}],
                        handler => fun(A) -> calibrate(A#{all => session_calibration() orelse maps:get(all,A)}) end},
       "measure" => #{help => "Measurements. --counters: accumulated packet losses, retries, recoveries and stream switches "
-                   "(the local Device; --all: every Device in the Session). Otherwise opt-in sampling in runtime memory; no switch prints its status.",
-          arguments => [#{name => counters,long => "-counters",action => {store,true},default => false},
+                   "(the local Device; --all: every Device in the Session). --output-sync: an audible Session round that changes no delay (`apply` does). "
+                   "--clock-sync: each Device's own reading of UTC. Otherwise opt-in sampling in runtime memory; no switch prints its status.",
+          arguments => [#{name => output_sync,long => "-output-sync",action => {store,true},default => false},
+            #{name => clock_sync,long => "-clock-sync",action => {store,true},default => false},
+            #{name => counters,long => "-counters",action => {store,true},default => false},
             ListScope,#{name => wait,long => "-wait",type => string,help => "Collection time for --counters (default 10s, maximum 120s)."},
             #{name => start,long => "-start",action => {store,true},default => false},
             #{name => stop,long => "-stop",action => {store,true},default => false},
@@ -172,7 +175,12 @@ spec(Root) ->
             #{name => limit,long => "-limit",type => {integer,[{min,1},{max,250}]},default => 100},
             #{name => name,long => "-name",type => string},
             #{name => value,long => "-value",type => string}],
-          handler => fun(A) -> case maps:get(counters,A) of true -> ba_cli_statistics:run(A);false -> swarm_cli_measurements:run(A) end end},
+          handler => fun(#{counters := true}=A) -> ba_cli_statistics:run(A);
+                        (#{output_sync := true}=A) -> measure_outputs(A);
+                        (#{clock_sync := true}=A) -> ba_cli_endpoints:clocks(A);
+                        (A) -> swarm_cli_measurements:run(A) end},
+      "apply" => #{help => "Every Device of the latest round applies the output delays it measured there.",
+          handler => fun apply_outputs/1},
       "join" => Device(fun swarm_cli:join/1,[#{name => link,long => "-link",type => string,required => true}]),
       "leave" => #{help => "Leave a Session: the one named by its link or ID, all of this Device's, or its first open one.",
           arguments => [#{name => all,long => "-all",action => {store,true},default => false},
@@ -632,6 +640,31 @@ calibrate(A) ->
     #{<<"result">> := #{<<"id">> := Id}}=request(Name,#{<<"method">> => <<"calibrate_local">>}),
     Reply=request(Name,#{<<"method">> => <<"analysis_result">>,<<"id">> => Id,<<"timeout_ms">> => 120000}),
     emit(maps:get(<<"result">>,Reply)).
+
+%% The same round, but every delay stays as it is until `apply`.
+measure_outputs(A) ->
+    Name=one_name(A),
+    require_feature(Name,<<"calibration_solver">>),
+    Previous=round_id(Name),
+    Since=erlang:system_time(second),
+    request(Name,#{<<"method">> => <<"measure_outputs">>}),
+    _=session_round(Name,Previous,Since,erlang:monotonic_time(millisecond)+900000),
+    show_speakers(Name,A).
+apply_outputs(A) ->
+    Name=one_name(A),
+    #{<<"result">> := #{<<"round">> := Round}}=request(Name,#{<<"method">> => <<"apply_calibration">>}),
+    applied(Name,Round,erlang:monotonic_time(millisecond)+10000),
+    show_speakers(Name,A).
+applied(Name,Round,Until) ->
+    case request(Name,#{<<"method">> => <<"calibration_results">>}) of
+        #{<<"result">> := #{<<"applied">> := #{<<"round">> := Round}}} -> ok;
+        _ ->
+            erlang:monotonic_time(millisecond)<Until orelse
+                fail(1,#{device => list_to_binary(Name),error => <<"This Device's own delay could not be worked out from the round, so it did not change.">>}),
+            timer:sleep(250),applied(Name,Round,Until)
+    end.
+%% The others work out their own delays at the same time.
+show_speakers(Name,A) -> timer:sleep(1000),ba_cli_endpoints:run(<<"speakers">>,A#{devicename => Name}).
 
 round_id(Name) ->
     case request(Name,#{<<"method">> => <<"calibration_results">>}) of

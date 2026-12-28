@@ -56,6 +56,19 @@ output_switch_test() -> in_directory(fun(Dir) ->
             %% A round without the Bluetooth speaker leaves its delay.
             _=ba_session_audio:corrected(A,#{4 => 21.0},Round),
             ?assertEqual(20.0,Playing(<<"mac">>,<<"Mac">>)),
+            %% A round that only measures is remembered, and applied when it is released.
+            #{measurement := M0}=Round,
+            Held=Round#{session => A,measurement := M0#{<<"apply">> => false}},
+            ?assert(ba_session_audio:held(Held)),
+            _=ba_session_audio:corrected(A,#{4 => 31.0},Held),
+            ?assertEqual(20.0,Playing(<<"mac">>,<<"Mac">>)),
+            ?assertEqual(30.0,ba_speaker_history:measured(<<"mac">>,A)),
+            ?assertEqual(null,ba_speaker_history:measured(<<"mac">>,<<"other">>)),
+            Released=ba_session_audio:release(Held),
+            ?assertNot(ba_session_audio:held(Released)),
+            _=ba_session_audio:corrected(A,#{4 => 31.0},Released),
+            ?assertEqual(30.0,Playing(<<"mac">>,<<"Mac">>)),
+            _=ba_session_audio:corrected(A,#{4 => 21.0},Round),
             ok=gen_server:stop(Delay),
             %% Both delays are in the Device's own settings file, by Session and output.
             ok=ba_settings:flush(),
@@ -179,8 +192,8 @@ profile_test() -> in_directory(fun(Dir) ->
         ?assertEqual(#{},ba_settings:get(output_delays,none)),
         %% Ten rounds of a speaker are kept; a round that reports again counts once.
         ok=ba_settings:put(speaker_history,#{}),
-        [ba_speaker_history:add([{<<"x">>,<<"X">>,N*1.0}],<<N>>,N) || N <- lists:seq(1,12)],
-        ok=ba_speaker_history:add([{<<"x">>,<<"X">>,99.0}],<<12>>,13),
+        [ba_speaker_history:add([{<<"x">>,<<"X">>,N*1.0}],A,<<N>>,N) || N <- lists:seq(1,12)],
+        ok=ba_speaker_history:add([{<<"x">>,<<"X">>,99.0}],A,<<12>>,13),
         ?assertEqual([99.0|[N*1.0 || N <- lists:seq(11,3,-1)]],[Ms || #{ms := Ms} <- ba_speaker_history:values(<<"x">>)])
 end).
 

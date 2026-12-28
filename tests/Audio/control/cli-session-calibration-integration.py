@@ -153,6 +153,22 @@ def main(product_env=None):
         print(f"PASS: round 1 calibrated {sorted(members)} with every path at {SIMULATED_MS} ms; "
               f"{refuser} refused and the rest of the Session took no part", flush=True)
 
+        if product_env:
+            # Measuring changes no delay anywhere. Applying reaches every member.
+            before = {n: call(n, "calibration_results")["applied"] for n in members}
+            rows = run("measure", "output_sync", first, "--json")
+            measured, group = round_of(first, round1)
+            assert group == members, ("members of the measuring round", group)
+            assert {n: call(n, "calibration_results")["applied"] for n in members} == before, "measuring changed a delay"
+            assert any(measured in [h[2] for h in r.get("history", [])] for r in rows), ("the list has no value from the round", rows)
+            run("apply", first, "--json")
+            deadline = time.monotonic() + 10
+            while {call(n, "calibration_results")["applied"]["round"] for n in members} != {measured}:
+                assert time.monotonic() < deadline, ("not applied everywhere", {n: call(n, "calibration_results")["applied"] for n in members})
+                time.sleep(.5)
+            round1 = measured
+            print("PASS: a measuring round changed no delay; apply did, on every member", flush=True)
+
         # The first sound: the starter's own volume became the Session's, before the round.
         own = 50 + 10 * NAMES.index(first)
         assert {snapshots[n]["session_volume"] for n in NAMES} == {None}

@@ -51,6 +51,11 @@ valid_record(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clip
     true=lists:all(fun({Slot,Us,SNR}) -> Slot>=1 andalso Slot=<128 andalso abs(Us)<1200000 andalso SNR=<200 end,
                   [{Slot,Us,SNR} || <<Slot:8,Us:32/signed,SNR:8>> <= Bin]),ok;
 valid_record(#{<<"failed">> := Text}=V) when map_size(V)=:=1,is_binary(Text),byte_size(Text)=<640 -> ok;
+%% A round's members apply what it measured only when they are told to.
+valid_record(#{<<"apply">> := true}=V) when map_size(V)=:=1 -> ok;
+%% apply false: a round that only measures. Builds before 2026-12-28 apply every
+%% round and refuse this record, so they stay out of one that must change nothing.
+valid_record(#{<<"members">> := _,<<"apply">> := false}=V) when map_size(V)=:=2 -> valid_record(maps:remove(<<"apply">>,V));
 valid_record(#{<<"members">> := Members}=V) when map_size(V)=:=1,is_list(Members),Members=/=[],length(Members)=<8 ->
     true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Members),ok;
 %% Bluetooth: a bit per output; absent from Devices before 2026-12-21.

@@ -17,7 +17,15 @@ tell(Event) -> gen_server:cast(ba_session_scope:ref(ba_calibration),Event).
 init([]) ->
     {ok,#{joined_ms => erlang:system_time(millisecond),audio_profile => ba_session_audio:open()}}.
 
-handle_call({start,Self},_,S) -> {reply,ba_session_calibration:start(Self),S};
+handle_call({start,Self},_,S) -> {reply,ba_session_calibration:start(Self,true),S};
+handle_call({measure,Self},_,S) -> {reply,ba_session_calibration:start(Self,false),S};
+%% Everyone in this Device's latest round applies what it measured there.
+handle_call(apply,_,#{audio_profile := Profile}=S) ->
+    case {ba_session_audio:unsolved(Profile),whereis(ba_calibration_provider)} of
+        {none,_} -> {reply,{error,<<"Nothing to apply: no round here was heard by another Device. Run `measure output_sync` first.">>},S};
+        {_,undefined} -> {reply,{error,<<"This Device has no calibration provider, so it cannot work out delays.">>},S};
+        {{Id,_},_} -> {reply,{ok,#{round => Id}},apply_round(Id,S)}
+    end;
 handle_call(results,From,S) ->
     %% A slow solver must not delay incoming round records.
     Latest=ba_session_audio:result(S),
@@ -40,6 +48,12 @@ handle_cast({result,#{round := Id}=Result},#{audio_profile := Profile}=S) ->
     Next=ba_session_audio:measured(Result,maps:get(calibration_peers,S,[]),Profile),
     erlang:send_after(30000,self(),{loudness_due,Id}),
     {noreply,tell_loudness(false,solve(S#{audio_profile := Next,loudness_due => Id,over => Id}))};
+handle_cast({apply,Id},#{audio_profile := #{measurement := #{round := Id}}=Profile}=S) ->
+    %% Once: this Device's own word makes its neighbours repeat it.
+    case ba_session_audio:held(Profile) andalso ba_device_config:calibration_role()=/=skip of
+        true -> {noreply,apply_round(Id,S)};
+        false -> {noreply,S}
+    end;
 handle_cast({over,Id},S) -> {noreply,S#{over => Id}};
 %% The record outlives its round by up to an hour. A round from before this
 %% Device joined was never this Device's to miss.
@@ -76,6 +90,11 @@ handle_info(Message,#{correction := {Round,Request},audio_profile := Profile}=S)
         Offsets -> ba_session_audio:corrected(Round,Offsets,Profile),{noreply,maps:remove(correction,S)}
     end;
 handle_info(_,S) -> {noreply,S}.
+
+%% Repeated by every member: not all of them are each other's neighbours.
+apply_round(Id,#{audio_profile := Profile}=S) ->
+    ba_calibration_player:publish(Id,#{<<"apply">> => true}),
+    solve(S#{audio_profile := ba_session_audio:release(Profile)}).
 
 %% Only the latest request counts: it holds every reading so far.
 solve(#{audio_profile := Profile}=S) ->

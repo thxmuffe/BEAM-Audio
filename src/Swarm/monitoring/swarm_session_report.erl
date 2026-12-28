@@ -3,7 +3,7 @@
 %% /ai assistant, the MCP server and `beamaudio report --summary` all use it.
 %% Each Device's Inspect setting decides whether it answers.
 -module(swarm_session_report).
--export([collect/1,ask/2]).
+-export([collect/1,ask/2,clocks/1]).
 -ifdef(TEST).
 -export([merge/4,parallel/2]).
 -endif.
@@ -32,6 +32,17 @@ collect(R) ->
                 Error -> Error
             end;
         false -> {error,invalid_request}
+    end.
+
+%% How well each Device knows UTC, the clock everyone plays by. It says so
+%% itself, from its latest reading: nothing is measured between two Devices.
+clocks(R) ->
+    case ask(#{<<"read">> => <<"state">>},maps:get(<<"device">>,R,<<>>)) of
+        {ok,_,Answers} -> {ok,#{devices => [case A of
+            {ok,#{<<"clock">> := Clock}} -> #{name => Name,id => Id,clock => Clock,error => null};
+            {error,Reason} -> #{name => Name,id => Id,clock => null,error => Reason}
+        end || {#{name := Name,id := Id},A} <- Answers]}};
+        Error -> Error
     end.
 
 %% Every Device of the Session, or the one whose ID starts with Only, answers

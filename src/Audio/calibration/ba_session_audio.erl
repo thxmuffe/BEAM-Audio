@@ -3,7 +3,7 @@
 %% ba_calibration_results owns it. A tab ID can change on rejoin, so disk uses
 %% the invitation ID. The delay itself is ba_session_alignment's.
 -module(ba_session_audio).
--export([open/0,measured/3,peer/4,unsolved/1,corrected/3,result/1,map_result/1,configure/2,loudness/1,own_loudness/1,unmeasured/2]).
+-export([open/0,held/1,release/1,measured/3,peer/4,unsolved/1,corrected/3,result/1,map_result/1,configure/2,loudness/1,own_loudness/1,unmeasured/2]).
 -ifdef(TEST).
 -export([load/2,remap/2,announcement/1,loudness_announcement/1]).
 -endif.
@@ -99,14 +99,27 @@ unsolved(#{measurement := #{round := Id}=Result,heard := All}) ->
     end;
 unsolved(_) -> none.
 
+%% A round that only measures: its result waits for release/1.
+held(#{measurement := #{<<"apply">> := false}}) -> true;
+held(_) -> false.
+release(#{measurement := #{<<"apply">> := false}=Measured}=Profile) ->
+    Next=Profile#{measurement := Measured#{<<"apply">> := true}},save(Next),Next;
+release(Profile) -> Profile.
+
 %% Sweeps bypass correction, so the offset measured is all that this Device
 %% should correct by, even after repeated reports. The sweeps played by this
 %% Device's clock; music follows its sender's, so their difference
 %% (ba_calibration_clock) is not lateness.
 %% Every output this Device played gets its own.
-corrected(Id,Offsets,#{device := Self,measurement := #{round := Id}=Measured}) ->
+corrected(Id,Offsets,#{device := Self,measurement := #{round := Id}=Measured}=Profile) ->
     Clock=maps:get(clock_ms,Measured,0),
     Solved=[{Output,Late-Clock} || {Output,Key} <- outputs(Self,Measured),{ok,Late} <- [ba_calibration_provider:correction(Key,Offsets)]],
+    case held(Profile) of
+        true -> ba_session_alignment:measured(Solved,Id);
+        false -> corrected(Id,Offsets,Self,Clock,Solved)
+    end;
+corrected(_,_,_) -> ok.
+corrected(Id,Offsets,Self,Clock,Solved) ->
     #{ms := Before}=ba_session_alignment:settings(),
     ok=ba_session_alignment:set(Solved,Id),
     #{ms := Ms}=ba_session_alignment:settings(),
@@ -117,8 +130,7 @@ corrected(Id,Offsets,#{device := Self,measurement := #{round := Id}=Measured}) -
             ba_stream_history:event(calibration_correction,applied,Range#{round => Id,before_us => us(Before),after_us => us(Ms)});
         unknown ->
             ba_stream_history:event(calibration_correction,not_solved,#{round => Id,after_us => us(Ms)})
-    end;
-corrected(_,_,_) -> ok.
+    end.
 
 %% This Device's outputs in the round, each with the key of its offset: the
 %% Device's own for the first, which playback used, the slot of its first

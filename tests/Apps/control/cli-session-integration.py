@@ -55,6 +55,9 @@ def main():
             assert not [r for r in rows if r.get('error')], rows
             assert all({'label', 'volume_pct', 'level_db', 'applied_offset_ms', 'location'} <= set(r) for r in rows), rows
         assert 'No answer' not in run('speaker', scalar=True)
+        clocks = run('measure', 'clock_sync', '--devicename', 'test1', '--json')
+        assert len(clocks) >= 2 and all(r['clock']['state'] == 'synchronized' for r in clocks), clocks
+        assert cli.attempt('apply', '--devicename', 'test1').returncode, 'applied without a round'
         cli.grant('test1', 'test2')
         assert cli.api('test2', 'rename_session', name='On-air rename')['error'] == 'forbidden'
         scoped = run('inspect', '--devicename', 'test1', '--deviceid', member['device'][:13])

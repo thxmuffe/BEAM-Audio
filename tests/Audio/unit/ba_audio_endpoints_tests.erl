@@ -39,3 +39,16 @@ table_test() ->
     [?assertNotEqual(nomatch,string:find(Speakers,Part)) || Part <- ["Speaker","Kitchen Mac.Klipsch.L  A   running","41%","2: 80.9 to 81.5 ms","81.5 ms","Kitchen Mac.Mac.R","not used","No answer from ","timeout"]],
     ?assertNotEqual(nomatch,string:find(Table(<<"microphones">>),"\nKitchen Mac  ")),
     ?assertEqual(nomatch,string:find(Table(<<"microphones">>),"\e")).
+
+clock_table_test() ->
+    Table=unicode:characters_to_list(ba_cli_endpoints:render_clocks([
+        #{<<"name">> => <<"Mac | a | 1">>,<<"id">> => <<"A">>,<<"error">> => null,<<"clock">> => #{<<"state">> => <<"synchronized">>,
+          <<"source">> => <<"ntp">>,<<"uncertainty_ns">> => 1234567,<<"age_ns">> => 5.0e9}},
+        #{<<"name">> => <<"Mac | b | 1">>,<<"id">> => <<"B">>,<<"clock">> => null,<<"error">> => <<"timeout">>}])),
+    [?assertNotEqual(nomatch,string:find(Table,Part)) || Part <- ["synchronized  ntp","1.23 ms","5 s ago","No answer from "]].
+
+measure_only_invitation_test() ->
+    {calibration,_,_,Valid}=ba_calibration_records:gossip_topic(<<"calibrate:",(binary:copy(<<"A">>,32))/binary>>),
+    Members=#{<<"members">> => [binary:copy(<<"1">>,64)]},
+    [?assertEqual(ok,Valid(V)) || V <- [Members,Members#{<<"apply">> => false},#{<<"apply">> => true}]],
+    [?assertException(error,_,Valid(V)) || V <- [Members#{<<"apply">> => 1},#{<<"apply">> => false}]].

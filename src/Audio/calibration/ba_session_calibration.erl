@@ -25,7 +25,7 @@
 %% (ba_calibration_player:patience/1), so another one does it if the starter is gone.
 -module(ba_session_calibration).
 -behaviour(gen_server).
--export([start/1,receive_record/3,start_link/1,results/2,distances/1,loudness/3,reference/1,with_peers/1]).
+-export([start/2,receive_record/3,start_link/1,results/2,distances/1,loudness/3,reference/1,with_peers/1]).
 -ifdef(TEST).
 -export([unanswered/2,heard/2,plan/2,wait/2]).
 -endif.
@@ -40,20 +40,21 @@
 -define(MEMBERS,8).
 -define(SLOTS,128).
 
-start(Self) ->
+%% Apply false: every member keeps what it measured until it is told to apply it.
+start(Self,Apply) ->
     case ba_calibration_player:volume() of
         V when V<?MIN_VOLUME -> {error,too_quiet(V)};
-        _ -> begin_round(Self)
+        _ -> begin_round(Self,Apply)
     end.
 too_quiet(V) ->
     iolist_to_binary(io_lib:format("The volume is ~B%. Calibration needs at least ~B%: turn it up, then run /calibrate again.",[V,?MIN_VOLUME])).
 
-begin_round(Self) ->
+begin_round(Self,Apply) ->
     Id=ba_hex:random(16),
     Able=[D || #{author := D} <- ba_gossip:records(<<"calibrates">>)],
     Members=lists:sublist([Self|lists:sort([D || D <- swarm_direct_path:connected()--[Self],lists:member(D,Able)])],?MEMBERS),
-    case join(Self,Id,Members) of
-        ok -> ba_calibration_player:publish(Id,#{<<"members">> => Members});
+    case join(Self,Id,Members,Apply) of
+        ok -> ba_calibration_player:publish(Id,case Apply of true -> #{<<"members">> => Members};false -> #{<<"members">> => Members,<<"apply">> => false} end);
         Error -> Error
     end.
 
@@ -70,10 +71,11 @@ receive_record(Author,Id,#{<<"failed">> := Text}) ->
     %% A member that fails before the round starts counts itself out.
     [Pid ! {round,Id,Author,failed} || Pid <- [ba_session_scope:whereis(ba_local_calibration)],is_pid(Pid)],
     ba_calibration_player:problem(Author,["Calibration failed. ",Text]);
-receive_record(Author,Id,#{<<"members">> := Members}) ->
+receive_record(_,Id,#{<<"apply">> := true}) -> ba_calibration_results:tell({apply,Id});
+receive_record(Author,Id,#{<<"members">> := Members}=V) ->
     case ba_calibration_player:invited(Author,Members) of
         {ok,Self} ->
-            case join(Self,Id,Members) of
+            case join(Self,Id,Members,maps:get(<<"apply">>,V,true)) of
                 ok -> ok;
                 {error,Reason} -> over(Id),ba_calibration_player:decline(Id,Self,Reason)
             end;
@@ -81,8 +83,8 @@ receive_record(Author,Id,#{<<"members">> := Members}) ->
     end;
 receive_record(Author,Id,Value) -> ba_calibration_player:forward(Author,Id,Value).
 
-join(Self,Id,Members) ->
-    ba_calibration_player:join(?MODULE,ba_device_config:calibration_role(),#{id => Id,self => Self,members => Members,stack => #{}}).
+join(Self,Id,Members,Apply) ->
+    ba_calibration_player:join(?MODULE,ba_device_config:calibration_role(),#{id => Id,self => Self,members => Members,stack => #{},apply => Apply}).
 
 %% Share the local calibration registration with the standalone CLI.
 start_link(S) -> gen_server:start_link(ba_session_scope:registration(ba_local_calibration),?MODULE,S,[]).
@@ -288,7 +290,7 @@ complete(Pairs,#{self := Self,slots := Slots,onboard := Onboard,format := Format
                 detected => SNR>=20 andalso abs(Delay)<1200}
              || #{slot := Index,arrival_ms := Delay,ir_snr_db := SNR}=P <- Pairs,{Device,Ch} <- [lists:nth(Index,Slots)],Ch>0],
     Snapshot=Format#{round => Id,device => Self,start_ms => Start,stride_ms => ba_calibration_player:stride(),clock_ms => maps:get(clock_ms,S),
-                     recording => Recording,pairs => Results,volumes => ba_calibration_player:volumes(Recording),reach_mm => maps:get(reach,S,#{}),
+                     apply => maps:get(apply,S,true),recording => Recording,pairs => Results,volumes => ba_calibration_player:volumes(Recording),reach_mm => maps:get(reach,S,#{}),
                      input_errors => maps:get(input_errors,Recording,[])++maps:get(input_errors,S,[])},
     %% Only this Device's own measurements are saved.
     ba_calibration_results:tell({result,Snapshot}),

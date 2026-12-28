@@ -9,7 +9,7 @@
 -define(DEVICE_VERBS,["stop","set","call","wait","history","undo","redo"]).
 -define(VERBS,["new","stop","kill","join","leave","forget","set","call","wait","history","undo","redo",
                "status","get","list","statistics","measure","responsetime","calibrate","inspect","monitor","config","devices","control","web",
-               "ui","url","graph","air","report","speaker","microphone"]).
+               "ui","url","graph","air","report","speaker","microphone","apply"]).
 
 %% --device is short for --devicename.
 normalize(Args) -> normal([case A of "--device" -> "--devicename";_ -> A end || A <- Args]).
@@ -63,6 +63,8 @@ flag_verb([A|Rest],Seen) -> flag_verb(Rest,[A|Seen]).
 command("ui",Before,After) -> command("web",Before,After);
 command("url",Before,After) -> command("get",Before,["web"|After]);
 command("graph",Before,After) -> command("monitor",Before,["graph"|After]);
+command("measure",Before,[What|After]) when What=:="output_sync";What=:="clock_sync" ->
+    ["measure",case What of "output_sync" -> "--output-sync";_ -> "--clock-sync" end|Before++words("measure",After,Before)];
 command("air",Before,[State|After]) when State=:="on";State=:="off" ->
     ["control","--onair",atom_to_list(State=:="on")|Before++words("air",After,Before)];
 command("air",_,_) -> throw({cli_error,2,#{error => <<"Say `beamaudio air on` or `beamaudio air off`.">>}});
@@ -225,7 +227,10 @@ help(Response,Calibration) ->
     "  beamaudio call snapshot          any Device API method (get methods lists them)\n"
     "  beamaudio wait ready | history | undo | redo\n\n"
     "Calibrate:\n"
-    "  beamaudio calibrate [all]        "++Calibration++"\n\n"
+    "  beamaudio calibrate [all]        "++Calibration++"\n"
+    "  beamaudio measure output_sync    measure this Device and its neighbours; change nothing\n"
+    "  beamaudio measure clock_sync     how well every Device knows the shared time\n"
+    "  beamaudio apply                  use the output delays measured last\n\n"
     "Options many verbs take:\n"
     "  --device NAME  --select /REGEX/ (Devices by name)  --json  --yes  --timeout 30s\n"
     "`beamaudio --version` prints this BEAM Audio's version.\n"

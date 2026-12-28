@@ -13,7 +13,7 @@ request(Command) ->
         undefined -> #{<<"error">> => <<"This Device has no Session supervisor.">>};
         Server -> gen_server:call(Server,{request,Command},request_timeout(Command))
     end.
-request_timeout(#{<<"method">> := M}) when M=:=<<"session_report">>;M=:=<<"audio_endpoints">> -> 90000;
+request_timeout(#{<<"method">> := M}) when M=:=<<"session_report">>;M=:=<<"audio_endpoints">>;M=:=<<"session_clocks">> -> 90000;
 request_timeout(#{<<"method">> := <<"analysis_result">>,<<"timeout_ms">> := Ms})
         when is_integer(Ms),Ms>0,Ms=<120000 -> max(30000,Ms+5000);
 request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})
@@ -29,7 +29,7 @@ request_timeout(_) -> 30000.
 %% Only observation work follows the local reader's connection lifetime.
 %% A submitted mutation must survive its caller closing a terminal.
 cancellable_collection(#{<<"method">> := Method}) ->
-    lists:member(Method,[<<"inspect">>,<<"monitor">>,<<"session_report">>,<<"audio_endpoints">>,
+    lists:member(Method,[<<"inspect">>,<<"monitor">>,<<"session_report">>,<<"audio_endpoints">>,<<"session_clocks">>,
                         <<"session_devices">>,<<"session_connection_graph">>]);
 cancellable_collection(_) -> false.
 

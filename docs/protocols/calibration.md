@@ -94,13 +94,23 @@ audio leaves the separate calibration permissions in effect.
 
 | Who | Sends | To |
 | --- | --- | --- |
-| Starter | `{members}` | its neighbours |
+| Starter | `{members}`, with `apply: false` for a round that only measures | its neighbours |
+| Who applies, then every member that kept its result | `{apply: true}` | its neighbours |
 | Each member | stack entry, or `{failed}` | its neighbours |
 | First with a full stack, then every member as it arms | `{start_ms, stack}` | its neighbours |
 | Each member | `{detected, …, arrivals}` or `{failed}` | its neighbours |
 | Each Device with a speaker | `calibrates` | the whole Session, once |
 | Starter | `calibration_volume` `{round, volume}`: the sweeps' volume | the whole Session, kept for an hour |
 | Each member | `loudness` `{round, levels, volumes}` | the whole Session |
+
+### Measuring without applying
+
+An invitation with `apply: false` makes every member keep its result: the solved
+delays go to the speaker's history, and the delay in force stays. A build before
+2026-12-28 refuses that invitation, because it would apply the result.
+`{apply: true}` on the round's topic makes a member that still holds that round as its
+latest apply it, once, and repeat the record for its own neighbours. A Device with
+calibration set to No ignores it.
 
 ## Calibration provider
 

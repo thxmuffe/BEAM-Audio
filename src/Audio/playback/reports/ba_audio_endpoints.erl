@@ -28,7 +28,8 @@ own() ->
             case devices() of
                 {ok,Found} -> {ok,rows(Found,#{
                     audio => maps:get(audio,ba_session_device_handler:published_status(),#{}),
-                    timing => ba_session_alignment:settings(),history => fun ba_speaker_history:values/1,measured => measured()})};
+                    timing => ba_session_alignment:settings(),history => fun ba_speaker_history:values/1,
+                    latest => fun(Id) -> ba_speaker_history:measured(Id,maps:get(session,ba_session:published_status(),none)) end,measured => measured()})};
                 Error -> Error
             end
     end.
@@ -70,7 +71,9 @@ row(Kind,#{name := Name,channels := Channels}=O,Channel,Now,Known,First) ->
 measurements(speaker,Id,Channel,First,Known) ->
     #{ms := Applied,outputs := Saved}=maps:get(timing,Known,#{ms => 0,outputs => []}),
     #{<<"measured_level_db">> => first([Db || #{id := I,channel := C,db := Db} <- maps:get(measured,Known,[]),I=:=Id,C=:=Channel]),
-      <<"measured_offset_ms">> => first([tenth(Ms) || #{id := I,ms := Ms,round := R} <- Saved,I=:=Id,R=/=null]),
+      <<"measured_offset_ms">> => first(
+          [tenth(Ms) || Ms <- [maps:get(latest,Known,fun(_) -> null end)(Id)],Ms=/=null]
+          ++[tenth(Ms) || #{id := I,ms := Ms,round := R} <- Saved,I=:=Id,R=/=null]),
       <<"applied_offset_ms">> => case First of true -> tenth(Applied);false -> null end,
       <<"speaker_id">> => ba_speaker_history:shared_id(Id),
       %% [when, offset, round], newest first: compare speakers within a round.

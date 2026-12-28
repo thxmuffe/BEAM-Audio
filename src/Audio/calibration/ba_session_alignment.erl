@@ -10,7 +10,7 @@
 %% Device: in a Session with other Devices they would be wrong. An output without one plays with what the OS reports.
 -module(ba_session_alignment).
 -behaviour(gen_server).
--export([start_link/0,set/2,output/2,ms/0,settings/0]).
+-export([start_link/0,set/2,measured/2,output/2,ms/0,settings/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 %% Until 2026-12-25 the delay was saved among a round's results. Reading that
 %% record needs its atoms, and the module that wrote it may not be loaded yet.
@@ -26,6 +26,10 @@ start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MO
 %% once. Round tells where it came from. Other outputs keep theirs.
 -spec set([{output(),number()}],binary()) -> ok.
 set(Delays,Round) -> gen_server:call(ba_session_scope:ref(?MODULE),{set,Delays,Round}).
+
+%% What a round measured, remembered without playing by it.
+-spec measured([{output(),number()}],binary()) -> ok.
+measured(Delays,Round) -> gen_server:call(ba_session_scope:ref(?MODULE),{measured,Delays,Round}).
 
 %% The output this Device plays on now, for every open Session.
 -spec output(binary(),binary()) -> ok.
@@ -52,9 +56,9 @@ handle_call({set,Delays,Round},_,#{output := Now,outputs := Old}=S) ->
     Hardware=ba_audio_engine:output_correction_ms(),
     New=#{case Id of unknown -> Now; _ -> Id end => #{name => Name,ms => Ms-Hardware,round => Round}
           || {#{id := Id,name := Name},Ms} <- Delays},
-    ok=ba_speaker_history:add([{Id,Name,Hardware+Ms} || Id := #{name := Name,ms := Ms} <- New,Id=/=unknown],
-                              Round,erlang:system_time(millisecond)),
+    remember(Delays,Round,S),
     {reply,ok,change(S#{outputs := maps:merge(Old,New)},S)};
+handle_call({measured,Delays,Round},_,S) -> {reply,remember(Delays,Round,S),S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 %% The delay saved before outputs had their own is taken to be of the first one seen.
 handle_cast({output,Id,Name},#{output := unknown,outputs := #{unknown := Delay}=Outputs}=S) ->
@@ -66,6 +70,11 @@ handle_cast({output,Id,Name},#{output := Old,outputs := Outputs}=S) when Id=/=Ol
     {noreply,change(S#{output := Id},S)};
 handle_cast(_,S) -> {noreply,S}.
 handle_info(_,S) -> {noreply,S}.
+
+remember(Delays,Round,#{output := Now}=S) ->
+    ba_speaker_history:add([{Id,Name,Ms} || {#{id := Known,name := Name},Ms} <- Delays,
+                                            Id <- [case Known of unknown -> Now;_ -> Known end],Id=/=unknown],
+                           maps:get(session,S,none),Round,erlang:system_time(millisecond)).
 
 change(S,S) -> S;
 change(Next,_) -> _=save(Next),activate(Next),Next.
