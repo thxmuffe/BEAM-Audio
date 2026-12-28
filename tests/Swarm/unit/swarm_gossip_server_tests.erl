@@ -1009,6 +1009,39 @@ inspect_relay_remembers_first_hop_test() ->
         ?assertEqual(none,sent())
     end).
 
+%% A Device that has had a river record of the target knows the next hop: a
+%% routed read takes only that one, and a relayed (fallback) read still branches.
+reads_follow_the_way_the_targets_records_came_test() ->
+    {Reader,RK}=device(),{Target,TK}=device(),{Prev,_}=device(),{Next,_}=device(),{Other,_}=device(),
+    with_state([Prev,Next,Other],fun(S,{Session,InvKey,Ctx}) ->
+        Sign=fun(From,Key,Subject,Topic,Value) ->
+            C=Ctx#{join => swarm_authentication:join(Session,From,InvKey)},
+            swarm_gossip_record:sign(C,From,Key,{Subject,Topic,Value},now_ms())
+        end,
+        Read=fun(Kind,Id) ->
+            Packet=Sign(Reader,RK,Target,<<"request:",Id/binary>>,
+                #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"capabilities">>,<<"metrics">> => true}),
+            seal(#{<<"kind">> => Kind,<<"to">> => {bytes,binary:decode_hex(Target)},
+                   <<"message">> => swarm_gossip_send:control(Packet)})
+        end,
+        Heard=river(Next,Sign(Target,TK,Session,<<"session_name">>,#{<<"name">> => <<"Far">>}),S),
+        _=pushed(),
+        {noreply,S1}=info({datagram,Prev,Read(<<"route">>,binary:copy(<<"A">>,32))},Heard),
+        ?assertMatch([{[Next],#{<<"kind">> := <<"route">>}}],pushed()),
+        {noreply,S2}=info({datagram,Prev,Read(<<"relay">>,binary:copy(<<"B">>,32))},S1),
+        ?assertEqual(lists:sort([Next,Other]),lists:sort([P || {[P],#{<<"kind">> := <<"relay">>}} <- pushed()])),
+        %% Its own read takes the hop too, until it gives up on it.
+        Own=fun(Id,State) ->
+            _=cast({make,Target,<<"request:",Id/binary>>,
+                #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"capabilities">>,<<"metrics">> => false}},State),
+            [{P,Kind} || {[P],#{<<"kind">> := Kind}} <- pushed()]
+        end,
+        ?assertEqual([{Next,<<"route">>}],Own(binary:copy(<<"C">>,32),S2)),
+        Forgot=cast({unroute,Target},S2),
+        ?assertEqual(lists:sort([{Prev,<<"relay">>},{Next,<<"relay">>},{Other,<<"relay">>}]),
+                     lists:sort(Own(binary:copy(<<"D">>,32),Forgot)))
+    end).
+
 addressed_reads_carry_their_subject_test() ->
     {Session,InvKey,Ctx}=context(),
     {Id,Key,C}=signer(Session,InvKey,Ctx),

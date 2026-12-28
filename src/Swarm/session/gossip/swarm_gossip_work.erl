@@ -27,7 +27,7 @@ diagnostic(_) -> false.
 
 payload(#{<<"kind">> := Kind}) when Kind=:= <<"digest">>;Kind=:= <<"offer">>;Kind=:= <<"want">>;
                                      Kind=:= <<"announce">>;Kind=:= <<"prune">> -> repair;
-payload(#{<<"kind">> := <<"relay">>,<<"message">> := Inner}) -> payload(Inner);
+payload(#{<<"kind">> := Kind,<<"message">> := Inner}) when Kind=:= <<"relay">>;Kind=:= <<"route">> -> payload(Inner);
 payload(#{<<"kind">> := Kind,<<"record">> := Packet})
         when (Kind=:= <<"river">> orelse Kind=:= <<"control">>),is_binary(Packet),byte_size(Packet)=<1090 ->
     try swarm_cose:peek(Packet) of

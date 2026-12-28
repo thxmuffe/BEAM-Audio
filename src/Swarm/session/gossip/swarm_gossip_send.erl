@@ -4,7 +4,7 @@
 %% go back the way their request came. Sealing is swarm_gossip_seal's; every
 %% send is counted (swarm_gossip_heard).
 -module(swarm_gossip_send).
--export([forward_read/4,send_answer/5]).
+-export([forward_read/5,send_answer/5]).
 -export([frame/2,control/1,seal/2]).
 -export([send_datagram/2,try_direct/2,send_record/3,send_copies/5,broadcast/4,send_addressed/5,send_path/4,send_setup/3]).
 
@@ -28,6 +28,15 @@ counted_send({error,_}=Error,_,_) -> swarm_gossip_heard:count_send_error(),Error
 %% a missing answer this round.
 send_addressed(To,<<"answer:",_/binary>>=Topic,_,Packet,#{id := Author}=S) ->
     send_answer(To,Author,Topic,Packet,S);
+send_addressed(To,<<"request:",_/binary>>,#{<<"kind">> := <<"read">>},Packet,S) ->
+    case try_direct(To,seal(control(Packet),S)) of
+        ok -> ok;
+        {error,_} ->
+            case next_hop(To,To) of
+                {ok,Via} -> routed(Via,To,Packet,S);
+                none -> send_target(To,control(Packet),S)
+            end
+    end;
 send_addressed(To,Topic,Value,Packet,S) ->
     case swarm_gossip_record:topic(Topic) of
         #{back := Requests} -> send_back(To,Requests,Value,Packet,S);
@@ -36,13 +45,33 @@ send_addressed(To,Topic,Value,Packet,S) ->
 
 %% Only the small question can branch. Never send a relay back to its sender
 %% or through Reception when an intermediate Device reaches a dead end.
-forward_read(From,To,Packet,#{peers := Peers}=S) ->
+%% A routed question (How routed) goes to one neighbour, the next hop toward
+%% its Device, and branches only where no hop is known. A relayed one is the
+%% fallback: it branches everywhere, whatever this Device knows.
+forward_read(From,To,Packet,How,#{peers := Peers}=S) ->
     case try_direct(To,seal(control(Packet),S)) of
         ok -> ok;
         {error,_} ->
-            Wire=seal(relay(To,Packet),S),
-            relay_copies(Wire,[P || P <- Peers,P=/=From,P=/=To,swarm_direct_path:connected(P)])
+            Hop=case How of routed -> next_hop(To,From);relayed -> none end,
+            case Hop of
+                {ok,Via} -> routed(Via,To,Packet,S);
+                none ->
+                    Wire=seal(relay(To,Packet),S),
+                    relay_copies(Wire,[P || P <- Peers,P=/=From,P=/=To,swarm_direct_path:connected(P)])
+            end
     end.
+
+%% The neighbour through which To's records first arrive (swarm_gossip_receive).
+next_hop(To,From) ->
+    case swarm_gossip_heard:way(To) of
+        {ok,Via} when Via=/=From ->
+            case swarm_direct_path:connected(Via) of true -> {ok,Via};false -> none end;
+        _ -> none
+    end.
+routed(Via,To,Packet,S) ->
+    Wire=seal((relay(To,Packet))#{<<"kind">> := <<"route">>},S),
+    swarm_gossip_heard:kind_count(<<"relay">>,<<"routed">>,1,byte_size(Wire)),
+    send_datagram(Via,Wire).
 
 %% Only a verified ID mismatch on a live request permits legacy fallback.
 send_answer(To,Author,<<"answer:",Id:32/binary,":",_/binary>>,Packet,#{read_routes := Routes}=S) ->

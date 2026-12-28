@@ -5,7 +5,13 @@
 -define(MAX_REPLY,2000000).
 -define(MAX_AI_REQUEST,524288).
 
-init(Req,State) ->
+%% With device, this listener's Device is one the VM hosts: the whole request
+%% runs as that Device.
+init(Req,#{device := Device}=State) ->
+    swarm_device:run(Device,fun() -> handle(Req,State) end);
+init(Req,State) -> handle(Req,State).
+
+handle(Req,State) ->
     Reply=case local_request(Req,State) of
         true -> route(cowboy_req:method(Req),cowboy_req:path(Req),Req,State);
         false -> reply(403,#{error => <<"Same-origin local requests only.">>},Req)
@@ -142,6 +148,7 @@ device_request(Command,#{record := Path}) ->
     %% Reuse the CLI's instance-checked, bounded local socket protocol.
     {ok,Result}=swarm_cli_device:call(Record,Command),
     Result;
+device_request(Command,#{device := _}) -> swarm_sessions:request(Command);
 device_request(Command,_) ->
     %% The service is optional: it never creates a Device or enables audio.
     true=is_pid(whereis(swarm_device_sup)),

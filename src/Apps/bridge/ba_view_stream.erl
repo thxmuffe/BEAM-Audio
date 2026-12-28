@@ -77,7 +77,7 @@ loop(Send,Sent,Active,Dirty,Scheduled) ->
 %% A bridge/SSE stream outlives Device recovery. Watch the actual pg owner,
 %% rejoin before reading, and retry only while that real recovery is pending.
 attach_publications(Scopes) ->
-    case whereis(swarm_published_state) of
+    case swarm_device_scope:registry(swarm_published_state) of
         undefined -> false;
         Pid ->
             Ref=monitor(process,Pid,[{tag,published_registry_down}]),

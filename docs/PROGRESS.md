@@ -5854,3 +5854,12 @@ Checked: unit tests, the dependency check, lab unit tests, and on a Mac with a r
 engine and no sound device: 1, 16 and 40 shared Devices all played with no missing
 frames. At 40 the engine took about 380 MiB and 0.7 cores, the Erlang VM 335 MiB and
 0.7 cores. Not tried: Linux, Azure, a sound device, or output calibration.
+
+## Web app for Devices in a shared VM (2026-12-29)
+
+`ba_device_web_sup:listen(Device,Port)` serves one hosted Device; a host VM with no
+Device of its own starts the service with `listen => false`. The view stream now
+watches that Device's published state. The lab's shared VM uses it on port 8765+N.
+
+Checked: web unit tests and, locally with three shared Devices, the page, a command,
+live events and closing a stopped Device's port. Not tried: a browser, Linux or Azure.

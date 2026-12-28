@@ -172,6 +172,9 @@ handle_cast_now({make,Subject0,Topic,Value,Rev},#{id := Id,context := #{session 
     Subject=case Subject0 of self -> Id;session -> Session;Device -> Device end,
     {noreply,sign_revision(Subject,Topic,Value,reception,Rev,S)};
 handle_cast_now({make,Subject,Topic,Value},S) -> {noreply,make(Subject,Topic,Value,S)};
+handle_cast_now({unroute,Device},S) ->
+    ok=swarm_gossip_heard:forget_way(Device),
+    {noreply,S};
 handle_cast_now({fold,Peer,Summary},S) ->
     swarm_gossip_river:repair_send(Peer,fold,swarm_cose:encode(swarm_fold:to_wire(Summary)),S),
     {noreply,S};

@@ -64,6 +64,10 @@ receive_packet(udp,Peer,#{<<"kind">> := <<"relay">>,<<"to">> := Raw,
         <<"message">> := #{<<"kind">> := <<"control">>,<<"record">> := Packet}=Inner}=M,S)
         when map_size(M)=:=3,map_size(Inner)=:=2,is_binary(Raw),byte_size(Raw)=:=32 ->
     accept({relay,binary:encode_hex(Raw)},Peer,Packet,S);
+receive_packet(udp,Peer,#{<<"kind">> := <<"route">>,<<"to">> := Raw,
+        <<"message">> := #{<<"kind">> := <<"control">>,<<"record">> := Packet}=Inner}=M,S)
+        when map_size(M)=:=3,map_size(Inner)=:=2,is_binary(Raw),byte_size(Raw)=:=32 ->
+    accept({route,binary:encode_hex(Raw)},Peer,Packet,S);
 receive_packet(_,_,_,S) -> rejected(S).
 
 accept(Channel,Peer,Packet,#{context := C}=S) ->
@@ -77,6 +81,8 @@ accept(Channel,Peer,Packet,#{context := C}=S) ->
             Next=receive_record(Channel,swarm_gossip_record:delivery(Definition),Peer,Packet,Record,Definition,S),
             case maps:get(rejected,Next)=:=maps:get(rejected,S) of
                 true ->
+                    %% An answer shows the way to the Device that was read.
+                    _=case Definition of #{kind := answer} -> swarm_gossip_heard:learn_way(map_get(author,Record),Peer);_ -> ok end,
                     swarm_gossip_heard:measure_received(Channel,Record,Packet,S),
                     case Definition of
                         #{kind := request} -> ok; %% traced on first acceptance in keep/6
@@ -106,6 +112,10 @@ receive_record(control,path,Peer,Packet,#{subject := Id}=Record,Definition,#{id 
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
 receive_record({relay,Id},path,Peer,Packet,#{subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
+receive_record({route,Id},path,Peer,Packet,#{subject := Id}=Record,Definition,#{id := Id}=S) ->
+    receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
+receive_record({route,To},path,Peer,Packet,#{subject := To}=Record,#{kind := request}=Definition,S) ->
+    keep(Peer,Packet,Record,Definition,routed,S);
 %% Remember the first incoming hop before forwarding. Duplicate reads stop here.
 receive_record({relay,To},path,Peer,Packet,#{subject := To}=Record,#{kind := request}=Definition,S) ->
     keep(Peer,Packet,Record,Definition,undefined,S);
@@ -160,7 +170,14 @@ keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=R
             %% The first accepted request defines a loop-free reverse path.
             Routed=case maps:is_key(route,Definition) of true -> Record#{reply_via => Peer};false -> Record end,
             Stored=swarm_gossip_table:store(Key,Routed#{packet => Packet},S),
+            learn(A,Peer,Definition),
             applied(Peer,Key,Packet,Record,Definition,Via,Stored)
+    end.
+
+learn(Author,Peer,Definition) ->
+    case swarm_gossip_record:delivery(Definition) of
+        river -> swarm_gossip_heard:learn_way(Author,Peer);
+        _ -> ok
     end.
 
 applied(_,_,_,#{author := Id},_,_,#{id := Id}=S) -> S;
@@ -178,7 +195,8 @@ applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Reco
                         false -> S
                     end;
                 path when Subj=/=Id, map_get(kind,Definition)=:=request ->
-                    swarm_gossip_send:forward_read(Peer,Subj,Packet,S),S;
+                    How=case Via of routed -> routed;_ -> relayed end,
+                    swarm_gossip_send:forward_read(Peer,Subj,Packet,How,S),S;
                 neighbours -> remember_neighbour(Peer,Key,S);
                 _ -> S
             end,

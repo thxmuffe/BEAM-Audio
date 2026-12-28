@@ -100,6 +100,8 @@ handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 %% Re-key timers to the new wire ID without moving either absolute deadline.
 attempt(#{peer := Peer,read := Read,deadline := Deadline,retry_at := RetryAt}=R,W) ->
     cancel_timers(R),
+    %% With no retry left, do not rely on a learned route.
+    _=case RetryAt of none -> swarm_gossip:unroute(Peer);_ -> ok end,
     Id=ask(Peer,Read),
     Timers=[erlang:send_after(RetryAt,self(),{retry,Id},[{abs,true}]) || RetryAt=/=none]++
            [erlang:send_after(Deadline,self(),{timeout,Id},[{abs,true}])],

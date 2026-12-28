@@ -8,6 +8,7 @@
          transport_stats/0,kind_stats/0]).
 -export([remember_message/2,remember_river_activity/2,trace_received/2,transport_count/3,
          count_send_error/0,count_rejected/0,measure_received/4,measure_gossip/5,kind_count/4]).
+-export([learn_way/2,way/1,forget_way/1]).
 -ifdef(TEST).
 -export([connection/2]).
 -endif.
@@ -198,6 +199,13 @@ measure_gossip(Action,Scope,Topic,Packet,Copies) ->
             end,
             swarm_measurements:record(<<"gossip.record">>,Value)
     end.
+
+%% The neighbour a Device's newest river record, or answer to a read, came from:
+%% the way to it for a read (swarm_gossip_send). Shared by every gossip lane of the Session.
+learn_way(Device,Peer) -> ets:insert(table(),{{way,Device},Peer}),ok.
+way(Device) ->
+    case ets:lookup(table(),{way,Device}) of [{_,Peer}] -> {ok,Peer};[] -> none end.
+forget_way(Device) -> ets:delete(table(),{way,Device}),ok.
 
 %% Always on, like the transport counters: per topic family and action, how
 %% many records and bytes. Repair messages are the family <<"repair">>.
