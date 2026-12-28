@@ -375,7 +375,7 @@ keep_tail(Ssrc,Owner,S) ->
 drop_tail({Ssrc,Owner}=Tail,S) ->
     Tails=maps:get(tails,S,#{}),
     case {maps:is_key(Tail,Tails),ba_stream_payload:engine()} of
-        {true,Engine} when is_pid(Engine) -> _=spawn(ba_speaker,stop,[Engine,Ssrc,Owner]),ok;
+        {true,Engine} when is_pid(Engine) -> _=ba_stream_payload:stop_speaker(Engine,Ssrc,Owner),ok;
         _ -> ok
     end,
     S#{tails => maps:remove(Tail,Tails)}.

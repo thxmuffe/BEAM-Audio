@@ -75,7 +75,7 @@ json Engine::clock_command(const std::string &op, const json &c) {
     if (op == "output_correction") {
         const int64_t ns = c.at("ns").get<int64_t>();
         if (ns < -1000000000 || ns > 1000000000) fail("output correction must be within 1 s");
-        device.output_correction_ns.store(ns, std::memory_order_relaxed);
+        output_correction_ns.store(ns, std::memory_order_relaxed);
         return {{"ns", ns}};
     }
     if (op == "session_alignment") {

@@ -1,8 +1,7 @@
 %% One native engine and control connection per VM. Each Session controller, of
 %% any Device, gets a fresh context for its lifetime, even when rejoining the
-%% same Session. What belongs to the computer (speaker choice, output
-%% correction) is saved in the default Device's settings; a VM without a default
-%% Device saves neither.
+%% same Session. The speaker choice belongs to the computer: it is
+%% saved in the default Device's settings, so a VM without one does not save it.
 -module(ba_audio_device).
 -behaviour(gen_server).
 -export([start_link/0,attach/2,send/2,detach/1,choose_speaker/1,speaker/0]).

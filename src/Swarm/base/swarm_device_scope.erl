@@ -20,22 +20,25 @@ new(Name,Dir,Components) ->
     Device={device,self(),Index},
     put(?MODULE,Device),Device.
 
-%% Scoped OTP children inherit their supervisor's binding once. An
+%% Scoped OTP children inherit the binding of their nearest ancestor which has
+%% one: a supervisor between them may never have looked its own up. An
 %% unregistered supervisor appears as a PID in proc_lib's ancestor list.
 current() ->
     case get(?MODULE) of
         undefined ->
-            Device=case get('$ancestors') of
-                [Parent|_] when is_pid(Parent),node(Parent)=:=node() ->
-                    case process_info(Parent,{dictionary,?MODULE}) of
-                        {_,{device,_,_}=D} -> D;
-                        _ -> default
-                    end;
-                _ -> default
-            end,
+            Ancestors=case get('$ancestors') of L when is_list(L) -> L;_ -> [] end,
+            Device=inherited(Ancestors),
             put(?MODULE,Device),Device;
         Device -> Device
     end.
+inherited([P|Rest]) when is_pid(P),node(P)=:=node() ->
+    case process_info(P,{dictionary,?MODULE}) of
+        {_,{device,_,_}=D} -> D;
+        {_,default} -> default;
+        _ -> inherited(Rest)
+    end;
+inherited([_|Rest]) -> inherited(Rest);
+inherited([]) -> default.
 
 run(Device,Fun) ->
     Previous=put(?MODULE,Device),

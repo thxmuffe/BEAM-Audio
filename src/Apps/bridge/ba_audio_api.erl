@@ -2,8 +2,14 @@
 %% enforces the declared vocabulary and attaches snapshots and request IDs.
 -module(ba_audio_api).
 -behaviour(device_api).
--export([silent_components/0]).
+-export([components/0,silent_components/0]).
 -export([commands/0,command/2,readiness/1,readiness/2]).
+
+%% A hosted Device with audio: everything the application configures for its own
+%% Device. Its audio goes through the VM's one engine.
+components() ->
+    _=application:load(ba_device),
+    maps:from_list(application:get_all_env(ba_device)).
 
 %% Reuse the app's inspection policy and graph format. Reports query
 %% the payload provider for an existing engine without starting one.

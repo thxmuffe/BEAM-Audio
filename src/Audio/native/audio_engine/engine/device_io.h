@@ -20,8 +20,6 @@ class DeviceIO {
     uint32_t rate = 0;
 
 public:
-    // Calibration corrects the hardware presentation timestamp for all Sessions.
-    std::atomic<int64_t> output_correction_ns{0};
     Adapter &adapter;
     explicit DeviceIO(Adapter &s) : adapter(s) {}
 

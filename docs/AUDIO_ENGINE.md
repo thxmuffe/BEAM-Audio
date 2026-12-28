@@ -268,8 +268,9 @@ capture of its own (the synth feeds the engine's local input), and ICE, SRTP, cl
 ## Hosting and the control protocol
 
 `ba_audio_device` is one per VM and opens one connection for the Sessions of all
-its Devices. The computer's speaker choice and output correction are saved by the
-default Device (not at all in a VM without one), and volume keys reach only the
+its Devices. The computer's speaker choice is saved by the default
+Device (not at all in a VM without one); each Device's output correction and
+alignment apply to its own contexts; and volume keys reach only the
 Device attached longest. It
 adds a fresh integer `context` to each controller's commands. Native `hello`
 opens the context. Every reply, ICE event, capture event, recovery report
@@ -279,8 +280,8 @@ sends `close_context` when one leaves while others remain. Closing the
 connection releases everything. Rebuild both sides together.
 
 Each context owns its clock map, packet worker, ICE connections, senders,
-receivers and Response time per stream. The callback visits up to 16 active
-contexts without locking. Shared hardware capture feeds only subscribed
+receivers and Response time per stream. The callback visits the active contexts
+(at most 1024, so memory or CPU runs out first) without locking. Shared hardware capture feeds only subscribed
 rings. Synth inputs stay private. Each Session renders against its own clock
 before the final Device mix and limiter. Local acoustic measurement requires
 exclusive access with only one audio context attached.

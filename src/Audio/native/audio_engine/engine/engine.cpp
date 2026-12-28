@@ -55,7 +55,9 @@ void Engine::reset() {
 namespace {
 // Only the control thread changes membership. Callbacks take a read guard
 // before loading pointers, never a lock. Removal waits off the audio thread.
-constexpr size_t MaxSessions = 16;
+// One context per Device per Session, and a shared VM hosts many Devices: the
+// table is sized so that the computer's memory or CPU runs out first.
+constexpr size_t MaxSessions = 1024;
 std::array<std::atomic<Engine *>, MaxSessions> sessions{};
 std::atomic<unsigned> readers{0};
 struct ReadSessions {

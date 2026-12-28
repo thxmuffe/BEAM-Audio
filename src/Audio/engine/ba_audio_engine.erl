@@ -35,23 +35,17 @@
 %% Earlier releases saved a relative round offset as a hardware delay.
 %% It has no Session identity, so it cannot safely be reused on rejoin.
 output_correction_ms() ->
-    swarm_device_scope:run(default,fun() ->
-        case swarm_settings:get(output_correction_round,null) of
-            null -> swarm_settings:get(output_correction_ms,0);
-            _ -> 0
-        end
-    end).
+    case swarm_settings:get(output_correction_round,null) of
+        null -> swarm_settings:get(output_correction_ms,0);
+        _ -> 0
+    end.
 set_output_correction(Ms) when is_number(Ms),Ms >= -1000,Ms =< 1000 ->
-    swarm_device_scope:run(default,fun() ->
-        ok=swarm_settings:put(output_correction_ms,Ms),
-        ok=swarm_settings:put(output_correction_round,null)
-    end),
-    %% A maintenance command can come from an idle tab. Any attached
-    %% controller reaches the same physical output.
-    case swarm_session_scope:all(?MODULE) of
-        [] -> ok;
-        [Engine|_] -> {ok,_}=command(Engine,#{op => output_correction,ns => round(Ms*1.0e6)}),ok
-    end;
+    ok=swarm_settings:put(output_correction_ms,Ms),
+    ok=swarm_settings:put(output_correction_round,null),
+    %% A maintenance command can come from an idle tab: every Session of this
+    %% Device has its own context in the engine.
+    [{ok,_}=command(Engine,#{op => output_correction,ns => round(Ms*1.0e6)}) || Engine <- swarm_session_scope:all(?MODULE)],
+    ok;
 set_output_correction(_) -> {error,<<"The correction must be a number of ms within 1 s.">>}.
 start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,#{owner => undefined},[]).
 ensure() ->
@@ -105,7 +99,9 @@ init(Opts) ->
         _ -> ok
     end,
     Target=ba_audio_engine_transport:target(),
-    Options=Opts#{executable => maps:get(executable,Opts,executable())},
+    %% Read here, in the Device's scope: the VM's process launches the engine.
+    Options=Opts#{executable => maps:get(executable,Opts,executable()),
+                  output => maps:get(output,Opts,swarm_settings:app(audio_output,device))},
     {Kind,Port,Crash}=case maps:get(owner,Opts) of
         undefined -> ba_audio_device:attach(Target,Options);
         _ -> ba_audio_engine_transport:connect(Target,Options)

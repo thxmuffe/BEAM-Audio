@@ -17,7 +17,7 @@
 %% input_source, duplicate_observations) for failover (ba_stream_routing).
 -module(ba_stream_payload).
 -export([start_media/1,ready/0,media/0,available/0,engine/0,
-         hold_output/3,measure/1,output_correction_ms/0,primary_progress/1,upstreams/2,broadcast_source/0]).
+         hold_output/3,stop_speaker/3,measure/1,output_correction_ms/0,primary_progress/1,upstreams/2,broadcast_source/0]).
 
 %% A media worker for one connection; it reports to the caller (owner).
 -callback start_media(Args :: map()) -> {ok,pid()} | {error,term()}.
@@ -32,6 +32,8 @@
 %% Keep the output open while a stream should play (Hold) or while the
 %% speaker is on in a live Session (Keep).
 -callback hold_output(Engine :: pid(),Hold :: boolean(),Keep :: boolean()) -> term().
+%% Stop what one ended attempt left playing, without waiting for the engine.
+-callback stop_speaker(Engine :: pid(),Ssrc :: term(),Owner :: term()) -> term().
 %% Ask for the delays measured since the last call (Response time); the reply
 %% comes as a gen_server response to the returned request.
 -callback measure(Engine :: pid()) -> gen_server:request_id().
@@ -54,6 +56,7 @@ media() -> (payload()):media().
 available() -> (payload()):available().
 engine() -> (payload()):engine().
 hold_output(Engine,Hold,Keep) -> (payload()):hold_output(Engine,Hold,Keep).
+stop_speaker(Engine,Ssrc,Owner) -> (payload()):stop_speaker(Engine,Ssrc,Owner).
 measure(Engine) -> (payload()):measure(Engine).
 output_correction_ms() -> (payload()):output_correction_ms().
 primary_progress(Engine) -> (payload()):primary_progress(Engine).

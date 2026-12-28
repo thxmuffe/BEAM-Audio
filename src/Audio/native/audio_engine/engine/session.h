@@ -29,12 +29,14 @@ struct Engine {
     std::array<float, MaxCallback * Channels> rendered;
     Adapter &adapter;
     Clock clock;
+    // Each Device's own, as measured for its output: added to the alignment.
+    std::atomic<int64_t> output_correction_ns{0};
     // Alignment relative to this Session's reference, after hardware correction.
     std::atomic<int64_t> alignment_ns{0};
     // One volume for every stream (Receiver::follow_volume); negative: nobody has set it.
     std::atomic<float> session_volume{-1};
     int64_t playback_correction() const {
-        return device.output_correction_ns.load(std::memory_order_relaxed) + alignment_ns.load(std::memory_order_relaxed);
+        return output_correction_ns.load(std::memory_order_relaxed) + alignment_ns.load(std::memory_order_relaxed);
     }
     Ice ice;
     DuplicateReports duplicates;

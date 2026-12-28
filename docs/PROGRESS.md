@@ -5839,3 +5839,18 @@ it was started with counts as a given name.
 
 Checked: unit tests and the dependency check. Not tried: a real engine, two audible
 Devices in one VM, a shared VM or built apps.
+
+## Shared VM Devices play audio (2026-12-28)
+
+Devices in a shared VM with `components/0` subscribe and play through the VM's one
+engine. Three things had stopped them: the engine was launched without the Device's
+output setting, a Device's process tree lost its Device below a supervisor that had
+never looked it up, and the engine took only 16 contexts (now 1024). Output correction
+is per context, so each Device keeps its own. A stream stops an ended attempt's speaker
+through `ba_stream_payload`, not by calling `ba_speaker`; earlier entries reporting a
+clean dependency check after the playing-out change were wrong about that one call.
+
+Checked: unit tests, the dependency check, lab unit tests, and on a Mac with a real
+engine and no sound device: 1, 16 and 40 shared Devices all played with no missing
+frames. At 40 the engine took about 380 MiB and 0.7 cores, the Erlang VM 335 MiB and
+0.7 cores. Not tried: Linux, Azure, a sound device, or output calibration.

@@ -139,3 +139,16 @@ open_scope(Device,Id,URL) ->
     end).
 
 offline(_) -> {error,offline}.
+
+%% A supervisor which never asks for its Device must not cut its children off.
+device_is_inherited_past_an_unaware_parent_test() ->
+    Test=self(),Device={device,Test,none},
+    spawn(fun() ->
+        put(swarm_device_scope,Device),
+        proc_lib:spawn_link(fun() ->
+            proc_lib:spawn_link(fun() -> Test ! {inherited,swarm_device_scope:current()} end),
+            receive after 100 -> ok end
+        end),
+        receive after 100 -> ok end
+    end),
+    ?assertEqual(Device,receive {inherited,D} -> D after 1000 -> none end).
