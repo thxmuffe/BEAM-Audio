@@ -57,8 +57,7 @@ response_help() ->
 %% A product with calibration rounds puts its own commands here.
 -define(CALIBRATION_HELP,"  beamaudio calibrate              measure this Device's speakers and microphones (macOS)\n").
 help(Program) ->
-    [string:replace(ba_cli_grammar:help(response_help(),application:get_env(ba_device,cli_calibration_help,?CALIBRATION_HELP)),"beamaudio",Program,all),
-     application:get_env(ba_device,cli_help,[])].
+    string:replace(ba_cli_grammar:help(response_help(),application:get_env(ba_device,cli_calibration_help,?CALIBRATION_HELP)),"beamaudio",Program,all).
 
 spec(Root) ->
     Common=[#{name => beamvm,long => "-beamvm",type => {string,["separate","shared"]},default => "separate",
@@ -247,6 +246,9 @@ spec(Root) ->
       "wait" => #{commands => #{"device" => Device(fun(A) -> emit(wait(names(A),maps:get(until,A),timeout(A))) end,
           [#{name => until,long => "-until",type => {string,["endpoint","admitted","ready","audio-flowing"]},default => "ready"}])}},
       "stop" => #{commands => #{"device" => Device(fun(A) -> stop(A,<<"stop">>) end,[#{name => all,long => "-all",action => {store,true},default => false}])}},
+      "ai" => #{help => "Ask an AI about this Device, in private. Use ai login, ai status, ai logout or ai QUESTION.",
+          arguments => [#{name => words,type => string,nargs => list,default => []}],
+          handler => fun(A) -> ba_cli_ai:run(A,Root) end},
       "kill" => Kill#{help => "Kill all local CLI Devices by default; --devicename selects specific Devices.",
           commands => #{"device" => Device(fun kill/1,[])}}
     },application:get_env(ba_device,cli_commands,#{}))}.

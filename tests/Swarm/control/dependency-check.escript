@@ -17,7 +17,7 @@ parts() -> [
     {streams,   ["streams"]},
     {audio,     ["calibration","diagnostics","engine","io","synth"]},
     {playback,  ["playback"]},
-    {edge,      ["bridge","cli","Apps"]}].
+    {edge,      ["bridge","cli","assistant","Apps"]}].
 
 %% Module -> {side, rank}, from where each source file sits.
 places(Root) ->

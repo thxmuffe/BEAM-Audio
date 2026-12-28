@@ -85,4 +85,4 @@ execute({offset,Ms}) ->
         _ -> {error,<<"Join a Session before using Chat.">>}
     end;
 execute(ai) ->
-    {error,<<"Use avoin /ai or the AVOIN app. Nothing was sent.">>}.
+    {error,<<"Use beamaudio /ai in a terminal or the AVOIN app. Nothing was sent.">>}.

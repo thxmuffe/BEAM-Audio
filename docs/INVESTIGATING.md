@@ -89,7 +89,7 @@ its app does, so read them before a restart. The [usage guide](../src/Apps/cli/R
 explains every field.
 
 The `/ai` assistant and the MCP server read the same summary as `session_report`.
-Their advice is the short form of this page, in `AVOIN/src/avoin/assistant/ba_assistant_tools.erl`:
+Their advice is the short form of this page, in `src/Apps/assistant/ba_assistant_tools.erl`:
 change both when a lesson should reach every AI. A Device with a build from before
 2026-12-25 does not answer the summary; read its histories with `inspect` instead.
 

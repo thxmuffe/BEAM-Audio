@@ -21,6 +21,8 @@ milliseconds (0–10000). This requires permission to change the Session setting
 A launcher with a response controller can also select `automatic` or
 `automatic-4` through `automatic+4`. Check `help responsetime` for availability.
 
+Use `beamaudio /ai QUESTION` to [ask an AI about a Device](../assistant/README.md).
+
 ## Shared VM tests
 
 Use `--beamvm shared` on `new device` or `devices` to run silent Swarm

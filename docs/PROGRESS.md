@@ -5626,3 +5626,14 @@ readings run through the new solver. Not tried with real speakers.
 
 Checked with unit tests, simulated live rounds, and both real rounds run through the new rules. The
 permission dialog itself was not tried. Open: over music, a Device hears little beside its own speaker.
+
+## `beamaudio /ai` (2026-12-28)
+
+The assistant's shared code moved here from AVOIN, to [`src/Apps/assistant/`](../src/Apps/assistant/README.md):
+providers, the tools a Device offers a model, login storage, and the command. `beamaudio /ai` and
+`avoin /ai` are the same command with the same saved login. AVOIN keeps `/ai` in Chat, its settings,
+and the name shown at sign-in (`assistant_name`). BEAM Audio's own web page still offers no assistant.
+
+Checked with both unit suites, the live tool test, both commands and web routes against a running
+Device while signed out, and the calls packaged for the Mac and iPhone runtimes. Not tried: a sign-in
+or an answered question, Windows, Linux and Android packages, and the built apps.

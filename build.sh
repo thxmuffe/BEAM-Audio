@@ -95,6 +95,7 @@ fi
 if [ "$TARGET" = all ] || [ "$TARGET" = mac ]; then
   # Audio runs in the native engine under Erlang control.
   bash "$ROOT/scripts/platforms/macOS/build-engine.sh"
+  bash "$ROOT/scripts/platforms/macOS/build-keychain.sh"
 fi
 if [ "$TARGET" = all ] || [ "$TARGET" = ios ]; then
   python3 "$ROOT/scripts/platforms/iOS/prepare-runtime.py" --target device

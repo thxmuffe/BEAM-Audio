@@ -15,7 +15,7 @@ artifacts live under each repository's `builds/` directory.
 The source and test trees are grouped by responsibility. Apps combines
 Audio and Swarm into one OTP application. Audio can call Swarm. Neither
 library calls Apps. Website builds independently and shares the public
-styles with the web client. The product and its assistant live in AVOIN.
+styles with the web client. The product lives in AVOIN.
 
 The [dependency check](../tests/Swarm/control/dependency-check.escript)
 uses each module's location. It rejects upward calls. An application can
@@ -35,6 +35,7 @@ supply implementations through the application environment, including
 | `src/Swarm/` and `api/` | api | Device supervision, handles, command catalogue and network commands |
 | `src/Audio/playback/` | playback | Audio workers, combined Device state and configuration policy. The reports folder adds playback data to network measurements. |
 | `src/Apps/`, `bridge/` and `cli/` | edge | OTP application, Device command providers, platform bindings, local sockets and CLI |
+| `src/Apps/assistant/` | edge | `/ai` on the command line and the AI code that products share |
 | `src/Apps/webapp/` | web | Independently built local HTTP bridge and basic web client |
 | `src/Apps/styles/` | assets | Shared artwork and styles |
 | `src/Website/` | site | Static pages, public manual, search and documentation generation |
@@ -42,7 +43,7 @@ supply implementations through the application environment, including
 | `services/reception/` | service | Independently deployed introduction and routing service |
 | `tests/{Audio,Swarm,Apps,Website}/` | tests | EUnit in each runtime layer's unit folder. Shared CLI fixture in `tests/Apps/control/`. |
 | `scripts/` | tools | Repository build, packaging and test commands |
-| Sibling AVOIN | product | Native apps, full web UI, assistant, MCP, branding and packaging |
+| Sibling AVOIN | product | Native apps, full web UI, `/ai` in Chat, MCP, branding and packaging |
 
 Build outputs go to `builds/Audio/` for native executables,
 `builds/Swarm/Reception/` for Reception, `builds/Apps/{CLI,webapp}/` for

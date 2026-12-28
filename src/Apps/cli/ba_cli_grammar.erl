@@ -17,6 +17,9 @@ verbs() -> ?VERBS++application:get_env(ba_device,cli_verbs,[]).
 %% --device is short for --devicename.
 normalize(Args) -> normal([case A of "--device" -> "--devicename";_ -> A end || A <- Args]).
 normal([]) -> ["status"];
+%% A question keeps its words as typed.
+normal(["/ai"|Rest]) -> ["ai"|Rest];
+normal(["ai"|_]=Args) -> Args;
 normal(["help"|Rest]) -> normal(Rest++["--help"]);
 normal([Word|_]=Args) ->
     case maps:is_key(Word,application:get_env(ba_device,cli_commands,#{})) andalso not lists:member(Word,verbs()) of
@@ -231,6 +234,9 @@ help(Response,Calibration) ->
     "Calibrate:\n"++Calibration++
     "  beamaudio measure clock_sync     how well every Device knows the shared time\n"
     "\n"
+    "Ask an AI, in private:\n"
+    "  beamaudio /ai login              sign in to ChatGPT\n"
+    "  beamaudio /ai QUESTION           for example \"Why did the speaker stop?\"\n\n"
     "Options many verbs take:\n"
     "  --device NAME  --select /REGEX/ (Devices by name)  --json  --yes  --timeout 30s\n"
     "`beamaudio --version` prints this BEAM Audio's version.\n"

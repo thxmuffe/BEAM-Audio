@@ -25,6 +25,7 @@ boot() ->
             false -> os:putenv("BA_AUDIO_ENGINE",ba_audio_engine:program(filename:join(Root,"builds")));_ -> ok
         end,
         ok=application:load(ba_device),
+        ok=application:set_env(ba_device,cli_root,Root),
         ok=swarm_device_state:configure(#{platform => case os:type() of {win32,_} -> windows;_ -> mac end}),
         case maps:get(<<"observer">>,C,false) of
             true -> application:set_env(ba_device,audio_automation,false),application:set_env(ba_device,session_observer,true);

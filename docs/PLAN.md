@@ -9,7 +9,7 @@ can ask one peer or the whole swarm (step 2), and answers spread out over time.
 Every whole-swarm question now goes through it.
 
 The [layout](BUILDING.md#where-things-live) now separates Swarm, Audio,
-Apps and Website. AVOIN supplies the assistant and MCP adapter.
+Apps and Website. AVOIN supplies `/ai` in Chat and the MCP adapter.
 Rebuild both repositories and check the apps manually first. Then run
 regressions and compare [shared and separate VMs](#multiple-devices-in-one-beam-vm).
 
