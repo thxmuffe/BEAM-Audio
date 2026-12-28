@@ -11,8 +11,8 @@ Every whole-swarm question now goes through it.
 The core is split into `Audio_src/` and `Swarm_src/` ([layout](BUILDING.md#where-things-live)).
 [Swarm has no static calls to Audio](#removing-swarm-dependencies-on-audio).
 The combined application still supplies its workers, gossip owners and
-providers. Next, compile Swarm without Audio and exercise two peers with
-a network-only configuration.
+providers. The isolated build and local checks passed. Next, design the
+Swarm handle for independent Devices in one BEAM VM.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.
@@ -57,8 +57,8 @@ after each step. Count module pairs, not individual call sites.
 6. **Done.** Keep the combined CLI and isolate generic networking commands.
 7. **Done.** Separate application startup, supervision and teardown. Check configured
    gossip owners, registered workers and shutdown order outside static xref.
-8. Compile without Audio, then run two silent peers through discovery, join,
-   request/reply, recovery and leave. Verify a non-audio request independently.
+8. **Local check done.** Compile without Audio and test basic operations.
+   Defer peer discovery and recovery checks until the multi-Device work.
 
 ## Core validation still open
 

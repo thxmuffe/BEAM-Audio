@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Isolated Swarm check
+
+Compiled 105 Swarm runtime modules with `erlc -Werror` into a temporary
+directory, compiling behaviour definitions first. Used the existing generated
+manual header. Excluded the separately built webapp. A fresh VM with OTP
+and these modules, without `ba_device.app` or Audio, passed 11 invitation,
+request and return-route tests. Two scoped `swarm_reads` workers registered
+separately and stopping one left the other alive. No full Device startup,
+peer connection or hardware test.
+
 ## Application lifecycle
 
 The [BEAM Audio application](../Audio_src/ba_device.app.src) supplies the
