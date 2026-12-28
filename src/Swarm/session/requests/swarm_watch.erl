@@ -1,7 +1,7 @@
 %% The graph Watch: a standing request (DESIGN section 4, open points 4 and 11). A Device answers
 %% it until its lease ends and keeps nothing else; an asker renews its Watch while somebody keeps
 %% asking. Every Device reports its graph each interval, and the asker keeps the newest report of
-%% each where anybody can read it. The delay Watch is swarm_delay_watch.
+%% each where anybody can read it. The delay Watch is ba_delay_watch.
 -module(swarm_watch).
 -behaviour(gen_server).
 -export([start_link/0,valid/1,watched/3,answer/4,ask/3,rows/1,renew/5]).

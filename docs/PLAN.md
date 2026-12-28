@@ -5,7 +5,7 @@
 The current priority is [Device extraction](#device-extraction). The
 [first review](DEVICE.md) maps the existing code and compares established
 models. The [local API](../src/Device/README.md) now supports per-Device
-command providers. Next, compose Audio as a Device application.
+command providers. Next, verify Solfeggio through the Device interface.
 
 Keep the [phone retry check](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
 and [shared versus separate VM comparison](#multiple-devices-in-one-beam-vm)
@@ -26,9 +26,9 @@ open. Product plans remain in AVOIN under `docs/internal/PLAN.md`.
      Device workers while preserving the OTP restart and shutdown order.
    - **Done.** Separate [rights and consent](DEVICE.md#membership-rights-and-local-consent)
      from audio resource policy. Keep the existing Swarm record and token owners.
-5. **Next.** Compose Audio as a Device application. Move playback policy and resource
-   vocabulary out of Swarm. Preserve the native media path.
-6. Verify Solfeggio through the interface, including participant-only Devices.
+5. **Done.** [Audio as a Device application](DEVICE.md#audio-as-a-device-application)
+   owns response time, emergency silence and broadcast consent across Sessions.
+6. **Next.** Verify Solfeggio through the interface, including participant-only Devices.
 7. Extend the [simulated refrigerator](../src/Device/README.md) with a
    supervised provider once the worker lifecycle is available.
 8. Specify capability discovery and version negotiation separately from rights.

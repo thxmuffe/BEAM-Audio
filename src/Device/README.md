@@ -5,6 +5,14 @@ providers. These Devices use the existing Swarm host and have no audio workers.
 An application using the default Device can inspect and invoke its installed
 providers with the handle `default`. The application owns that Device's lifetime.
 
+## Audio
+
+The default BEAM Audio application selects [ba_audio_api](../Apps/bridge/ba_audio_api.erl)
+at startup. Its `children/0` starts the audio worker after Reception.
+Use the [application configuration](../ba_device.app.src) for the full set of
+Session workers, policies and gossip owners. The shared CLI selects
+`ba_audio_api:silent_components/0` to follow Session settings without playback.
+
 ## A simulated refrigerator
 
 Put this module on the Erlang code path alongside the compiled core.

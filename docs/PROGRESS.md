@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Audio as a Device application
+
+The Audio command provider now supplies its Device worker. Audio owns
+response selection, delay watching, silence and broadcast inheritance.
+Swarm keeps the Session process, signed transport and consent tokens.
+AVOIN uses the renamed response setting module. Native media is unchanged.
+
+All 146 focused core tests passed, plus three standalone Swarm tests and
+13 AVOIN response policy tests. After centralizing silent CLI composition,
+the expanded Device policy test passed separately. The dependency check
+found no upward calls across 186 modules. The sandbox denied mDNS startup.
+No hardware playback, network discovery or large regression run was verified.
+
 ## Membership rights and local consent
 
 Moved public rights and approval commands into Device and audio resource

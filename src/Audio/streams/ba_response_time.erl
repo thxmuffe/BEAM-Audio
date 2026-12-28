@@ -7,14 +7,14 @@
 %% Each listening Device gossips a batch of delay measurements. Use the
 %% highest fresh listener average and a logarithmic margin for adjustment.
 %% Each Device keeps the measurements. One of those Devices writes
-%% (swarm_response_setting:automatic_writer/2).
+%% (ba_response_setting:automatic_writer/2).
 -module(ba_response_time).
 -behaviour(gen_server).
 -behaviour(swarm_gossip_owners).
 -export([gossip_topic/1,gossip_event/1]).
 -export([start_link/0,current/0,presentation/1,clock_status/0,view/0,delay_reports/0,own_timing/0,playback_states/0,set/1,setting/0,adjust_response_time/2,activity/3,remote_playback/2,forget_playback/1,reported/2,network_changed/0]).
 -export([forget_peer/1]).
-%% Delay summaries (DESIGN open point 10) travel by swarm_delay_watch; this module decides what a delay means.
+%% Delay summaries (DESIGN open point 10) travel by ba_delay_watch; this module decides what a delay means.
 -define(TICK_MS,1000).
 -define(DELAYS_MS,10000).
 -ifdef(TEST).
@@ -129,7 +129,7 @@ adjust_response_time(Ms,Revision) ->
 
 %% From gossip: another Device's observed delay.
 reported(Author,Body) -> cast({reported,Author,Body}).
-%% A neighbour's summary of the listeners below it (swarm_delay_watch passes it on); a neighbour's path closed.
+%% A neighbour's summary of the listeners below it (ba_delay_watch passes it on); a neighbour's path closed.
 forget_peer(Peer) -> cast({forget_peer,Peer}).
 activity(Known,Playing,Failed) -> cast({activity,self(),Known,Playing,Failed}).
 remote_playback(Device,Body) -> cast({remote_playback,Device,Body}).
@@ -140,7 +140,7 @@ cast(Message) -> gen_server:cast(swarm_session_scope:ref(?MODULE),Message).
 
 init([]) ->
     swarm_session_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
-    %% The Session publishes its setting (swarm_response_setting); membership
+    %% The Session publishes its setting (ba_response_setting); membership
     %% starts first and may have published it already.
     _=swarm_published_state:subscribe(response_control),
     {{Ms,Auto,Revision,Ready},Writer,Margin}=gen_server:call(swarm_session_scope:ref(swarm_session),response_control),
@@ -210,7 +210,7 @@ handle_cast(_,S) -> {noreply,S}.
 
 handle_info({timeout,Timer,response_analysis},#{analysis := {Phase,Timer,Started}}=S) ->
     {noreply,save(update_policy({timeout,Phase,Started},S#{analysis := undefined}))};
-%% A delay summary the Watch passes on (swarm_delay_watch:want_delays/0).
+%% A delay summary the Watch passes on (ba_delay_watch:want_delays/0).
 handle_info({folded,Child,Summary},S) -> handle_cast({folded,Child,Summary},S);
 handle_info({published_state,_,response_control,_},S) ->
     case swarm_published_state:read(response_control) of
@@ -224,7 +224,7 @@ handle_info(recalculate,S) ->
 handle_info(tick,S) ->
     erlang:send_after(?TICK_MS,self(),tick),
     {noreply,Next}=check_writer(S),
-    [swarm_delay_watch:want_delays() || maps:get(writer,Next),maps:get(automatic,Next),maps:get(ready,Next)],
+    [ba_delay_watch:want_delays() || maps:get(writer,Next),maps:get(automatic,Next),maps:get(ready,Next)],
     {noreply,publish_delays(Next)};
 handle_info({trickle,Ref},#{timer := {Ref,_},trickle := T}=S) ->
     {Action,Next}=swarm_trickle:fire(T,now_ms()),
@@ -250,7 +250,7 @@ handle_info(_,S) -> {noreply,S}.
 
 %% Who writes changes as Devices come and go, without a new setting.
 check_writer(#{self := Self,writer := Writer}=S) ->
-    case swarm_response_setting:writer(Self,swarm_session:published_privileges()) of
+    case ba_response_setting:writer(Self,swarm_session:published_privileges()) of
         Writer -> {noreply,S};
         Now ->
             #{offset_ms := Ms,automatic := Auto,revision := Revision,ready := Ready}=S,
@@ -280,7 +280,7 @@ local_playback(Known,Active,Failed,#{active := Old,started := Previous,failed :=
 %% ---- Reporting (Trickle) -------------------------------------------------------
 %% One timer per listening Device, from its first playback to its last.
 start_reporting(S) ->
-    Initial=case maps:get(offset_ms,S)=:=swarm_response_setting:default() of true -> calibration_reports(S);false -> S end,
+    Initial=case maps:get(offset_ms,S)=:=ba_response_setting:default() of true -> calibration_reports(S);false -> S end,
     schedule(Initial#{trickle := swarm_trickle:new(?IMIN_MS,?IMAX_MS,1,now_ms())}).
 calibration_reports(#{automatic := true}=S) ->
     maps:remove(last_sent,S#{calibration_until => now_ms()+?CALIBRATION_MS});
@@ -288,11 +288,11 @@ calibration_reports(S) -> S#{calibration_until => undefined}.
 %% Every listener says its latest delay at once; the writer calculates from them.
 recalculate(S) ->
     erlang:send_after(?GATHER_MS,self(),recalculate),
-    [swarm_delay_watch:want_delays() || maps:get(writer,S),maps:get(ready,S)],
+    [ba_delay_watch:want_delays() || maps:get(writer,S),maps:get(ready,S)],
     share_latest(calibration_reports(cancel_analysis(S#{following => gathering}))).
 share_latest(#{active := [_|_],self := Self,observations := #{entries := Entries}}=S) when is_map_key(Self,Entries) ->
     #{count := Count,sum := Sum}=maps:get(Self,Entries),
-    swarm_delay_watch:report(Count,Sum),
+    ba_delay_watch:report(Count,Sum),
     S#{last_sent => {Sum/Count,now_ms(),1}};
 share_latest(S) -> S.
 stop(#{timer := Timer}=S) ->
@@ -358,7 +358,7 @@ publish_batch({Count,Sum},S) ->
     Next=case Send of
         true ->
             Sent=case maps:get(last_sent,S,undefined) of undefined -> 1;{_,_,N0} -> N0+1 end,
-            swarm_delay_watch:report(Count,Sum),
+            ba_delay_watch:report(Count,Sum),
             S#{last_sent => {Mean,Now,Sent}};
         false -> S
     end,
@@ -403,7 +403,7 @@ adjust(S) -> update_policy(sample,S).
 
 update_policy(_,#{following := gathering}=S) -> S;
 update_policy(Event,#{writer := true,automatic := true,ready := true,observations := Obs}=S) ->
-    case swarm_response_setting:controller() of
+    case ba_response_setting:controller() of
         undefined -> cancel_analysis(S);
         Module ->
             Now=now_utc(),
@@ -453,7 +453,7 @@ estimate(Window,#{observations := Observations}=S) ->
 target(Mean,Percent) ->
     Delay=Mean/1000000,
     Margin=300*math:log(1+Delay/200)*Percent/100,
-    min(swarm_response_setting:max_ms(),max(Percent,round(Delay+Margin))).
+    min(ba_response_setting:max_ms(),max(Percent,round(Delay+Margin))).
 
 effective_offset(#{requested := undefined,offset_ms := Offset}) -> Offset;
 effective_offset(#{requested := Offset}) -> Offset.

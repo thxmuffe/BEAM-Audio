@@ -54,7 +54,7 @@ age_meter(Row,Elapsed) ->
     end.
 
 init([]) ->
-    [_=swarm_published_state:subscribe(K) || K <- [audio_changed,audio_input_changed,swarm_exclusions_view]],
+    [_=swarm_published_state:subscribe(K) || K <- [audio_changed,session_consent_changed,audio_input_changed,membership_changed,swarm_exclusions_view]],
     _=swarm_published_state:open(ba_audio_handler_state),
     _=swarm_published_state:open(ba_audio_control_state),
     case swarm_settings:app(audio_automation,false) of true -> self() ! audio_worker;false -> ok end,
@@ -133,9 +133,9 @@ handle_cast({follow_volume,#{round := Round}=Request},S) ->
     {noreply,S#{volume_request => Request#{tries => 0,until => erlang:monotonic_time(millisecond)+3600000}}};
 handle_cast(_,S) -> {noreply,S}.
 
-handle_info({published_state,_,Key,_},#{audio_worker := P}=S) when Key=:=audio_changed;Key=:=swarm_exclusions_view ->
+handle_info({published_state,_,Key,_},#{audio_worker := P}=S) when Key=:=session_consent_changed;Key=:=audio_changed;Key=:=swarm_exclusions_view ->
     ba_audio_worker:changed(P),{noreply,changed(S)};
-handle_info({published_state,_,audio_input_changed,_},#{audio_worker := P}=S) ->
+handle_info({published_state,_,Key,_},#{audio_worker := P}=S) when Key=:=audio_input_changed;Key=:=membership_changed ->
     ba_audio_worker:input_changed(P),{noreply,S};
 handle_info({published_state,_,_,_},S) -> {noreply,S};
 handle_info({audio_observation,P,View,{Diagnostics,Trace,DiagnosticsAt}},S) ->

@@ -7,9 +7,9 @@ selection_test() ->
     {ok,Host}=swarm_devices:start_link(),unlink(Host),
     try
         {ok,Plain}=device:start(#{name => <<"Plain">>}),
-        {ok,Audio}=swarm_device:start(#{name => <<"Audio">>},
-            #{command_api => device_api,resource_policy => ba_audio_policy}),
+        {ok,Audio}=swarm_device:start(#{name => <<"Audio">>},ba_audio_api:silent_components()),
         swarm_device:run(Plain,fun() ->
+            ?assertError({unknown_topic,<<"response_setting">>},swarm_gossip_owners:definition(<<"response_setting">>)),
             ?assertEqual([<<"ban">>,<<"grant">>],swarm_privileges:creator()),
             ?assert(swarm_privileges:valid([<<"on_air">>])),
             ?assertEqual({error,unsupported_right},device_rights:request(on_air)),
@@ -31,6 +31,8 @@ selection_test() ->
                      #{<<"key">> => <<"calibration">>,<<"value">> => <<"no">>})),
         swarm_device:run(Audio,fun() ->
             ?assertEqual([<<"ban">>,<<"grant">>,<<"on_air">>],swarm_privileges:creator()),
+            ?assertMatch(#{kind := response_setting},swarm_gossip_owners:definition(<<"response_setting">>)),
+            ?assertMatch(#{kind := silence,lifetime := 10000},swarm_gossip_owners:definition(<<"silence:all">>)),
             ?assertEqual(skip,ba_audio_policy:calibration_role()),
             ?assertNot(ba_audio_policy:allowed(broadcast)),
             ?assertEqual(undefined,swarm_device_scope:where(ba_audio_device))

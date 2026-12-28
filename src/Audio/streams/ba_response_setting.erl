@@ -1,7 +1,7 @@
 %% The Session's Response time as a setting: the values a Device holding
 %% on_air or grant may choose (`response_setting`, a Session record).
 %% A build may include the automatic response policy.
--module(swarm_response_setting).
+-module(ba_response_setting).
 -export([default/0,max_ms/0,valid/1,selection/1,valid_selection/1,margin_percent/1,valid_margin/1]).
 -export([setting/1,control/1,select/2,apply_adjustment/3,session_changed/1,may_set/1,controller/0,writer/2,automatic_writer/2]).
 -define(MAX_MS,10000).
@@ -49,7 +49,7 @@ margin(S) ->
 setting(#{state := State}=S) ->
     case swarm_session_records:setting(<<"response_setting">>,S) of
         {Rev,#{<<"response_ms">> := Ms,<<"automatic">> := Auto}} -> {Ms,Auto,Rev,State=:=authorized};
-        undefined -> {swarm_response_setting:default(),true,0,State=:=authorized}
+        undefined -> {ba_response_setting:default(),true,0,State=:=authorized}
     end.
 %% Whether a Device with these privileges may set the Response time.
 may_set(Held) -> swarm_privileges:has(grant,Held) orelse swarm_privileges:has(on_air,Held).
@@ -59,9 +59,9 @@ response_change(#{<<"selection">> := Selection},#{held := Held}=S) ->
     case may_set(Held) of
         false -> {error,forbidden};
         true ->
-            case swarm_response_setting:selection(Selection) of
+            case ba_response_setting:selection(Selection) of
                 %% Only the parameter changes here; ba_response_time calculates the new value from the known delays.
-                {automatic,_}=Mode -> {Current,_,_,_}=setting(S),{Current,true,swarm_response_setting:margin_percent(Mode)};
+                {automatic,_}=Mode -> {Current,_,_,_}=setting(S),{Current,true,ba_response_setting:margin_percent(Mode)};
                 Ms when is_integer(Ms) -> {Ms,false,100};
                 Error -> Error
             end
@@ -70,7 +70,7 @@ response_change(#{<<"selection">> := Selection},#{held := Held}=S) ->
 response_change(#{<<"response_ms">> := Ms},S) ->
     case setting(S) of
         {Current,false,_,_} -> {Current,false,100};
-        _ -> case swarm_response_setting:valid(Ms) of ok -> {Ms,true,margin(S)};Error -> Error end
+        _ -> case ba_response_setting:valid(Ms) of ok -> {Ms,true,margin(S)};Error -> Error end
     end.
 select(Request,#{state := authorized}=S) ->
     {Current,Auto,_,_} = setting(S),
@@ -83,7 +83,7 @@ select(Request,#{state := authorized}=S) ->
         {Ms,Automatic,Percent} ->
             %% Plain automatic carries no margin, so other records keep the older two-key shape.
             Body=#{<<"response_ms">> => Ms,<<"automatic">> => Automatic},
-            Next=swarm_session_records:write(<<"response_setting">>,case Percent of 100 -> Body;_ -> Body#{<<"margin">> => Percent} end,S),
+            Next=swarm_session_records:write_revisioned(<<"response_setting">>,case Percent of 100 -> Body;_ -> Body#{<<"margin">> => Percent} end,S),
             session_changed(Next),
             {ok,Next}
     end;

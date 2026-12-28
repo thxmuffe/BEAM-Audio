@@ -101,7 +101,8 @@ repair(offer,Ids,Peer,#{river_fp := Index}=S) when byte_size(Ids)=<1024 ->
     end;
 %% A neighbour's delay summary (swarm_fold), for the Watch this Device answered through it.
 repair(fold,Data,Peer,S) when byte_size(Data)=<256 ->
-    try swarm_delay_watch:folded(Peer,swarm_fold:from_wire(swarm_cose:decode(Data))) catch _:_ -> ok end,S;
+    try Policy=swarm_settings:component(session_policy),
+        Policy:folded(Peer,swarm_fold:from_wire(swarm_cose:decode(Data))) catch _:_ -> ok end,S;
 %% Whoever asks for a record is a neighbour its author's records must reach in full.
 repair(want,Ids,Peer,#{tree := Tree,river_packets := Packets,river_fp := Index}=S) when byte_size(Ids)=<128 ->
     Now=utc(),

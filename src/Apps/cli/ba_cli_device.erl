@@ -43,7 +43,7 @@ boot() ->
             error -> ok
         end,
         Public=maps:without([<<"invitation">>],C),
-        Features=[automatic_response || swarm_response_setting:controller()=/=undefined]++
+        Features=[automatic_response || ba_response_setting:controller()=/=undefined]++
                  [calibration_rounds || ba_calibration:controller()=/=none],
         Config=Public#{features => Features,root => Root,dir => Dir,startup_error => maps:get(<<"error">>,Startup,null)},
         {ok,_}=supervisor:start_child(swarm_device_sup,swarm_cli_device:child_spec(Config)),

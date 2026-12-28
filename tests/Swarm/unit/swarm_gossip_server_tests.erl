@@ -454,7 +454,7 @@ silence_is_live_and_delivered_once_test() ->
         ?assertEqual({silence,Author,<<"all">>},session_event()),
         _=river(<<"C">>,Packet,S1),
         ?assertEqual(none,session_event()),
-        ?assertEqual({error,invalid_silence_target},swarm_session:silence(<<"other">>))
+        ?assertEqual({error,invalid_silence_target},ba_session_policy:silence(<<"other">>))
     end).
 
 inspector_reads_broadcast_without_stream_host_test() ->

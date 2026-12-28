@@ -124,7 +124,7 @@ Paths below are relative to [src](../src/). The last column is a proposal.
 | Commands and state | Device/device_api, Swarm/api/swarm_device_api, device/swarm_device_state, Audio/playback/ba_device_state | Device assembles providers. Swarm supplies the network view. Audio supplies playback state. |
 | Rights | Device/device_rights, Swarm/session/requests/swarm_privileges, swarm_session | Device owns per-membership rights, requests and answers. Swarm transports their signed records. Audio declares on_air. |
 | Local consent | Device/device_consent, Audio/io/ba_audio_policy, Swarm/base/configuration/swarm_device_config | Device owns approval, expiry and revocation. Audio maps playback, recording and calibration to resources. |
-| Media policy | Swarm/session/swarm_response_setting, swarm_session, swarm_chat | Audio owns response time, broadcast and silence rules and their messages. Preserve existing wire topics. |
+| Media policy | Audio/streams/ba_session_policy, ba_response_setting, ba_delay_watch | Audio owns response time, broadcast and silence rules and their messages. Preserve existing wire topics. |
 | Hardware | Audio/engine, Audio/native, Audio/playback | A provider owns its hardware. Audio keeps all media in native code. Device supervises the provider and mediates access. |
 | Presentation | Apps/cli, Apps/bridge and product UI | Apps expose the supported operations to each caller. A product supplies its own commands and help. |
 
@@ -163,8 +163,7 @@ Neither root owns the other.
    workers through [swarm_session_runtime_sup](../src/Swarm/session/swarm_session_runtime_sup.erl).
 2. [swarm_device:start/1](../src/Swarm/swarm_device.erl) starts a supervised
    child with an empty override map. The shared CLI instead calls
-   [start_in/3](../src/Apps/cli/ba_cli_shared.erl) with report, private read
-   and payload providers. The supervisor merges them into
+   [start_in/3](../src/Apps/cli/ba_cli_shared.erl) with the silent Audio configuration. The supervisor merges them into
    [network defaults](../src/Swarm/swarm_devices.erl).
 3. Both paths validate the selected providers against the same built-in
    command table. Both start configured workers after Reception, followed
@@ -255,8 +254,31 @@ when creating a swarm. An Audio creator also starts with on_air. An audio
 right does not grant recording consent. Microphone publication still does
 not require on_air. The stream host checks publication independently.
 
+## Audio as a Device application
+
+The first command provider [ba_audio_api](../src/Apps/bridge/ba_audio_api.erl)
+supplies the Device worker through `children/0`. Session workers still start
+at the ordered boundaries in [ba_device.app.src](../src/ba_device.app.src).
+The shared CLI uses `silent_components/0` for inspection, Session settings
+and alarms without opening hardware or running the playback controller.
+
+[ba_session_policy](../src/Audio/streams/ba_session_policy.erl) handles
+response time and emergency silence in the existing Session process. It
+also owns their gossip topics. Swarm signs, stores and delivers records.
+Audio chooses the response writer and checks revisions before adjustment.
+The delay Watch now lives in Audio. Swarm transports folded summaries.
+
+Audio decides whether a newly active Session follows a broadcast in another
+Session of the same Device. Each Session still requires its own on-air
+right. The join process replaces the affected consent token before
+notifying subscribers. Tokens stay local. The membership view reports held
+rights and contacts, and Audio interprets the on-air right.
+
+Standalone Swarm uses [swarm_session_policy](../src/Swarm/session/swarm_session_policy.erl)
+with no application operations or initial consent. The rights vocabulary
+on the wire remains compatible.
+
 ## Next extraction
 
-Compose Audio as a Device application. Move the remaining response-time
-and silence rules out of Swarm, keeping wire topics, signed messages and
-native media handling stable.
+Verify Solfeggio through the Device interface, including Devices that only
+participate in another Device's round.

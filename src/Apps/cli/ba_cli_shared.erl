@@ -82,11 +82,7 @@ start(Name,Instance,Root) ->
     {ok,B}=file:read_file(Launch),
     #{<<"instance">> := Instance,<<"name">> := Name}=C=json:decode(B),
     ok=ba_cli_store:remove(Launch),
-    %% Reuse the app's inspection policy and graph format. Reports query
-    %% the payload provider for an existing engine without starting one.
-    Providers=maps:from_list([{K,swarm_settings:component(K)} ||
-                              K <- [session_reports,private_reads,stream_payload,resource_policy]]),
-    {ok,D}=swarm_device:start_in(Name,Dir,Providers#{command_api => device_api}),
+    {ok,D}=swarm_device:start_in(Name,Dir,ba_audio_api:silent_components()),
     try swarm_device:run(D,fun() ->
         Reply=case ba_cli_device:startup_session(C) of
             undefined -> #{};

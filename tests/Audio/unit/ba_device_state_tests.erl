@@ -123,7 +123,7 @@ combined_snapshot_preserves_network_rows_test() ->
                 ok=swarm_published_state:open(Key),
                 swarm_local_graph:publish(Key,Value,Value)
             end,
-            Publish(swarm_join_state,#{state => active,broadcast => true}),
+            Publish(swarm_join_state,#{state => active,consent => #{broadcast => true}}),
             Publish(swarm_membership_state,#{status => #{state => authorized,members => [Self]},privileges => #{}}),
             #{devices := [Peer]}=swarm_device_state:network(),
             View=swarm_device_state:application_snapshot(),

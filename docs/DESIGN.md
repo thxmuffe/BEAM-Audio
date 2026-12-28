@@ -604,7 +604,7 @@ swarm_device_sup                     rest_for_one: later children depend on earl
 │  │        ├─ swarm_device_facts
 │  │        ├─ swarm_collection   bounded collections
 │  │        ├─ swarm_watch        the graph Watch
-│  │        ├─ swarm_delay_watch     delays for the Response time
+│  │        ├─ ba_delay_watch     delays for the Response time
 │  │        ├─ swarm_direct_path  paths to neighbours
 │  │        ├─ ba_playback_control
 │  │        ├─ ba_response_time   Response time measurement and policy
@@ -893,7 +893,7 @@ timing metadata and bounded results cross into Erlang.
    reports that matter most come least); needs measuring. Delta reports (the counters differ every
    time, so little is saved). Who may ask: any member, as today, because the report is already public
    to members.
-   **As built (`swarm_watch`; the delay Watch moved to `swarm_delay_watch` on 2026-12-25).** One process under the Session holds both ends; it is the first user of
+   **As built (`swarm_watch`; the delay Watch moved to `ba_delay_watch` on 2026-12-25).** One process under the Session holds both ends; it is the first user of
    the pattern in section 4, and the delays (point 10) are to be its second.
    - **Route.** `reply_via` is now chosen by a topic flag (`route`) in `swarm_gossip_record`, not by the
      name `collect_request:`; `watch_graph:` and `collect_request:` carry it. A Watch's answers need
@@ -1062,7 +1062,7 @@ timing metadata and bounded results cross into Erlang.
     path; the saving in code is mostly in `swarm_observations`, not in the move, and is to be measured
     after it, not promised; `collect_answer:` should adopt it only if that makes `swarm_collection`
     shorter.
-    **As built** (since 2026-12-25 in a process of its own, `swarm_delay_watch`)**.** `swarm_watch` held the delay Watch next to the graph Watch (open point 4), in one process with one
+    **As built** (since 2026-12-25 in a process of its own, `ba_delay_watch`)**.** `swarm_watch` held the delay Watch next to the graph Watch (open point 4), in one process with one
     tick a second. It owns the lease and the parent (`watch`), the grant check, the Device's own part (`share`),
     the parts from below (`children`), forgetting stale ones, forgetting a neighbour whose path closed, sending
     up once a second only when something changed, and the writer's renewal (`want_delays/0`, renewed when half
@@ -1151,7 +1151,7 @@ timing metadata and bounded results cross into Erlang.
     |---|---|---|
     | Device (main) | Neighbour searches and path setup, presence, bans, `kept:` observations, and reads of what a Device itself is: state, capabilities, logs | `swarm_gossip`, `swarm_session`, `swarm_reads` |
     | Chat | Chat lines | `swarm_chat` |
-    | Session | What everyone follows: rights and wishes for them, Response time and its delays, Session name, silence, the volume, calibration, requests to every Device to change its settings | `swarm_session`, `ba_response_time`, `swarm_delay_watch`, `avoin_calibration_results`, the Device Handler |
+    | Session | What everyone follows: rights and wishes for them, Response time and its delays, Session name, silence, the volume, calibration, requests to every Device to change its settings | `swarm_session`, `ba_response_time`, `ba_delay_watch`, `avoin_calibration_results`, the Device Handler |
     | Streams | Publications, stream setup, rating | `ba_stream_host` |
     | Graph | Watches, collections and their answers, and reads of measured histories | `swarm_watch`, `swarm_collection`, `swarm_reads` |
     | Playback | Playback steps and results | `ba_playback_control` |

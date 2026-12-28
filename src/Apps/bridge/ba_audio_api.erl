@@ -2,7 +2,23 @@
 %% enforces the declared vocabulary and attaches snapshots and request IDs.
 -module(ba_audio_api).
 -behaviour(device_api).
+-export([children/0,silent_components/0]).
 -export([commands/0,command/2,readiness/1,readiness/2]).
+
+children() -> [#{id => ba_audio_device,start => {ba_audio_device,start_link,[]}}].
+
+%% Reuse the app's inspection policy and graph format. Reports query
+%% the payload provider for an existing engine without starting one.
+silent_components() ->
+    Providers=maps:from_list([{K,swarm_settings:component(K)} ||
+                              K <- [session_reports,private_reads,stream_payload,resource_policy,session_policy]]),
+    %% Keep Session settings and alarms without starting the playback workers.
+    #{gossip_lanes := Lanes}=swarm_devices:components(),
+    Shared=[case Lane of
+        {swarm_session_lane,Worker,Owners} -> {swarm_session_lane,Worker,[maps:get(session_policy,Providers)|Owners]};
+        _ -> Lane
+    end || Lane <- Lanes],
+    Providers#{gossip_lanes => Shared,command_api => device_api}.
 
 %% What the user allows, and everything that has a policy (always, ask or no).
 -define(CAPABILITIES,[speaker,microphone,broadcast,inspect,calibrate_speaker,calibrate_microphone]).
@@ -115,7 +131,7 @@ command(offset,#{<<"ack_only">> := true,<<"offset_ms">> := Offset}) ->
 %% This Device's audio (audio_control is answered above)
 %% Live audio actions next to ON AIR; saved like every Device setting.
 %% Pressing either button takes it over: its choice becomes Ask (owner 2026-11-30).
-command(silence,#{<<"target">> := Target}) -> swarm_session:silence(Target);
+command(silence,#{<<"target">> := Target}) -> ba_session_policy:silence(Target);
 command(microphone_live,#{<<"enabled">> := B}) when is_boolean(B) ->
     ok=swarm_device_config:take_control(microphone,B),swarm_settings:put(mic_live,B);
 command(speaker_mute,#{<<"muted">> := B}) when is_boolean(B) ->

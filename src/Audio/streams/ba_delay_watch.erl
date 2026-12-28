@@ -2,7 +2,7 @@
 %% delay goes up the neighbour the request came through, merged with what is below it (swarm_fold),
 %% and the writer is told what arrives. This module does not know what a delay means. It serves
 %% the Response time, so it is on that lane and not on the graph's (swarm_watch).
--module(swarm_delay_watch).
+-module(ba_delay_watch).
 -behaviour(gen_server).
 -behaviour(swarm_gossip_owners).
 -export([gossip_topic/1,gossip_event/1]).
@@ -68,7 +68,7 @@ handle_info(_,S) -> {noreply,S}.
 %% A delay Watch is answered only while its author may set the Response time, a right that may reach this Device after it.
 confirm(#{watch := #{writer := Writer}=Watch}=S) -> S#{watch := Watch#{granted := may_ask(Writer)}};
 confirm(S) -> S.
-may_ask(Device) -> swarm_response_setting:may_set(maps:get(Device,swarm_session:published_privileges(),[])).
+may_ask(Device) -> ba_response_setting:may_set(maps:get(Device,swarm_session:published_privileges(),[])).
 
 parent(#{watch := #{parent := Parent,until := Until,granted := true}}) -> case Until>mono() of true -> Parent;false -> undefined end;
 parent(_) -> undefined.

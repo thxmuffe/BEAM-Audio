@@ -3,26 +3,21 @@
 %% the keys, sign its own join certificate and open the Session's Reception
 %% mailbox; every record and request carries the certificate. There is no
 %% membership list and no signed policy. This one process owns the state;
-%% privileges are in swarm_privileges, the Session's name and Response time in
+%% privileges are in swarm_privileges, the Session's name in
 %% swarm_session_records. Wishes, answers and bans arrive as gossip (swarm_gossip
 %% deliver/1); nothing here waits for another Device.
 -module(swarm_session).
 -behaviour(gen_server).
--export([start_link/0,status/0,published_status/0,published_privileges/0,current/0,audio_view/0,invite/1,silence/1,ban/2,forget/1,resend_chat/0,media_connected/1]).
+-export([start_link/0,status/0,published_status/0,published_privileges/0,current/0,membership_view/0,invite/1,ban/2,forget/1,resend_chat/0,media_connected/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% Shared Session view and persistence, called within this process.
 -export([changed/1,publish/1]).
 start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 status() -> gen_server:call(swarm_session_scope:ref(?MODULE),status).
-audio_view() ->
-    swarm_published_state:get(swarm_membership_state,[audio],{false,unavailable}).
+membership_view() ->
+    swarm_published_state:get(swarm_membership_state,[membership],{[],unavailable}).
 current() -> gen_server:call(swarm_session_scope:ref(?MODULE),current).
 invite(TTL) -> gen_server:call(swarm_session_scope:ref(?MODULE),{invite,TTL}).
-silence(Target) when Target=:= <<"all">>;Target=:= <<"microphones">>;Target=:= <<"broadcasts">> ->
-    gen_server:call(swarm_session_scope:ref(?MODULE),{silence,Target});
-silence(_) -> {error,invalid_silence_target}.
-
-%% Ban (true) or Unban (false) a Device for this Session; needs the ban privilege.
 ban(Device,Banned) -> gen_server:call(swarm_session_scope:ref(?MODULE),{ban,Device,Banned}).
 %% Forget a Device on this Device only: no privilege and no record.
 forget(Device) -> gen_server:call(swarm_session_scope:ref(?MODULE),{forget,Device}).
@@ -33,7 +28,8 @@ init([]) ->
     {Pub,Private} = swarm_authentication:identity(),Id = binary:encode_hex(Pub),
     {ok,Config} = swarm_session_scope:get_env(session_membership),
     _=swarm_published_state:open(swarm_membership_state),
-    _=swarm_published_state:open(response_control),
+    Policy=swarm_settings:component(session_policy),
+    Policy:init(),
     {ok,publish_status(boot(Config,#{id => Id,private => Private,rejected => 0}))}.
 %% Creating writes the permanent link; the creator then participates like anyone.
 boot(#{mode := create,name := Name,receptions := URLs} = Config,#{id := Id} = S) ->
@@ -69,11 +65,11 @@ start(Link,I,Primary,#{id := Id}=S) ->
     ok = swarm_reception:advertise(maps:get(cap,Ready)),
     publish(checkpoint(swarm_privileges:promise_held(Ready))).
 
-handle_call(Request,From,S) -> audio_changed(S,publish_result(S,on_call(Request,From,S))).
-handle_cast(gossip_changed,S) -> audio_changed(S,publish_result(undefined,on_cast(gossip_changed,S)));
+handle_call(Request,From,S) -> membership_changed(S,publish_result(S,on_call(Request,From,S))).
+handle_cast(gossip_changed,S) -> membership_changed(S,publish_result(undefined,on_cast(gossip_changed,S)));
 handle_cast(wishes_changed,S) -> publish_status(S),{noreply,S};
-handle_cast(Request,S) -> audio_changed(S,publish_result(S,on_cast(Request,S))).
-handle_info(Message,S) -> audio_changed(S,publish_result(S,swarm_neighbours:info(Message,S))).
+handle_cast(Request,S) -> membership_changed(S,publish_result(S,on_cast(Request,S))).
+handle_info(Message,S) -> membership_changed(S,publish_result(S,swarm_neighbours:info(Message,S))).
 
 publish_result(Old,{reply,_,Next}=Result) when Old=/=Next -> publish_status(Next),Result;
 publish_result(Old,{noreply,Next}=Result) when Old=/=Next -> publish_status(Next),Result;
@@ -82,7 +78,7 @@ publish_result(_,Result) -> Result.
 publish_status(S) ->
     Status=status_view(S),
     Privileges=maps:get(device_privileges,view(S)),
-    ok=swarm_published_state:publish(swarm_membership_state,#{status => Status,privileges => Privileges,audio => audio_view(S)}),
+    ok=swarm_published_state:publish(swarm_membership_state,#{status => Status,privileges => Privileges,membership => membership_view(S)}),
     S.
 
 published_status() ->
@@ -94,10 +90,10 @@ published_privileges() ->
         _ -> #{}
     end.
 
-audio_changed(S,{reply,_,Next}=Result) -> audio_changed(S,Next),Result;
-audio_changed(S,{noreply,Next}=Result) -> audio_changed(S,Next),Result;
-audio_changed(S,S) -> ok;
-audio_changed(S,Next) ->
+membership_changed(S,{reply,_,Next}=Result) -> membership_changed(S,Next),Result;
+membership_changed(S,{noreply,Next}=Result) -> membership_changed(S,Next),Result;
+membership_changed(S,S) -> ok;
+membership_changed(S,Next) ->
     case maps:get(active,S,undefined)=:=maps:get(active,Next,undefined) of
         true -> ok;
         false -> swarm_published_state:notify(neighbours_changed)
@@ -106,9 +102,9 @@ audio_changed(S,Next) ->
     case {S,Next} of
         {#{state := State,held := Held,encountered := Seen,contacts := Contacts},
          #{state := State,held := Held,encountered := Seen,contacts := Contacts}} -> ok;
-        _ -> case audio_view(S)=:=audio_view(Next) of
+        _ -> case membership_view(S)=:=membership_view(Next) of
             true -> ok;
-            false -> swarm_published_state:notify(audio_input_changed)
+            false -> swarm_published_state:notify(membership_changed)
         end
     end.
 
@@ -121,27 +117,18 @@ status_view(S) ->
         members => swarm_neighbours:known(S),participants => maps:get(present,S),neighbour_discovery => swarm_neighbours:discovery_status(S),
         neighbour_search => swarm_neighbours:search_status(S),rejected => maps:get(rejected,S)}.
 
-audio_view(S) ->
-    OnAir=lists:member(<<"on_air">>,maps:get(held,S)),
+membership_view(S) ->
     Current=case S of
         #{state := authorized,session := Session} -> {ok,Session,contacts(S)};
         _ -> unavailable
     end,
-    {OnAir,Current}.
+    {maps:get(held,S),Current}.
 
 on_call(status,_,S) -> {reply,status_view(S),S};
 on_call(current,_,#{state := authorized} = S) -> {reply,{ok,view(S)},S};
 on_call(current,_,S) -> {reply,{error,maps:get(state,S)},S};
 %% Every participant holds the same permanent link and may share it.
 on_call({invite,_},_,S) -> {reply,{ok,maps:get(link,S)},S};
-on_call({silence,Target},_,S) ->
-    case swarm_privileges:holds(on_air,S) of
-        false -> {reply,{error,on_air_required},S};
-        true ->
-            ok=swarm_gossip:promise(<<"silence:",Target/binary>>,true),
-            silence_local(Target),
-            {reply,ok,S}
-    end;
 %% A ban stands against the Device's permanent ID for the Session; every
 %% Device, the banned one included, acts on the record (on_cast ban_changed).
 on_call({ban,Device,Banned},_,#{id := Id}=S) when is_boolean(Banned) ->
@@ -161,26 +148,14 @@ on_call({decline,Device,Wire},_,S) -> reply(swarm_privileges:decline_in(Device,W
 on_call({change,Held,Device,Wire},_,S) -> reply(swarm_privileges:change_in(Held,Device,Wire,S));
 on_call({grant,Device,Wires},_,S) -> reply(swarm_privileges:set_in(Device,Wires,S));
 %% ---- Session records (swarm_session_records) ------------------------------------------------
-on_call(response_setting,_,S) -> {reply,swarm_response_setting:setting(S),S};
-on_call(response_control,_,S) -> {reply,swarm_response_setting:control(S),S};
 on_call({rename,Name},_,S) -> reply(swarm_session_operations:rename(Name,S));
-on_call({response_time,Request},_,S) -> reply(swarm_response_setting:select(Request,S));
-on_call(_,_,S) -> {reply,{error,unsupported},S}.
+on_call(Request,From,S) ->
+    Policy=swarm_settings:component(session_policy),
+    Policy:handle_call(Request,From,S).
 reply({Reply,S}) -> {reply,Reply,S}.
 
-%% One action, never a saved mute. Revoke capture before waking the workers.
-silence_local(Target) ->
-    [swarm_join:off_air() || Target=/= <<"microphones">>],
-    [swarm_settings:put(mic_live,false) || Target=/= <<"broadcasts">>,swarm_settings:get(mic_live,false)=:=true],
-    swarm_published_state:notify(silence,Target).
-
-on_cast({silence,Author,Target},#{state := authorized}=S) ->
-    [silence_local(Target) || swarm_privileges:has(on_air,swarm_privileges:promised(Author))],
-    {noreply,S};
 %% The chat starts after this process and may miss the first publish.
 on_cast(resend_chat,#{state := authorized}=S) -> chat_view(S),{noreply,S};
-on_cast({automatic_response_time,Ms,Revision},S) ->
-    {noreply,swarm_response_setting:apply_adjustment(Ms,Revision,S)};
 %% From gossip: another Device's wish, an answer about this Device, a ban.
 on_cast({privilege_wish,From,Device,Wire,Rev},#{state := authorized}=S) ->
     Next = swarm_privileges:wished(swarm_privileges:holds(grant,S),Device,Wire,S),
@@ -219,7 +194,9 @@ on_cast({neighbour_callback,Peer,Search,Value},#{state := authorized}=S) ->
     {noreply,swarm_neighbours:callback(Peer,Search,Value,S)};
 on_cast({neighbour,Peer,Join,Decision},#{state := authorized}=S) ->
     {noreply,swarm_neighbours:neighbour(Peer,Join,Decision,S)};
-on_cast(_,S) -> {noreply,S}.
+on_cast(Request,S) ->
+    Policy=swarm_settings:component(session_policy),
+    Policy:handle_cast(Request,S).
 
 %% Banned: this Device leaves, gives up its privileges and forgets the link.
 banned(S0) ->
@@ -252,7 +229,8 @@ publish(#{state := authorized}=S) ->
     swarm_saved_sessions:touch(maps:get(session,S),swarm_session_operations:known_name(S)),
     View = chat_view(S),
     swarm_gossip:view(View),
-    swarm_response_setting:session_changed(S),S;
+    Policy=swarm_settings:component(session_policy),
+    Policy:session_changed(S),S;
 publish(S) -> S.
 chat_view(S) ->
     View = view(S),chat({session_privileges,maps:get(device_privileges,View)}),View.

@@ -3,7 +3,7 @@
 %% Keep the registered name used by scoped callers and process monitors.
 -define(SERVER,swarm_join).
 -behaviour(gen_server).
--export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,ended/1,broadcast/0,broadcast/1,off_air/0,broadcast_token/0]).
+-export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,ended/1,consent_token/1,set_consent/2,revoke/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([disconnect/1,forget_session/1,forget_local/1,published/0]).
 start_link() -> gen_server:start_link(swarm_session_scope:registration(?SERVER),?MODULE,[],[]).
@@ -16,21 +16,9 @@ join(Link) -> join(Link,undefined).
 join(Link,undefined) -> start(#{mode => join,invitation => Link});
 join(Link,Reception) -> start(#{mode => join,invitation => Link,reception => Reception}).
 start(Config) -> gen_server:call(swarm_session_scope:ref(?SERVER),{start,Config},15000).
-broadcast_token() -> gen_server:call(swarm_session_scope:ref(?SERVER),broadcast_token).
-broadcast() -> gen_server:call(swarm_session_scope:ref(?SERVER),broadcast).
-%% On air is the Device's wish, like its microphone and speaker: it applies to every
-%% Session that is on, and one turned on later follows. Each still needs its own right.
-broadcast(B) when is_boolean(B) ->
-    ok=gen_server:call(swarm_session_scope:ref(?SERVER),{broadcast,B}),
-    [gen_server:cast(swarm_session_scope:name(Scope,?SERVER),{broadcast,B})
-     || Scope <- swarm_session_scope:scopes(?SERVER),Scope=/=swarm_session_scope:current()],ok.
-wanted_elsewhere() ->
-    lists:any(fun(Scope) -> swarm_session_scope:run(Scope,fun() ->
-        swarm_published_state:get(swarm_join_state,[broadcast],false) end) end,
-        swarm_session_scope:scopes(?SERVER)--[swarm_session_scope:current()]).
-%% The on-air right was taken or refused (swarm_privileges): stop wanting to be on
-%% air, instead of waiting for the right and going on air again when it returns.
-off_air() -> gen_server:cast(swarm_session_scope:ref(?SERVER),off_air).
+consent_token(Key) -> gen_server:call(swarm_session_scope:ref(?SERVER),{consent_token,Key}).
+set_consent(Key,B) when is_boolean(B) -> gen_server:call(swarm_session_scope:ref(?SERVER),{consent,Key,B}).
+revoke(Key) -> gen_server:cast(swarm_session_scope:ref(?SERVER),{revoke,Key}).
 status() -> gen_server:call(swarm_session_scope:ref(?SERVER),status).
 connection() -> gen_server:call(swarm_session_scope:ref(?SERVER),connection).
 disconnect() -> gen_server:call(swarm_session_scope:ref(?SERVER),disconnect,15000).
@@ -72,13 +60,15 @@ publish_transition(#{state := active},#{state := idle}=Next) ->
 publish_transition(_,Next) -> publish(Next).
 
 publish(S) ->
-    View=maps:merge(connection_details(S),maps:with([state,connection_state,broadcast],S)),
+    View=maps:merge(connection_details(S),maps:with([state,connection_state,consent],S)),
     ok=swarm_published_state:publish(swarm_join_state,View),S.
 
-%% Published before the audio worker is told: it reads the published value.
-set_broadcast(B,S) ->
-    Next=publish(S#{broadcast => B,broadcast_token => make_ref()}),
-    swarm_published_state:notify(audio_changed),Next.
+%% Never publish the token. Replacing consent invalidates earlier work.
+apply_consent(Changes,S) ->
+    Tokens=maps:map(fun(_,_) -> make_ref() end,Changes),
+    Next=publish(S#{consent => maps:merge(maps:get(consent,S,#{}),Changes),
+                    tokens => maps:merge(maps:get(tokens,S,#{}),Tokens)}),
+    swarm_published_state:notify(session_consent_changed),Next.
 
 connection_details(#{remembered := Saved}) when is_map(Saved) ->
     Owner=owner_id(Saved),
@@ -93,10 +83,13 @@ published() ->
         leaving -> maps:merge(swarm_session:published_status(),#{state => leaving});
         idle -> #{state => idle}
     end,
-    #{session => Session,connection => connection_projection(Join,Session),broadcast => maps:get(broadcast,Join,false)}.
-on_call(broadcast_token,_,S) -> {reply,case maps:get(broadcast,S,false) of true -> {ok,maps:get(broadcast_token,S)};false -> {error,consent_required} end,S};
-on_call(broadcast,_,S) -> {reply,maps:get(broadcast,S,false),S};
-on_call({broadcast,B},_,S) -> {reply,ok,set_broadcast(B,S)};
+    #{session => Session,connection => connection_projection(Join,Session),consent => maps:get(consent,Join,#{})}.
+on_call({consent_token,Key},_,S) ->
+    case maps:get(Key,maps:get(consent,S,#{}),false) of
+        true -> {reply,{ok,maps:get(Key,maps:get(tokens,S))},S};
+        false -> {reply,{error,consent_required},S}
+    end;
+on_call({consent,Key,B},_,S) -> {reply,ok,apply_consent(#{Key => B},S)};
 on_call(status,_,#{state := idle}=S) -> {reply,#{state => idle},S};
 on_call(status,_,S) ->
     View = membership_status(),
@@ -143,8 +136,12 @@ on_cast({peer_name,Peer,Name},#{remembered := Saved}=S) when is_map(Saved),is_bi
             {noreply,S#{remembered := Next}};
         false -> {noreply,S}
     end;
-on_cast({broadcast,B},#{state := active}=S) -> {noreply,set_broadcast(B,S)};
-on_cast(off_air,#{broadcast := true}=S) -> {noreply,set_broadcast(false,S)};
+on_cast({consent,Key,B},#{state := active}=S) -> {noreply,apply_consent(#{Key => B},S)};
+on_cast({revoke,Key},S) ->
+    case maps:get(Key,maps:get(consent,S,#{}),false) of
+        true -> {noreply,apply_consent(#{Key => false},S)};
+        false -> {noreply,S}
+    end;
 on_cast({ended,Membership},#{membership := Membership}=S) -> {noreply,ended_session(S)};
 %% Returning to a Session is joining it again with its permanent link.
 on_cast({remember,Membership,Saved},#{membership := Membership}=S) ->
@@ -207,7 +204,9 @@ activate(Config,S) ->
         type => supervisor,shutdown => infinity}),
     swarm_session_scope:unset_env(session_membership),
     case Result of
-        {ok,Pid} -> {ok,set_broadcast(wanted_elsewhere(),S#{state := active,pid => Pid,monitor => monitor(process,Pid),
+        {ok,Pid} ->
+            Policy=swarm_settings:component(session_policy),
+            {ok,apply_consent(Policy:join_consent(),S#{state := active,pid => Pid,monitor => monitor(process,Pid),
             membership => swarm_session_scope:whereis(swarm_session),connection_state := rejoining})};
         {error,_} -> swarm_join_history:ended(failed),swarm_reception:reset(),
             {{error,session_start_failed},S#{connection_state := failed}}

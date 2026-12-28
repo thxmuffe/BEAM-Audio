@@ -49,7 +49,7 @@ main(Args0,Root) ->
 version() -> ["BEAM Audio ",swarm_settings:app(build,"development")].
 
 response_help() ->
-    case swarm_response_setting:controller() of
+    case ba_response_setting:controller() of
         undefined -> "0 to 10000 ms";
         _ -> "0 to 10000 ms or automatic (automatic-4 to automatic+4)"
     end.
@@ -600,9 +600,9 @@ response_time(#{value := Typed}=A) ->
     Text=re:replace(Typed,"^([0-9]+)ms$","\\1",[{return,list}]),
     Value=try list_to_integer(Text) catch error:badarg -> list_to_binary(Text) end,
     Name=one_name(A),
-    case swarm_response_setting:selection(Value) of
+    case ba_response_setting:selection(Value) of
         {automatic,_} ->
-            swarm_response_setting:controller()=/=undefined orelse fail(2,<<"Automatic response time needs a controller.">>),
+            ba_response_setting:controller()=/=undefined orelse fail(2,<<"Automatic response time needs a controller.">>),
             require_feature(Name,<<"automatic_response">>);
         {error,_} -> fail(2,list_to_binary(response_help()));
         _ -> ok

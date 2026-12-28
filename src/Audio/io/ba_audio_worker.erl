@@ -111,7 +111,8 @@ reconcile(S) ->
     end,
     Requested=Gates#{microphone := maps:get(microphone,Gates) andalso swarm_settings:get(mic_live,false) =:= true,
                      speaker := maps:get(speaker,Gates) andalso swarm_settings:get(muted,false) =/= true},
-    {OnAir,Current}=swarm_session:audio_view(),
+    {Held,Current}=swarm_session:membership_view(),
+    OnAir=lists:member(<<"on_air">>,Held),
     Desired=Requested#{broadcast := maps:get(broadcast,Requested) andalso OnAir},
     Consent=case swarm_settings:app(audio_suspended,false) of
         true -> maps:map(fun(_,_) -> false end,Desired);false -> Desired
