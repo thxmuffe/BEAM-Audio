@@ -23,10 +23,10 @@ inline json analyse(Recorder::Result r, unsigned inputs, uint64_t first, const s
     // next one can, and at most 1.2 s late, as a Bluetooth speaker may. The window
     // reaches 0.3 s before the slot, and the sound's length after its last arrival.
     const signals::RoundSound sound = signals::round_sound(over_music, r.rate);
-    const std::vector<float> &run = sound.samples;
+    const std::vector<float> &run = sound.samples, falling(run.rbegin(), run.rend());
     const size_t lead = r.rate * 3 / 10, early = size_t(sound.early_ms * r.rate / 1000);
-    const auto respond = [&](const std::vector<float> &y, size_t to) {
-        return acoustic::response_to(y, r.rate, run, lead - early, to, sound.floor);
+    const auto respond = [&](const std::vector<float> &y, size_t to, bool falls = false) {
+        return acoustic::response_to(y, r.rate, falls ? falling : run, lead - early, to, sound.floor);
     };
     // The sound is not equally loud at every frequency: what its own response shows is 0 dB.
     std::vector<float> self(lead + run.size() + r.rate / 5);
@@ -44,7 +44,7 @@ inline json analyse(Recorder::Result r, unsigned inputs, uint64_t first, const s
         if (!file.read(reinterpret_cast<char *>(block.data()), block.size() * sizeof(float))) fail("cannot read calibration");
         for (unsigned ch = 0; ch < inputs; ++ch) {
             for (size_t j = 0; j < frames; ++j) mono[j] = block[j * inputs + ch];
-            const auto response = respond(mono, lead + late);
+            const auto response = respond(mono, lead + late, signals::falls(over_music, i));
             const double onset = from + response.direct + response.fraction;
             const size_t echo = response.strongest > response.direct ? response.strongest - response.direct : 0;
             json bands = json::array();

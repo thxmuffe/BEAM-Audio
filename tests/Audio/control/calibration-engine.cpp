@@ -54,7 +54,8 @@ static std::vector<float> capture_block(uint32_t rate, uint32_t frames, uint64_t
         float sample = 0;
         for (unsigned slot = 0; slot < 5; ++slot) {
             const auto frame = int64_t(std::llround((seconds - slot * (over_music ? 0.3 : 3.5)) * rate));
-            if (frame >= 0 && size_t(frame) < run.size()) sample += run[size_t(frame)] * .2f;
+            if (frame >= 0 && size_t(frame) < run.size()) 
+                sample += run[signals::falls(over_music, slot) ? run.size() - 1 - size_t(frame) : size_t(frame)] * .2f;
         }
         block[i * 2] = sample;
         block[i * 2 + 1] = sample * .8f;
@@ -148,7 +149,10 @@ int main() {
             const int64_t at = (int64_t(host) - int64_t(first)) * 48 / 1000000;
             for (int64_t i = 0; i < 2400; ++i) {
                 const float sound = at + i >= 0 && at + i < int64_t(run.size()) ? run[size_t(at + i)] : 0;
-                added &= std::abs(out[size_t(i) * 2] - .5f - sound) < 1e-5f;
+                // The right channel is the next slot, 0.3 s later: it falls.
+                const int64_t back = int64_t(run.size()) - 1 - (at + i - 14400);
+                const float fall = back >= 0 && back < int64_t(run.size()) ? run[size_t(back)] : 0;
+                added &= std::abs(out[size_t(i) * 2] - .5f - sound) < 1e-5f && std::abs(out[size_t(i) * 2 + 1] - .5f - fall) < 1e-5f;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
@@ -160,7 +164,7 @@ int main() {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         } while (result.value("pending", false));
         for (const auto &pair : result.at("pairs"))
-            require(!pair.contains("level_db") && (pair.at("slot") != 1 || std::abs(pair.at("arrival_ms").get<double>() - 30) < 1), "wrong over music");
+            require(!pair.contains("level_db") && std::abs(pair.at("arrival_ms").get<double>() - 30) < 1, "wrong over music");
         // A second round borrows the running output and must leave it running.
         measurement.start(hardware, 96000, false);
         require(hardware.captures == std::set<int>({-2}), "single-input compatibility broken");

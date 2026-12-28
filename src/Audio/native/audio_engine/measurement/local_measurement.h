@@ -364,10 +364,11 @@ class LocalMeasurement {
             for (unsigned c = 0; c < g.channels; ++c) {
                 const unsigned ch = g.base + c;
                 if (ch >= playing_) continue;
-                const int64_t offset = first - start_of(ch, g.rate);
-                for (int64_t i = std::max<int64_t>(0, -offset); i < frames && offset + i < int64_t(g.clip.size()); ++i) {
+                const int64_t offset = first - start_of(ch, g.rate), size = int64_t(g.clip.size());
+                const bool falls = signals::falls(over_music_.load(), own_ + ch + (switch_after_ && ch >= switch_after_));
+                for (int64_t i = std::max<int64_t>(0, -offset); i < frames && offset + i < size; ++i) {
                     if (offset + i == 0) starts_[ch] = host + i * 1000000000 / g.rate;
-                    out[i * Channels + c] += g.clip[offset + i];
+                    out[i * Channels + c] += g.clip[falls ? size - 1 - offset - i : offset + i];
                 }
             }
             g.position = std::max<int64_t>(0, first + frames);
