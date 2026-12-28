@@ -2,14 +2,50 @@
 
 ## Now
 
-The current priority is [Device extraction](#device-extraction). The
-[first review](DEVICE.md) maps the existing code and compares established
-models. The [local API](../src/Device/README.md) now supports per-Device
-command providers. Next, extend the simulated refrigerator with a supervised provider.
+The current priority is [replaceable Swarm components](#replaceable-swarm-components).
+Use the working Device API and Audio application as consumers. Keep the
+[Device extraction](#device-extraction) open for the remaining ownership issues.
 
 Keep the [phone retry check](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
 and [shared versus separate VM comparison](#multiple-devices-in-one-beam-vm)
 open. Product plans remain in AVOIN under `docs/internal/PLAN.md`.
+
+## Replaceable Swarm components
+
+Work through these steps one commit at a time. They refine the
+[Swarm extraction](#extracting-swarm) below. Keep the current protocols,
+native audio and OTP supervision order as the baseline.
+
+1. **Neighbour policy.** Keep state in the Session process. Separate decisions
+   from the code that contacts peers, sets timers and publishes changes.
+   - **1a. Done.** Extract admission capacity, reservations and the
+     choice of repair after path loss. Test crossed requests, restoration
+     after replacement, lost probes and duplicate disconnects.
+   - **1b. Next.** Separate candidate selection and search progression from
+     Reception lookup, probes, introductions and retries. Preserve initial
+     branch quotas, deadlines, failed-contact ordering and backoff.
+   - **1c.** Replay join, departure and recovery events against the existing
+     policy without live sockets. Keep admission distinct from link health.
+2. **Link interface.** Separate discovery from signalling. Put ExICE behind
+   connect, close, send, status and link events. Preserve the fast send path,
+   diagnostics, identity and sealed packets. Verify restart and mobility.
+3. **Protocol negotiation and groups.** Specify one optional protocol in
+   CDDL, including refusal and older peers. Select neighbours by negotiated
+   support separately from rights and consent. Freeze identities for a round.
+4. **Route discovery.** Extract bounded search, duplicate suppression and
+   loop avoidance from Audio. Keep feed selection and standby promotion in
+   Audio. Exercise stream search and calibration selection independently.
+   Verify indirect delivery before extending calibration beyond one hop.
+5. **Compare alternatives.** Try HyParView-style spare contact exchange,
+   Iroh control links and iroh-gossip separately. Keep the current
+   Plumtree-style repair and compact reply routes as controls. Audit each
+   topic's audience, retention and greeting cost. Include 1,000 → 10 → 1,000
+   Devices and distinguish admission, settlement, recovery and playback.
+   Apply the [reuse criteria](PROTOCOL-ARCHITECTURE.md#how-to-decide-whether-to-reuse-a-library).
+
+As touched, move resource decisions and preferences to Device, tabs to Apps,
+and playback reporting and descriptions to Audio. Preserve relay compatibility
+for existing signed rights. Defer Reception infrastructure changes until measured.
 
 ## Device extraction
 
@@ -33,7 +69,7 @@ open. Product plans remain in AVOIN under `docs/internal/PLAN.md`.
    including a [speaker-only participant](DEVICE.md#an-extension-in-practice).
    Before hosting full Audio Devices together, resolve the duplicate
    readiness command and scope the controller and audio worker per Device.
-7. **Next.** Extend the [simulated refrigerator](../src/Device/README.md) with a
+7. **Deferred.** Extend the [simulated refrigerator](../src/Device/README.md) with a
    supervised provider.
 8. Specify capability discovery and version negotiation separately from rights.
 9. Compare candidate libraries with the current implementation one at a time.

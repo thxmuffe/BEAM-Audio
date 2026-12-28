@@ -85,3 +85,25 @@ initial_join_spreads_callbacks_test() ->
     ?assertEqual(none,swarm_neighbours:initial_groups(S#{searched := true})),
     ?assertEqual(none,swarm_neighbours:initial_groups(S#{target := 4})),
     ?assertEqual(none,swarm_neighbours:initial_groups(S#{startup := Start#{queue := [a,b]}})).
+
+crossed_requests_share_capacity_test() ->
+    S=(fixture(<<"A">>))#{startup := #{requested => #{<<"B">> => true},ready => []}},
+    ?assert(swarm_neighbour_policy:available(<<"A">>,S)),
+    ?assert(swarm_neighbour_policy:available(<<"B">>,S)),
+    ?assertNot(swarm_neighbour_policy:available(<<"C">>,S)),
+    {Released,offer}=swarm_neighbour_policy:path_down(<<"B">>,S),
+    ?assert(swarm_neighbour_policy:available(<<"C">>,Released)).
+
+lost_probe_advances_only_its_search_test() ->
+    Peer= <<"B">>,
+    Start=#{contact => {Peer,100,collecting},requested => #{},ready => [Peer,<<"C">>]},
+    S=(fixture(<<"A">>))#{startup := Start},
+    ?assertEqual({S,offer},swarm_neighbour_policy:path_down(<<"other">>,S)),
+    ?assertMatch({#{startup := #{contact := undefined,ready := [<<"C">>]}},advance},
+                 swarm_neighbour_policy:path_down(Peer,S)).
+
+repair_only_when_below_target_test() ->
+    S=(fixture(<<"A">>))#{active := #{<<"A">> => true,<<"B">> => true}},
+    {One,offer}=swarm_neighbour_policy:path_down(<<"A">>,S),
+    {Empty,search}=swarm_neighbour_policy:path_down(<<"B">>,One),
+    ?assertEqual({Empty,offer},swarm_neighbour_policy:path_down(<<"B">>,Empty)).

@@ -26,6 +26,14 @@ native bridges. The local web service has its own rebar3 project.
 | `monitoring/` | Network inspection, counters, summaries and crash notices |
 | `api/` | Device command catalogue, dispatch and chat command interface |
 
+[Neighbour policy](session/swarm_neighbour_policy.erl) makes pure decisions
+about capacity, reservations and lost paths. [Neighbour management](session/swarm_neighbours.erl)
+checks exclusions and link availability and executes the decisions in the
+Session process. A lost probe advances the current search. Loss of an
+accepted neighbour below target starts repair if no search is running.
+The default target is seven, with room for incoming requests up to fourteen
+active and reserved slots combined.
+
 The [application description](../ba_device.app.src) supplies
 `runtime_children` to [the Device supervisor](swarm_device_sup.erl) and
 [the Session supervisor](session/swarm_session_runtime_sup.erl). Each list

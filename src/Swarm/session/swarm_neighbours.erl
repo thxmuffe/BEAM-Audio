@@ -88,12 +88,13 @@ info({path_restored,Peer},S) ->
 info({departed,Peer},S) ->
     swarm_direct_path:close(Peer),
     info({path_down,Peer},S);
-info({path_down,Peer},#{active := Active}=S) ->
-    Next=refresh(release_request(Peer,S#{active := maps:remove(Peer,Active)})),
-    {noreply,case Next of
-        #{startup := #{contact := {Peer,_,_}}=Start} -> advance(offer_neighbours(Next#{startup := Start#{contact := undefined}}));
-        #{startup := done,target := Target} when is_map_key(Peer,Active),map_size(Active)-1<Target -> search(Next);
-        _ -> offer_neighbours(Next)
+info({path_down,Peer},S) ->
+    {Released,Action}=swarm_neighbour_policy:path_down(Peer,S),
+    Next=refresh(Released),
+    {noreply,case Action of
+        advance -> advance(offer_neighbours(Next));
+        search -> search(Next);
+        offer -> offer_neighbours(Next)
     end};
 info(_,S) -> {noreply,S}.
 
@@ -276,17 +277,12 @@ neighbour(Peer,Join,Decision,#{startup := #{join := Join,requested := Requested,
         when is_map_key(Peer,Requested) ->
     case now_ms()<Until andalso Decision=:= accepted andalso swarm_direct_path:connected(Peer) of
         true -> accept_neighbour(Peer,S);
-        false -> offer_neighbours(release_request(Peer,S))
+        false -> offer_neighbours(swarm_neighbour_policy:release(Peer,S))
     end;
 neighbour(_,_,_,S) -> S.
 
-available(Peer,#{active := Active,target := Target,startup := Start}) ->
-    Requested = case Start of #{requested := R} -> R;_ -> #{} end,
-    %% Both ends count an edge. Never more than twice the target; leave room for arrivals after this Device
-    %% finishes its own search, or a full small mesh cannot grow.
-    not swarm_exclusions:blocked(Peer) andalso
-        (maps:is_key(Peer,Active) orelse maps:is_key(Peer,Requested) orelse
-         map_size(Active)+map_size(Requested)<2*Target).
+available(Peer,S) ->
+    not swarm_exclusions:blocked(Peer) andalso swarm_neighbour_policy:available(Peer,S).
 
 accept_neighbour(Peer,#{active := Active,target := Target,session := Session}=S) ->
     case maps:is_key(Peer,Active) of
@@ -294,7 +290,7 @@ accept_neighbour(Peer,#{active := Active,target := Target,session := Session}=S)
         false ->
             swarm_direct_path:activate(Peer),
             swarm_sessions:remember_peer(Session,Peer),
-            Next = release_request(Peer,encounter(Peer,S#{active := Active#{Peer => true},retry_ms := ?RETRY_MIN_MS})),
+            Next = swarm_neighbour_policy:release(Peer,encounter(Peer,S#{active := Active#{Peer => true},retry_ms := ?RETRY_MIN_MS})),
             Ready = refresh(progress(Next)),
             case map_size(Active)+1>=Target of
                 true -> finish_startup(Ready);
@@ -304,10 +300,6 @@ accept_neighbour(Peer,#{active := Active,target := Target,session := Session}=S)
 
 progress(#{startup := Start}=S) when is_map(Start) -> S#{startup := extend_contact(Start)};
 progress(S) -> S.
-
-release_request(Peer,#{startup := #{requested := Requested,ready := Ready}=Start}=S) ->
-    S#{startup := Start#{requested := maps:remove(Peer,Requested),ready := lists:delete(Peer,Ready)}};
-release_request(_,S) -> S.
 
 finish_startup(#{startup := #{tried := Tried},active := Active,contacts := Contacts,target := Target,retry_ms := Delay}=S0) ->
     close_unused_probes(S0),

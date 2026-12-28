@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Neighbour policy, step 1a
+
+Extracted capacity checks, reservation release and the choice of repair
+after path loss into [swarm_neighbour_policy](../src/Swarm/session/swarm_neighbour_policy.erl).
+The Session remains the owner. Discovery, link operations, timers and
+publication still run through the existing code. No new process or wire change.
+
+All 22 neighbour and join tests passed. The dependency check found zero
+upward calls across 187 modules. The sandbox denied mDNS startup.
+No multi-Device regression or performance
+comparison was run. Candidate selection and search timing remain coupled
+to network operations.
+
 ## Solfeggio through the Device interface
 
 All 20 selected AVOIN EUnit tests passed. The added test checks discovery,

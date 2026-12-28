@@ -302,4 +302,5 @@ on the wire remains compatible.
 
 ## Next extraction
 
-Extend the simulated refrigerator example with a supervised provider.
+The supervised refrigerator example is deferred while we separate
+[Swarm components](PLAN.md#replaceable-swarm-components).
