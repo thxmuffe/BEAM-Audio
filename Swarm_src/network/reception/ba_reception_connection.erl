@@ -6,7 +6,7 @@
 -export([start_link/1, valid_url/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, format_status/1]).
 -define(REGISTRATION_CHECK_MS,30000).
-start_link(Options) -> gen_server:start_link(?MODULE,Options,[]).
+start_link(Options) -> gen_server:start_link(?MODULE,{swarm_device_scope:current(),Options},[]).
 valid_url(URL) when is_binary(URL), byte_size(URL) =< 512 ->
     try
         #{scheme := Scheme, host := Host} = Map = uri_string:parse(URL),
@@ -19,7 +19,8 @@ valid_url(URL) when is_binary(URL), byte_size(URL) =< 512 ->
         true
     catch _:_ -> false end;
 valid_url(_) -> false.
-init(#{owner := Owner, url := URL}) ->
+init({Device,#{owner := Owner, url := URL}}) ->
+    ok=swarm_device_scope:bind(Device),
     true = valid_url(URL),
     {Pub, Private} = ba_authentication:identity(),
     self() ! connect,
@@ -92,7 +93,7 @@ handle_info(connect, #{conn := undefined, url := URL} = S) when is_binary(URL) -
             resolve_ice([H || U <- ba_settings:app(direct_stun_urls,[]),
                               {ok,#{host := H}} <- ['Elixir.ExSTUN.URI':parse(U)]]),
             Self = self(), Ref = make_ref(),
-            _ = spawn(fun() -> Self ! {resolved, Ref, try Module:Function(Host) catch _:_ -> {error, resolver_failed} end} end),
+            _ = ba_session_scope:spawn(fun() -> Self ! {resolved, Ref, try Module:Function(Host) catch _:_ -> {error, resolver_failed} end} end),
             erlang:send_after(5000, self(), {resolved, Ref, {error, domain_lookup_timeout}}),
             {noreply, S#{resolving := Ref}}
     end;
@@ -178,7 +179,7 @@ incoming(_, S) -> S.
 resolve_ice(Hosts) ->
     case ba_settings:app(reception_resolver) of
         {ok,{M,F}} ->
-            [spawn(fun() ->
+            [ba_session_scope:spawn(fun() ->
                 case M:F(H) of
                     {ok,_} -> ok;
                     {error,_} -> logger:warning("ICE server DNS lookup failed")

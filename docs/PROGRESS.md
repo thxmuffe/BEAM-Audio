@@ -16,6 +16,17 @@ the local graph tests rerun with interface access. After consolidating
 worker initialization, all 37 focused checks passed. No live Devices,
 network join, hardware, packaging or scale measurements.
 
+Each Device now owns Session trees, connected peers, Reception connections,
+TURN offers and relay demand. Scoped jobs and Swarm reply handles retain both
+Device and Session. The optional host supplies networking components only.
+The isolated build passed three tests including two local trees with the
+same ID, separate identities at the same Reception URL (offline resolver),
+and stopping one Device. The combined build passed 30 focused tests including
+two ExICE agents gathering on one loopback address with separate credentials
+and UDP ports against a local STUN responder. The dependency check found zero
+upward calls and zero Swarm calls to Audio. No live join, external STUN,
+TURN allocation, audio regression or memory and latency comparison yet.
+
 ## Isolated Swarm check
 
 Compiled 105 Swarm runtime modules with `erlc -Werror` into a temporary

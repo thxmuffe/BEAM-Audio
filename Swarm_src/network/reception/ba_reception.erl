@@ -37,7 +37,6 @@ published() ->
     ba_published_state:get(ba_reception_state,[],#{}).
 init([]) ->
     true = ba_settings:env("BA_IDENTITY_SEED") =/= false,
-    true = ba_settings:env("BA_STATE_DIR") =/= false,
     Id = ba_authentication:device_id(),
     _=ba_published_state:open(ba_reception_state),
     Saved = ba_device_store:load(receptions,#{id => Id,mailbox => ba_hex:random(16)}),

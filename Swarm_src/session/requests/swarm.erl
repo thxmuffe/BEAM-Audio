@@ -4,14 +4,14 @@
 -export([current/0,peer/2,peer_id/1,request/3,await/1,ask/2,reply_handle/1,reply/2]).
 -export_type([swarm/0,peer/0,request/0]).
 
--opaque swarm() :: {swarm,binary() | undefined}.
+-opaque swarm() :: {swarm,swarm_device_scope:context(),binary() | undefined}.
 -opaque peer() :: {peer,swarm(),binary()}.
 
 -spec current() -> swarm().
-current() -> {swarm,ba_session_scope:current()}.
+current() -> {swarm,swarm_device_scope:current(),ba_session_scope:current()}.
 
 -spec peer(swarm(),binary()) -> peer().
-peer({swarm,_}=Swarm,Id) -> {peer,Swarm,Id}.
+peer({swarm,_,_}=Swarm,Id) -> {peer,Swarm,Id}.
 
 -spec peer_id(peer()) -> binary().
 peer_id({peer,_,Id}) -> Id.
@@ -29,10 +29,10 @@ peer_id({peer,_,Id}) -> Id.
 -spec request(peer(),read,map()) -> {ok,reference()};
              (swarm(),swarm_collection:kind(),#{idle_ms := pos_integer(),timeout_ms := pos_integer(),
                                              until => pos_integer() | neighbours | infinity}) -> {ok,reference()}.
-request({peer,{swarm,Scope},Id}=Peer,read,Read) ->
+request({peer,{swarm,Device,Scope},Id}=Peer,read,Read) ->
     Owner=self(),Ref=make_ref(),
     spawn(fun() ->
-        Result=ba_session_scope:run(Scope,fun() -> swarm_reads:read(Id,Read,5000) end),
+        Result=within(Device,Scope,fun() -> swarm_reads:read(Id,Read,5000) end),
         Event=case Result of
             {ok,Value} -> {reply,Peer,Value};
             {error,Reason} -> {done,Reason}
@@ -40,12 +40,12 @@ request({peer,{swarm,Scope},Id}=Peer,read,Read) ->
         Owner ! {swarm,Ref,Event}
     end),
     {ok,Ref};
-request({swarm,Scope}=Swarm,Question,#{idle_ms := Idle,timeout_ms := Max}=Options)
+request({swarm,Device,Scope}=Swarm,Question,#{idle_ms := Idle,timeout_ms := Max}=Options)
         when is_integer(Idle),Idle>0,is_integer(Max),Max>0 ->
     true=Max=<swarm_collection:max_ms(),
     Owner=self(),Ref=make_ref(),
     spawn_link(fun() ->
-        Result=try ba_session_scope:run(Scope,fun() ->
+        Result=try within(Device,Scope,fun() ->
                 swarm_collection:collect(Question,Idle,Max,maps:get(until,Options,infinity)) end)
             catch _:_ -> {error,unavailable} end,
         Done=case Result of
@@ -80,5 +80,8 @@ await(Ref,Replies) ->
 reply_handle(Send) -> {reply,current(),Send}.
 
 -spec reply(request(),term()) -> ok.
-reply({reply,{swarm,Scope},Send},Result) ->
-    ba_session_scope:run(Scope,fun() -> Send(Result) end).
+reply({reply,{swarm,Device,Scope},Send},Result) ->
+    within(Device,Scope,fun() -> Send(Result) end).
+
+within(Device,Scope,Fun) ->
+    swarm_device_scope:run(Device,fun() -> ba_session_scope:run(Scope,Fun) end).

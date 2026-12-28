@@ -1,23 +1,40 @@
 %% A Device context is local to the calling process. The default Device keeps
 %% the application’s existing local registrations and named ETS tables.
 -module(swarm_device_scope).
--export([new/2,current/0,run/2,enter/2,start_link/1,ref/1,where/1,
+-export_type([context/0]).
+-type context() :: default | {device,pid(),ets:tid()}.
+-export([new/3,current/0,bind/1,run/2,enter/2,start_link/1,start_link/2,supervisor/2,ref/1,where/1,
          new_table/2,table/1,environment/1,registry/1,groups/1,members/2,join/2,leave/2]).
 
-new(Name,Dir) ->
+new(Name,Dir,Components) ->
     Seed=case Dir of
         false -> ba_hex:random(32);
         _ -> ok=ba_device_store:private_dir(Dir),ba_device_store:identity(Dir)
     end,
     Index=ets:new(device,[public,set,{read_concurrency,true}]),
     Env=ets:new(environment,[protected,set]),
-    ets:insert(Env,[{"BA_IDENTITY_SEED",binary_to_list(Seed)},{"BA_STATE_DIR",Dir},
+    ets:insert(Env,[{components,Components},{"BA_IDENTITY_SEED",binary_to_list(Seed)},{"BA_STATE_DIR",Dir},
                     {"BA_DEVICE_NAME",unicode:characters_to_list(Name)},{"BA_DEVICE_GIVEN_NAME",""}]),
     ets:insert(Index,{environment,Env}),
     Device={device,self(),Index},
     put(?MODULE,Device),Device.
 
-current() -> case get(?MODULE) of undefined -> default;Device -> Device end.
+%% Scoped OTP children inherit their supervisor's binding once. An
+%% unregistered supervisor appears as a PID in proc_lib's ancestor list.
+current() ->
+    case get(?MODULE) of
+        undefined ->
+            Device=case get('$ancestors') of
+                [Parent|_] when is_pid(Parent),node(Parent)=:=node() ->
+                    case process_info(Parent,{dictionary,?MODULE}) of
+                        {_,{device,_,_}=D} -> D;
+                        _ -> default
+                    end;
+                _ -> default
+            end,
+            put(?MODULE,Device),Device;
+        Device -> Device
+    end.
 
 run(Device,Fun) ->
     Previous=put(?MODULE,Device),
@@ -40,7 +57,21 @@ start_link(Module) ->
         Device -> gen_server:start_link(Module,Device,[])
     end.
 
-enter(default,_) -> ok;
+start_link(Module,Arg) ->
+    case current() of
+        default -> gen_server:start_link({local,Module},Module,{default,Arg},[]);
+        Device -> gen_server:start_link(Module,{Device,Arg},[])
+    end.
+
+supervisor(Module,Arg) ->
+    case current() of
+        default -> supervisor:start_link({local,Module},Module,{default,Arg});
+        Device -> supervisor:start_link(Module,{Device,Arg})
+    end.
+
+bind(Device) -> put(?MODULE,Device),ok.
+
+enter(default,_) -> bind(default);
 enter({device,_,Index}=Device,Module) ->
     put(?MODULE,Device),
     ets:insert(Index,{{worker,Module},self()}),

@@ -86,7 +86,7 @@ refresh_route(Peer,#{agent := Agent}=Path,Now) when not is_map_key(route_request
     case Now >= maps:get(route_refresh,Path,Now) of
         true ->
             Owner=self(),Ref=make_ref(),
-            spawn(fun() ->
+            ba_session_scope:spawn(fun() ->
                 Route=try selected_route(sys:get_state(Agent,100)) catch exit:_ -> unknown end,
                 Owner ! {route_read,Peer,Ref,Route}
             end),

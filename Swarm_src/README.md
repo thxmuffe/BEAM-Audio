@@ -140,13 +140,15 @@ Read [design](../docs/DESIGN.md),
 
 The host starts one optional supervisor for additional Devices. Each Device
 runs the same settings, local graph, permission, saved Session, join history
-and collection workers. The usual app and CLI keep their default Device.
+and collection workers, Session trees and Reception supervisor. The usual app and CLI keep their default Device.
 
 ```erlang
 {ok, Host} = swarm_devices:start_link(),
 {ok, A} = swarm_device:start(#{name => <<"A">>}),
 {ok, B} = swarm_device:start(#{name => <<"B">>}),
 false = swarm_device:id(A) =:= swarm_device:id(B),
+#{device := IdA} = swarm_device:request(A, #{<<"method">> => <<"snapshot">>}),
+IdA = swarm_device:id(A),
 ok = swarm_device:run(A, fun() -> ba_settings:put(marker, first) end),
 missing = swarm_device:run(B, fun() -> ba_settings:get(marker, missing) end),
 ok = swarm_device:stop(A),
@@ -162,9 +164,11 @@ running instance and expires on stop. Only use a storage root in one VM.
 `swarm_device:run/2` selects a Device in the calling process and restores
 the previous context on return or exception. Use the scoped spawn helpers
 in `ba_session_scope` to pass that context to a child. Ordinary Erlang
-`spawn` does not inherit it. Only use Device services with these handles for
-now. Session trees, Reception, hardware and CLI commands still belong to
-the default Device. All processes in this VM share its trust boundary.
+`spawn` does not inherit it. Use `swarm_device:request/2` for local Device API
+commands. Session IDs are local to each Device. Sessions on one Device
+share its Reception connection per URL and its TURN credentials. The host
+provides networking only. Joining peers through this host still needs
+integration testing. Hardware and CLI launching remain with the default Device. All processes in this VM share its trust boundary.
 
 ## Parallel web Sessions
 

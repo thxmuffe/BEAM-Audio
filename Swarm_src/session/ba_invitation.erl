@@ -30,7 +30,7 @@ link(#{<<"authority">> := Creator,<<"nonce">> := Nonce,<<"secret">> := Secret,<<
     Bytes = <<6,(binary:decode_hex(Creator))/binary,(binary:decode_hex(Nonce))/binary,(binary:decode_hex(Secret))/binary,Tail/binary>>,
     <<?V6/binary,(base64:encode(Bytes,#{mode => urlsafe,padding => false}))/binary>>.
 %% Where this Device creates new Sessions: ba_device.app.src (default_reception_url).
-default_reception() -> {ok,URL}=ba_settings:app(default_reception_url),URL.
+default_reception() -> ba_settings:app(default_reception_url,?UNWRITTEN).
 parse_invitation(<<"beamaudio://s/",Ticket/binary>>=Link) when byte_size(Link) =< 4096 ->
     <<6,Creator:32/binary,Nonce:16/binary,Secret:16/binary,Tail/binary>> = base64:decode(Ticket,#{mode => urlsafe,padding => false}),
     Receptions = case Tail of <<>> -> [?UNWRITTEN];_ -> binary:split(Tail,<<"\n">>,[global]) end,

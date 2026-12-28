@@ -7,7 +7,7 @@
 -export([start_link/1,request/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1,tabs/0,ended/1,cancellable_collection/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 %% Api is the module whose request/1 answers a command inside a tab's scope.
-start_link(Api) -> gen_server:start_link({local,?MODULE},?MODULE,Api,[]).
+start_link(Api) -> swarm_device_scope:start_link(?MODULE,Api).
 request(Command) ->
     case swarm_device_scope:ref(?MODULE) of
         undefined -> #{<<"error">> => <<"This Device has no Session supervisor.">>};
@@ -40,16 +40,16 @@ tabs() ->
     end.
 
 %% Connections made by this Device during this run, across Session tab restarts.
-ended(Scope) -> gen_server:cast(?MODULE,{ended,Scope}).
-remember_peer(Session,Peer) -> gen_server:cast(?MODULE,{connected,Session,Peer}).
-forget_peer(Session,Peer) -> gen_server:cast(?MODULE,{forget_peer,Session,Peer}).
+ended(Scope) -> gen_server:cast(swarm_device_scope:ref(?MODULE),{ended,Scope}).
+remember_peer(Session,Peer) -> gen_server:cast(swarm_device_scope:ref(?MODULE),{connected,Session,Peer}).
+forget_peer(Session,Peer) -> gen_server:cast(swarm_device_scope:ref(?MODULE),{forget_peer,Session,Peer}).
 connected_peers(Session) ->
-    try [Peer || {_,Peer} <- ets:lookup(ba_connected_peers,Session)]
+    try [Peer || {_,Peer} <- ets:lookup(swarm_device_scope:table(ba_connected_peers),Session)]
     catch error:badarg -> [] end.
 %% Clear every scope's copy, through its owner when running, so a late
 %% checkpoint cannot restore forgotten rights.
 forget(Session) ->
-    gen_server:cast(?MODULE,{forget_connections,Session}),
+    gen_server:cast(swarm_device_scope:ref(?MODULE),{forget_connections,Session}),
     Scopes=lists:usort([Session|[Id || #{id := Id,session := B} <- tabs(),B=:=Session]]),
     lists:foreach(fun(Scope) ->
         in(Scope,fun() -> case ba_session_scope:whereis(ba_join) of
@@ -65,9 +65,10 @@ disconnect_all() ->
      || #{id := Id,session := Session} <- tabs(),is_binary(Session)],ok.
 %% Tab metadata is a view, not return authority: each restored worker's
 %% snapshot supplies its current Session identity.
-init(Api) ->
+init({Device,Api}) ->
+    ok=swarm_device_scope:enter(Device,?MODULE),
     process_flag(trap_exit,true),
-    ets:new(ba_connected_peers,[named_table,protected,bag,{read_concurrency,true}]),
+    swarm_device_scope:new_table(ba_connected_peers,[named_table,protected,bag,{read_concurrency,true}]),
     Saved=[#{id => B,name => <<"New Session">>,session => B}
            || B <- ba_settings:get(open_sessions,[]),is_binary(B)],
     _=ba_published_state:open(ba_session_tabs),
@@ -104,13 +105,13 @@ rejoin(Owner,Id,Session) ->
     catch _:_ -> ok end.
 handle_cast({connected,Session,Peer},S) ->
     case lists:member(Peer,connected_peers(Session)) of
-        false -> ets:insert(ba_connected_peers,{Session,Peer}),ba_published_state:notify(ba_connected_peers);
+        false -> ets:insert(swarm_device_scope:table(ba_connected_peers),{Session,Peer}),ba_published_state:notify(ba_connected_peers);
         true -> ok
     end,{noreply,S};
 handle_cast({forget_peer,Session,Peer},S) ->
-    ets:delete_object(ba_connected_peers,{Session,Peer}),ba_published_state:notify(ba_connected_peers),{noreply,S};
+    ets:delete_object(swarm_device_scope:table(ba_connected_peers),{Session,Peer}),ba_published_state:notify(ba_connected_peers),{noreply,S};
 handle_cast({forget_connections,Session},S) ->
-    ets:delete(ba_connected_peers,Session),ba_published_state:notify(ba_connected_peers),{noreply,S};
+    ets:delete(swarm_device_scope:table(ba_connected_peers),Session),ba_published_state:notify(ba_connected_peers),{noreply,S};
 handle_cast({ended,Id},#{tabs := Tabs}=S) ->
     Next=[case maps:get(id,Tab) of Id -> Tab#{name := <<"New Session">>,session := null};_ -> Tab end || Tab <- Tabs],
     {noreply,save_changed(S,S#{tabs := Next})};
@@ -125,7 +126,7 @@ handle_call({request,#{<<"method">> := <<"new_session">>}=Command},From,S) ->
         false -> Nonce
     end,
     Job=#{kind => new,ids => [Id],id => Id,from => From,command => Command,create => Create},
-    Trees=whereis(ba_session_trees_sup),
+    Trees=swarm_device_scope:where(ba_session_trees_sup),
     {noreply,work(Job,fun() -> new_session(maps:get(api,S),Trees,Id,Create,Nonce) end,S)};
 handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=Command},_,#{tabs := Tabs}=S) ->
     case lists:any(fun(D) -> maps:get(id,D)=:=Id end,Tabs) andalso not busy(Id,S) of
@@ -133,7 +134,7 @@ handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=
         true ->
             %% The tab goes at once; leaving and stopping its workers can take
             %% seconds, so they run outside this process (Nothing waits).
-            Trees=whereis(ba_session_trees_sup),
+            Trees=swarm_device_scope:where(ba_session_trees_sup),
             Closing=work(#{kind => close,ids => [Id]},fun() ->
                 try in(Id,fun swarm_join:leave/0) catch exit:_ -> ok end,stop(Trees,Id)
             end,S),
@@ -152,7 +153,7 @@ handle_call({request,Command},From,#{tabs := Tabs}=S) ->
                 {replace,Selected,Start,Rewritten} ->
                     Job=#{kind => replace,ids => [Id,Selected],id => Selected,old => Id,start => Start,
                           from => From,command => Rewritten},
-                    Trees=whereis(ba_session_trees_sup),Closing=closing(Selected,S),
+                    Trees=swarm_device_scope:where(ba_session_trees_sup),Closing=closing(Selected,S),
                     {noreply,work(Job,fun() -> finished(Closing),replace_session(Trees,Id,Selected,Start) end,S)}
             end
     end;
@@ -180,7 +181,7 @@ busy(Id,#{jobs := Jobs}) ->
 closing(Id,#{jobs := Jobs}) -> [Pid || #{kind := close,ids := Ids,pid := Pid} <- maps:values(Jobs),lists:member(Id,Ids)].
 finished(Pids) -> [receive {'DOWN',Ref,process,_,_} -> ok end || Ref <- [monitor(process,Pid) || Pid <- Pids]],ok.
 work(Job,Work,#{jobs := Jobs}=S) ->
-    {Pid,Ref}=spawn_opt(fun() -> exit({work_result,Work()}) end,[link,monitor]),
+    {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() -> exit({work_result,Work()}) end),
     Owned=case Job of
         #{kind := request,command := Command,from := {Caller,_}} ->
             case cancellable_collection(Command) of
@@ -255,7 +256,7 @@ at_least_one(#{tabs := []}=S) ->
     Id=ba_hex:random(16),
     ok=start(Id),save(S#{tabs := [#{id => Id,name => <<"New Session">>,session => null}]});
 at_least_one(S) -> save(S).
-start(Id) -> start(whereis(ba_session_trees_sup),Id).
+start(Id) -> start(swarm_device_scope:where(ba_session_trees_sup),Id).
 start(Trees,Id) ->
     Spec=#{id => {session,Id},start => {ba_session_sup,start_link,[Id]},type => supervisor,shutdown => infinity},
     case supervisor:start_child(Trees,Spec) of

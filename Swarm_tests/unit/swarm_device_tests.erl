@@ -1,4 +1,5 @@
 -module(swarm_device_tests).
+-export([offline/1]).
 -include_lib("eunit/include/eunit.hrl").
 
 devices_test() ->
@@ -47,6 +48,7 @@ devices_test() ->
         swarm_device:run(A,fun() ->
             Sup=swarm_device_scope:ref(ba_device_sup),
             Old=Graph(),
+            ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
             ok=supervisor:terminate_child(Sup,ba_local_graph),
             {ok,New}=supervisor:restart_child(Sup,ba_local_graph),
             ?assertNotEqual(Old,New),
@@ -72,7 +74,7 @@ ephemeral_test() ->
         {ok,D}=swarm_device:start(#{name => <<"volatile">>}),
         swarm_device:run(D,fun() ->
             ?assertEqual(false,ba_settings:env("BA_STATE_DIR")),
-            ?assertMatch(#{<<"error">> := _},ba_sessions:request(#{<<"method">> => <<"snapshot">>})),
+            ?assertMatch(#{<<"error">> := null},ba_sessions:request(#{<<"method">> => <<"snapshot">>})),
             ok=ba_settings:put(marker,true),
             ok=ba_settings:flush()
         end),
@@ -82,3 +84,54 @@ ephemeral_test() ->
         ?assertNotEqual(Id,swarm_device:id(Next)),
         ?assertEqual(false,swarm_device:run(Next,fun() -> ba_settings:get(marker,false) end))
     after gen_server:stop(Host,shutdown,infinity) end.
+
+shared_session_test() ->
+    {ok,Host}=swarm_devices:start_link(),unlink(Host),
+    try
+        {ok,A}=swarm_device:start(#{name => <<"A">>}),
+        {ok,B}=swarm_device:start(#{name => <<"B">>}),
+        Id=ba_hex:random(16),URL = <<"ws://127.0.0.1:12345/reception">>,
+        {JoinA,ConnA}=open_scope(A,Id,URL),
+        {JoinB,ConnB}=open_scope(B,Id,URL),
+        ?assertNotEqual(JoinA,JoinB),
+        ?assertNotEqual(ConnA,ConnB),
+        swarm_device:run(A,fun() ->
+            ba_sessions:remember_peer(Id,peer),
+            ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+            ?assertEqual([peer],ba_sessions:connected_peers(Id)),
+            ba_reception_sup:relay_needed(peer),
+            ?assertEqual([#{username => <<"A">>}],ba_reception_sup:turn_servers(peer))
+        end),
+        ok=swarm_device:stop(A),
+        ?assertNot(is_process_alive(JoinA)),
+        ?assertNot(is_process_alive(ConnA)),
+        swarm_device:run(B,fun() ->
+            ?assertEqual([],ba_sessions:connected_peers(Id)),
+            ?assertEqual([],ba_reception_sup:turn_servers(peer)),
+            ba_reception_sup:relay_needed(peer),
+            ?assertEqual([#{username => <<"B">>}],ba_reception_sup:turn_servers(peer)),
+            ?assertEqual(#{URL => ConnB},ba_reception_sup:connections()),
+            ?assertEqual(JoinB,ba_session_scope:run(Id,fun() -> ba_session_scope:whereis(ba_join) end))
+        end)
+    after gen_server:stop(Host,shutdown,infinity) end.
+
+open_scope(Device,Id,URL) ->
+    Expected=swarm_device:id(Device),
+    ?assertMatch(#{device := Expected,<<"error">> := null},
+                 swarm_device:request(Device,#{<<"method">> => <<"snapshot">>})),
+    swarm_device:run(Device,fun() ->
+        Trees=swarm_device_scope:where(ba_session_trees_sup),
+        {ok,_}=supervisor:start_child(Trees,#{id => {session,Id},type => supervisor,
+            shutdown => infinity,start => {ba_session_sup,start_link,[Id]}}),
+        Join=ba_session_scope:run(Id,fun() -> ba_session_scope:whereis(ba_join) end),
+        ?assert(is_pid(Join)),
+        ok=ba_settings:put(runtime,#{reception_resolver => {?MODULE,offline},direct_stun_urls => []}),
+        Owner=ba_session_scope:run(Id,fun() -> ba_session_scope:whereis(ba_reception) end),
+        Conn=ba_reception_sup:ensure(URL,#{owner => Owner,url => URL}),
+        ?assertMatch(#{id := Expected},gen_server:call(Conn,status)),
+        ba_reception_sup:turn(URL,[#{username => list_to_binary(ba_settings:env("BA_DEVICE_NAME")),
+                                      expires => erlang:system_time(second)+60}]),
+        {Join,Conn}
+    end).
+
+offline(_) -> {error,offline}.

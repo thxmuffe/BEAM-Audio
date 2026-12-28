@@ -38,31 +38,30 @@ start_link(Name,Dir) ->
     end.
 
 init({Parent,Ref,Name,Dir}) ->
-    Device=swarm_device_scope:new(Name,Dir),
+    Device=swarm_device_scope:new(Name,Dir,swarm_devices:components()),
     Parent ! {Ref,Device},
-    %% The host owns pg. Session and Reception trees are still single-Device.
+    %% The host owns pg. Each Device owns its Session and Reception trees.
     tree(#{});
 init([]) ->
-    ok=ba_session_scope:init(),
     Children=ba_settings:component(runtime_children),
     tree(#{
         groups => [#{id => ba_permission_pg,start => {pg,start_link,[ba_permission_pg]}},
                    #{id => ba_published_state,start => {pg,start_link,[ba_published_state]}}],
-        reception => [#{id => ba_reception_sup,start => {ba_reception_sup,start_link,[]},
-                        type => supervisor,shutdown => infinity}],
         after_reception => maps:get(after_reception,Children,[]),
-        runtime => [#{id => ba_sessions_sup,start => {ba_sessions_sup,start_link,[swarm_device_api]},
-                      type => supervisor,shutdown => infinity},
-                    #{id => ba_stall,start => {swarm_stall,start_link,[]}}]}).
+        runtime => [#{id => ba_stall,start => {swarm_stall,start_link,[]}}]}).
 
 tree(Children) ->
+    ok=ba_session_scope:init(),
     {ok,{#{strategy => rest_for_one,intensity => 5,period => 10},
          [#{id => ba_settings,start => {ba_settings,start_link,[]}}]
          ++ maps:get(groups,Children,[]) ++
          [#{id => ba_local_graph,start => {ba_local_graph,start_link,[]}},
           #{id => ba_device_config,start => {ba_device_config,start_link,[]}},
-          #{id => swarm_saved_sessions,start => {swarm_saved_sessions,start_link,[]}}]
-         ++ maps:get(reception,Children,[]) ++ maps:get(after_reception,Children,[]) ++
+          #{id => swarm_saved_sessions,start => {swarm_saved_sessions,start_link,[]}},
+          #{id => ba_reception_sup,start => {ba_reception_sup,start_link,[]},type => supervisor,shutdown => infinity}]
+         ++ maps:get(after_reception,Children,[]) ++
          [#{id => ba_join_history,start => {ba_join_history,start_link,[]}},
-          #{id => ba_collection_limits,start => {ba_collection_limits,start_link,[]}}]
+          #{id => ba_collection_limits,start => {ba_collection_limits,start_link,[]}},
+          #{id => ba_sessions_sup,start => {ba_sessions_sup,start_link,[swarm_device_api]},
+            type => supervisor,shutdown => infinity}]
          ++ maps:get(runtime,Children,[])}}.

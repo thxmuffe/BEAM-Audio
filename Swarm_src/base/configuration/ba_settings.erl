@@ -145,6 +145,12 @@ app(Key,Default) -> case app(Key) of {ok,V} -> V;undefined -> Default end.
 %% gossip_owners or session_reports, so the lower part never names it. Loads
 %% the application description when nothing has started it, as in tests.
 component(Key) ->
+    case swarm_device_scope:environment(components) of
+        {ok,Components} -> maps:get(Key,Components);
+        undefined -> application_component(Key)
+    end.
+
+application_component(Key) ->
     case application:get_env(ba_device,Key) of
         {ok,V} -> V;
         undefined -> _=application:load(ba_device),{ok,V}=application:get_env(ba_device,Key),V

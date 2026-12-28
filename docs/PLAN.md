@@ -52,14 +52,15 @@ callers. [Local API and limits](../Swarm_src/README.md#local-device-handles).
 2. **Done.** Isolate identity, settings and optional persistent storage.
 3. **Done for Device services.** Scope worker registrations, ETS, publications
    and permissions. Keep the VM monitor and OS configuration outside these workers.
-4. **Next.** Scope Session trees, names, tables, connected peers and cleanup by
+4. **Done.** Scope Session trees, names, tables, connected peers and cleanup by
    Device. Carry both scopes into asynchronous work. Verify identical Session
    IDs can coexist and closing one Device leaves the other intact.
-5. Scope Reception connections, TURN credentials and relay demand by Device.
-   Verify ICE and STUN behaviour with a shared host address.
-6. Have two silent Devices join the same swarm and test requests, departure
+5. **Done locally.** Scope Reception connections, TURN credentials and relay demand by Device.
+   Verified ICE and STUN on shared loopback. External NAT and TURN remain untested.
+6. **Next.** Have two silent Devices join the same swarm and test requests, departure
    and recovery through normal network paths.
-7. Add CLI control of multiple Devices.
+7. Add CLI control of multiple Devices. Keep the existing separate-VM
+   regression as the baseline. The audio regression also needs isolated media workers.
 8. Measure only after the above works. Compare 50 Devices in one VM with
    separate VMs before testing larger Azure deployments. Keep hardware and
    independent clock tests on separate hosts.

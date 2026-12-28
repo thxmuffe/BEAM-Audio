@@ -1,6 +1,6 @@
-%% Local Device handles. Additional Devices have no Session or hardware yet.
+%% Local Device handles. Additional Devices run without hardware.
 -module(swarm_device).
--export([start/1,stop/1,current/0,run/2,id/1]).
+-export([start/1,stop/1,current/0,run/2,id/1,request/2]).
 -export_type([device/0,handle/0]).
 -type device() :: default | handle().
 -opaque handle() :: {device,pid(),ets:tid()}.
@@ -47,3 +47,5 @@ check({device,Pid,Index}) when is_pid(Pid) ->
         Pid -> ok;
         _ -> error(device_stopped)
     end.
+
+request(Device,Command) -> run(Device,fun() -> ba_sessions:request(Command) end).
