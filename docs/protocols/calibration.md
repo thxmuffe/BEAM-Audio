@@ -7,7 +7,7 @@ once, without a leader. Code, in [src/Audio/calibration](../../src/Audio/calibra
 |---|---|
 | `ba_session_calibration` | one round: who takes part, the plan, recording and analysis |
 | `ba_calibration_playback` | one round on a Device without a controller: plays, never records or plans |
-| `ba_calibration_player` | what both kinds of round share: joining, opening the outputs, playing the sweeps |
+| `ba_calibration_player` | what both kinds of round share: joining, opening the outputs, playing the sounds |
 | `ba_calibration_records` | the record formats and who receives them |
 | `ba_calibration_results` | between rounds: results, solving, loudness, who was missed |
 | `ba_session_alignment` | the delay in force, saved in `user.device.config` (`output_delays`) |
@@ -41,7 +41,8 @@ audio leaves the separate calibration permissions in effect.
 ## Steps
 
 1. **Members.** The starter sends `calibrate:<round>` `{members}` to its
-   neighbours.
+   neighbours, for a round of sweeps. `sound: solfeggio` asks for the run
+   instead, over the music; builds before 2026-12-28 refuse that record.
 2. **Stack entry.** Each member opens its permitted routes, then sends
    its entry: the Session time it is ready (`ready_ms`), its output count,
    which outputs are onboard (next to its own microphone) or Bluetooth, the
@@ -55,12 +56,17 @@ audio leaves the separate calibration permissions in effect.
    that have answered, starting 3 s from then, and says who was silent. Each
    later member waits 2 s longer, in case the starter is gone. A member that is
    ready after the plan fails the round and plays nothing. There is one
-   mono output per 3.5 s slot, in stack order (ready time, then Device ID), up
-   to 128 slots.
+   mono output per slot, in stack order (ready time, then Device ID), up
+   to 128 slots. Sweeps start 3.5 s apart. The next run starts 0.3 s later, 1.5 s
+   after a Bluetooth output.
 4. **Arm.** Each member checks that the start is 0.3 to 5 s away on its own
    clock, and repeats the plan to its own neighbours. That way, members that
    aren't each other's neighbours still hear it.
-5. **Play and record.** At its slots each member plays a 4 s sweep. Each
+5. **Play and record.** At its slots each member plays a 4 s sweep, or the run: the
+   solfeggio notes of four octaves from 500 Hz to 8 kHz, rising within 1 s, each held for half its
+   turn and then sliding into the next. The runs overlap. They are all the same, and only
+   the start tells them apart, so a speaker that is not Bluetooth must arrive
+   within 0.25 s of its time: one later than that is missed or taken for the next. Each
    measuring member records the whole round. All times are Session time, the same clock
    the audio engines use.
 6. **Analyse.** Each measuring member finds every slot's arrival in its own recording
@@ -94,16 +100,22 @@ audio leaves the separate calibration permissions in effect.
 
 | Who | Sends | To |
 | --- | --- | --- |
-| Starter | `{members}`, with `apply: false` for a round that only measures | its neighbours |
+| Starter | `{members}`, with `sound: solfeggio` for a round over the music, with `apply: false` for a round that only measures | its neighbours |
 | Who applies, then every member that kept its result | `{apply: true}` | its neighbours |
 | Each member | stack entry, or `{failed}` | its neighbours |
 | First with a full stack, then every member as it arms | `{start_ms, stack}` | its neighbours |
 | Each member | `{detected, …, arrivals}` or `{failed}` | its neighbours |
 | Each Device with a speaker | `calibrates` | the whole Session, once |
-| Starter | `calibration_volume` `{round, volume}`: the sweeps' volume | the whole Session, kept for an hour |
+| Starter | `calibration_volume` `{round, volume}`: the round's volume | the whole Session, kept for an hour |
 | Each member | `loudness` `{round, levels, volumes}` | the whole Session |
 
 ### Measuring without applying
+
+A solfeggio round plays over the music: the engine adds the runs to what each Device
+plays, and streams go on. Only a microphone on air is silent, while the runs
+sound: its listeners would play them again. The engine tells no level or
+frequency response, since what arrived includes the music. A Device that
+changes speakers within a round (iPhone) measures only the one playing.
 
 An invitation with `apply: false` makes every member keep its result: the solved
 delays go to the speaker's history, and the delay in force stays. A build before

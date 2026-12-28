@@ -30,7 +30,7 @@ playback_process_test() ->
     {ok,#{id := Id}=S,{continue,open}}=ba_calibration_playback:init(#{id => <<"A">>,self => <<"B">>,members => [<<"C">>,<<"B">>]}),
     Ready=S#{engine => Engine,format => #{output_channels => 2}},
     try
-        Asked=ba_calibration_player:open(Engine,speaker),
+        Asked=ba_calibration_player:open(Engine,speaker,sweep),
         ?assertEqual({reply,{error,<<"busy">>}},gen_server:wait_response(Asked,1000)),
         receive {asked,R} -> ?assertNotEqual(nomatch,string:find(io_lib:format("~p",[R]),"speaker_open")) after 1000 -> error(not_asked) end,
         [?assertEqual({noreply,Ready},ba_calibration_playback:handle_info({round,Round,<<"C">>,V},Ready))
@@ -39,6 +39,25 @@ playback_process_test() ->
         ?assertEqual({noreply,Playing},ba_calibration_playback:handle_info(timeout,Playing)),
         ?assertEqual({noreply,Playing},ba_calibration_playback:handle_info({round,Id,<<"C">>,#{<<"start_ms">> => 1}},Playing))
     after process_flag(trap_exit,false),unlink(Engine),exit(Engine,kill) end.
+
+%% Sweeps start 3.5 s apart, as in every earlier build. Runs start 300 ms apart. A Bluetooth output gets longer, and the silent slot
+%% of an iPhone that changes speakers stays long enough for it.
+starts_test() ->
+    A=binary:copy(<<"A">>,64),
+    ?assertEqual([0,3500,7000],ba_calibration_player:starts(sweep,[[A,1,1,0,150],[A,1,1,0,150,0]])),
+    ?assertEqual([0,300,600],ba_calibration_player:starts(solfeggio,[[A,1,1,0,150],[A,1,1,0,150,0]])),
+    ?assertEqual([0,1500,5000,5300,5600],ba_calibration_player:starts(solfeggio,[[A,2,2,1,80,1],[A,1,1,0,200,0]])).
+
+%% A sweep's invitation is the one every build knows; older ones refuse the run's.
+invitation_test() ->
+    {calibration,_,_,Valid}=ba_calibration_records:gossip_topic(<<"calibrate:",(binary:copy(<<"A">>,32))/binary>>),
+    Members=[binary:copy(<<"1">>,64)],
+    ?assertEqual(#{<<"members">> => Members},ba_calibration_player:invitation(Members,sweep,true)),
+    [begin
+         V=ba_calibration_player:invitation(Members,Sound,Apply),
+         ?assertEqual(ok,Valid(V)),?assertEqual(Sound,ba_calibration_player:sound(V))
+     end || Sound <- [sweep,solfeggio],Apply <- [true,false]],
+    ?assertException(error,_,Valid(#{<<"members">> => Members,<<"sound">> => <<"other">>})).
 
 without_controller_test() ->
     ?assertMatch({error,<<_/binary>>},ba_calibration:request({start,<<"self">>})),

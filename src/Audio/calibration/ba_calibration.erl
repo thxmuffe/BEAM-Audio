@@ -1,14 +1,25 @@
 %% One optional controller per Session, supervised alongside its audio controls.
+%% It starts rounds and decides what they mean. The core has none: it plays in the
+%% rounds of others. An application installs its own with install/1.
 %% Gossip only posts events. Commands and reads reply to the requesting client.
 -module(ba_calibration).
--export([start_link/0,request/1,event/1,results/3]).
+-export([start_link/0,install/1,controller/0,request/1,event/1,results/3]).
 
 start_link() ->
     [ba_gossip:promise(<<"calibrates">>,true) || ba_calibration_player:can_play()],
-    case application:get_env(ba_device,calibration_controller,ba_calibration_results) of
+    case controller() of
         none -> ignore;
         Controller -> Controller:start_link()
     end.
+
+controller() -> application:get_env(ba_device,calibration_controller,none).
+
+%% Module:start_link/0 registers ba_calibration in the Session. Saved Sessions can
+%% be open before the application starts, so they get their controller now.
+install(Module) ->
+    ok=application:set_env(ba_device,calibration_controller,Module),
+    [_=supervisor:restart_child(Sup,?MODULE) || Sup <- ba_session_scope:all(ba_session_device_sup)],
+    ok.
 
 request(Command) ->
     case ba_session_scope:whereis(?MODULE) of
@@ -17,7 +28,7 @@ request(Command) ->
     end.
 
 unavailable(results) -> {ok,results(null,null,#{})};
-unavailable(_) -> {error,<<"This build can play calibration sweeps but cannot start or configure a round.">>}.
+unavailable(_) -> {error,<<"This build can play calibration sounds but cannot start or configure a round.">>}.
 
 event(Event) ->
     case ba_session_scope:whereis(?MODULE) of

@@ -1154,22 +1154,29 @@ keys, audio or message bodies.
   or not_solved), `calibration_volume` and `volume_request`, and `clock_sync` or
   `clock_sync_failed` for each reading of UTC.
 
-### Measure first, apply later
+### Calibrate, or measure first and apply later
 
 ```sh
-beamaudio measure output_sync   # an audible round; no delay changes
+beamaudio calibrate all         # silences the Devices that take part; plays sweeps
+beamaudio solfeggio             # over the music, with short solfeggio notes
+beamaudio measure output_sync   # an audible round over the music; no delay changes
 beamaudio apply                 # everyone in that round uses what it measured
 beamaudio measure clock_sync    # how well every Device knows UTC
 ```
 
-`measure output_sync` runs the same round as `calibrate all`, so it stops other
-sound on the Devices that take part. It then prints the speaker list: compare
+`calibrate all` and `solfeggio` apply the result at once. The sweeps also give
+loudness and the full frequency response. `solfeggio` and `measure output_sync`
+play the same notes, and music keeps
+playing and Devices stay on air. Only a microphone on air is silent for the few
+seconds the sounds last, or its listeners would play them again. An iPhone on
+Bluetooth measures only that speaker, because changing speakers would move the
+music too. Both commands then print the speaker list: compare
 Measured offset with Applied offset. `apply` reaches every member of this
 Device's latest round and changes output delays only. Working out a delay needs
-a calibration provider such as AVOIN's. `calibrate all` measures and applies.
+a calibration provider such as AVOIN's.
 
-Every Device in a measuring round needs this build. An older one would apply the
-result at once, so it is left out and reported as not answering.
+Every Device in a round over the music needs this build; an older one is left out
+and reported as not answering. `calibrate all` works with older ones too.
 
 `measure clock_sync` shows each Device's own latest reading of UTC: its source,
 the error that source allows, the last change and what is still being corrected.

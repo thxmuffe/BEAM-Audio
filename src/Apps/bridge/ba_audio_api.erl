@@ -21,13 +21,7 @@ commands() -> [
     {audio_diagnostics,window,read,<<"Audio diagnostic options and readings.">>,
         [{<<"options">>,<<"object">>,optional,<<"Which diagnostics to read.">>},
          {<<"device">>,<<"string">>,optional,<<"Another Device's ID, for the Monitor.">>}]},
-    {set_spatial,window,action,<<"Set this Device's placement in the current calibration round.">>,
-        [{<<"round">>,<<"string">>,required,<<"Round ID from calibration_results.">>},
-         {<<"role">>,<<"string">>,optional,<<"Speaker role, or empty to clear.">>},
-         {<<"position">>,<<"array">>,optional,<<"XYZ metres, Y up. [] restores automatic placement.">>}]},
     {calibration_results,window,read,<<"The last calibration rounds this Device has, with arrivals, offsets and failures. map is the earlier round that still gives the positions, or null when the latest does.">>,[]},
-    {measure_outputs,window,action,<<"Start a calibration round that only measures: this Device and its neighbours play and record, and no delay changes. calibration_results and audio_endpoints show the result.">>,[]},
-    {apply_calibration,window,action,<<"Every Device of this Device's latest round applies the output delays it measured there.">>,[]},
     {session_clocks,window,read,<<"How well every Device knows UTC, the clock all play by: source, uncertainty, last change and age of its latest reading.">>,
         [{<<"device">>,<<"string">>,optional,<<"Only this Device: its ID or the unique start of it.">>}]},
     {session_report,window,read,<<"What happened lately on every Device, or one: playback faults with times, levels, volume, delays, joining, stream changes, queues, processors and network. Start here to find a cause. null is unknown. Each Device's Inspect policy applies. Can take a minute.">>,
@@ -105,13 +99,6 @@ command(audio_diagnostics,#{<<"options">> := Options}=R) ->
         error -> ba_audio_diagnostics:configure(Options)
     end;
 command(audio_diagnostics,_) -> {ok,ba_audio_diagnostics:options()};
-command(set_spatial,R) -> ba_calibration:request({place,R});
-command(measure_outputs,_) ->
-    case ba_session:published_status() of
-        #{state := authorized,id := Self} -> ba_calibration:request({measure,Self});
-        _ -> {error,no_session}
-    end;
-command(apply_calibration,_) -> ba_calibration:request(apply);
 command(session_clocks,R) -> swarm_session_report:clocks(R);
 command(calibration_results,_) -> ba_calibration:request(results);
 command(session_report,R) -> swarm_session_report:collect(R);

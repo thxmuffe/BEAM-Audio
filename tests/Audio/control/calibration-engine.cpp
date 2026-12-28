@@ -43,17 +43,18 @@ struct Hardware : ba::Adapter {
     }
 };
 
-static std::vector<float> capture_block(uint32_t rate, uint32_t frames, uint64_t host, uint64_t first, double delay) {
-    static const auto a = signals::sweep(20, 20000, 4000, 48000);
-    static const auto b = signals::sweep(20, 20000, 4000, 44100);
-    const auto &sweep = rate == 48000 ? a : b;
+static std::vector<float> capture_block(uint32_t rate, uint32_t frames, uint64_t host, uint64_t first, double delay, bool over_music = false) {
+    static const auto a = signals::round_sound(false, 48000).samples;
+    static const auto b = signals::round_sound(false, 44100).samples;
+    static const auto c = signals::round_sound(true, 48000).samples;
+    const auto &run = over_music ? c : rate == 48000 ? a : b;
     std::vector<float> block(size_t(frames) * 2);
     for (uint32_t i = 0; i < frames; ++i) {
         const double seconds = (int64_t(host) - int64_t(first)) * 1e-9 + double(i) / rate - delay;
         float sample = 0;
         for (unsigned slot = 0; slot < 5; ++slot) {
-            const auto frame = int64_t(std::llround((seconds - slot * 3.5) * rate));
-            if (frame >= 0 && size_t(frame) < sweep.size()) sample += sweep[size_t(frame)] * .2f;
+            const auto frame = int64_t(std::llround((seconds - slot * (over_music ? 0.3 : 3.5)) * rate));
+            if (frame >= 0 && size_t(frame) < run.size()) sample += run[size_t(frame)] * .2f;
         }
         block[i * 2] = sample;
         block[i * 2 + 1] = sample * .8f;
@@ -73,8 +74,7 @@ int main() {
         hardware.speaker_present = true;
         const auto speaker = measurement.start(hardware, 0, true, false);
         require(speaker.at("input_channels") == 0 && hardware.captures.empty(), "speaker opened a mic");
-        measurement.play({{"path", ""}, {"ms", 4000}, {"first_host_ns", 2000000000},
-                          {"start_host_ns", 2000000000}, {"count", 1}, {"channels", 1}, {"stride_ms", 3500}});
+        measurement.play({{"path", ""}, {"first_host_ns", 2000000000}, {"starts_ms", {0, 3500}}, {"own_slot", 0}, {"channels", 1}});
         for (unsigned tick = 0; tick < 110; ++tick) {
             std::vector<float> out(4800);
             measurement.render(out.data(), 2400, 1000000000ull + uint64_t(tick) * 50000000);
@@ -90,9 +90,9 @@ int main() {
         require(hardware.outputs_opened == std::vector<unsigned>({1, 2}), "extra outputs not started");
         require(hardware.captures == std::set<int>({-2, -3, -4}), "extra capture slots incorrect");
         const uint64_t base = 1000000000, first = base + 700000000;
-        measurement.play({{"path", "measurement.wav"}, {"ms", 4000}, {"first_host_ns", first},
-                          {"start_host_ns", first}, {"count", 5}, {"stride_ms", 3500}});
-        for (unsigned tick = 0; tick < 410; ++tick) {
+        measurement.play({{"path", "measurement.wav"}, {"first_host_ns", first},
+                          {"starts_ms", {0, 3500, 7000, 10500, 14000, 17500}}, {"own_slot", 0}});
+        for (unsigned tick = 0; tick < 450; ++tick) {
             const uint64_t host = base + uint64_t(tick) * 50000000;
             auto a = capture_block(48000, 2400, host, first, .030);
             auto b = capture_block(44100, 2205, host + 5000000, first, .080);
@@ -126,6 +126,41 @@ int main() {
             if (pair.at("input_channel") == 2) usb = std::abs(arrival - 80) < 2;
         }
         require(onboard && usb, "independent sample rates/timestamps were mixed");
+        require(result.at("pairs")[0].contains("level_db"), "loudness missing");
+        // Over music: the run is added to what plays, only a microphone on air
+        // goes silent, only while the runs sound, and no loudness is told.
+        measurement.start(hardware, 48000, true, true, true);
+        require(measurement.over_music() && !measurement.mutes(first, true), "muted before the round");
+        measurement.play({{"path", "music.wav"}, {"first_host_ns", first}, {"starts_ms", {0, 300, 600, 900, 1200, 1500}}, {"own_slot", 0}});
+        require(measurement.mutes(first, true) && !measurement.mutes(first, false), "the wrong source is muted");
+        require(!measurement.mutes(first - 1, true) && !measurement.mutes(first + 2500000000, true), "muted while no run sounds");
+        const auto run = signals::solfeggio_run(48000);
+        bool added = true;
+        for (unsigned tick = 0; tick < 90; ++tick) {
+            const uint64_t host = base + uint64_t(tick) * 50000000;
+            auto heard = capture_block(48000, 2400, host, first, .030, true);
+            for (size_t i = 0; i < heard.size(); ++i) heard[i] += .1f * float(std::sin(double(tick * 4800 + i) * .05));
+            measurement.capture(heard.data(), 2400, host);
+            std::vector<float> out(4800, .5f), other(9600);
+            measurement.render(out.data(), 2400, host);
+            measurement.render_extra(1, other.data(), 2205, host);
+            measurement.render_extra(2, other.data(), 4800, host);
+            const int64_t at = (int64_t(host) - int64_t(first)) * 48 / 1000000;
+            for (int64_t i = 0; i < 2400; ++i) {
+                const float sound = at + i >= 0 && at + i < int64_t(run.size()) ? run[size_t(at + i)] : 0;
+                added &= std::abs(out[size_t(i) * 2] - .5f - sound) < 1e-5f;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        require(added, "the run did not add to the music");
+        measurement.stop(hardware);
+        require(!measurement.over_music() && !measurement.mutes(first, true), "still over music after the round");
+        do {
+            result = measurement.result();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        } while (result.value("pending", false));
+        for (const auto &pair : result.at("pairs"))
+            require(!pair.contains("level_db") && (pair.at("slot") != 1 || std::abs(pair.at("arrival_ms").get<double>() - 30) < 1), "wrong over music");
         // A second round borrows the running output and must leave it running.
         measurement.start(hardware, 96000, false);
         require(hardware.captures == std::set<int>({-2}), "single-input compatibility broken");

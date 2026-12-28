@@ -16,7 +16,7 @@ json Device::command(uint64_t context, const json &c) {
             reply["output"] = list[0].id, reply["output_name"] = list[0].name;
         return reply;
     }
-    auto &slot = session_slot(context, op == "hello", op == "local_open" || op == "speaker_open");
+    auto &slot = session_slot(context, op == "hello", (op == "local_open" || op == "speaker_open") && !c.value("over_music", false));
     if (op == "close_context") {
         close(slot);
         return json::object();
@@ -28,14 +28,15 @@ json Device::command(uint64_t context, const json &c) {
 }
 
 // Each area answers its own ops; an op no area knows is an error. A
-// measurement owns the output, so no stream may start while one runs.
+// measurement owns the output, so no stream may start while one runs, unless
+// it plays over the music.
 json Engine::command(const json &c) {
     const std::string op = c.at("op");
     for (auto area : {&Engine::clock_command, &Engine::measurement_command}) {
         json reply = (this->*area)(op, c);
         if (!reply.is_discarded()) return reply;
     }
-    if (measurement.open && (op == "start_speaker" || op == "start_capture" || op == "record_start"))
+    if (measurement.open && (op == "record_start" || (!measurement.over_music() && (op == "start_speaker" || op == "start_capture"))))
         fail("local measurement in progress");
     for (auto area : {&Engine::stream_command, &Engine::diagnostics_command}) {
         json reply = (this->*area)(op, c);
@@ -97,11 +98,19 @@ json Engine::clock_command(const std::string &op, const json &c) {
     return json(json::value_t::discarded);  // not this area's
 }
 
-// One local measurement (ba_local_calibration): sweeps per output, one recording.
+// One local measurement (ba_local_calibration): one sound per output, one recording.
 json Engine::measurement_command(const std::string &op, const json &c) {
     if (op == "local_open" || op == "speaker_open") {
-        if (measurement.open || recorder.recording()) fail("another measurement or recording is active");
-        return measurement.start(adapter, out_rate.load(), c.value("all_outputs", false), op != "speaker_open");
+        const bool over_music = c.value("over_music", false);
+        if (measurement.open || (recorder.recording() && !over_music)) fail("another measurement or recording is active");
+        // The Session's own output, so that streams may come and go meanwhile.
+        if (over_music && !out_rate.load()) open_output();
+        try {
+            return measurement.start(adapter, out_rate.load(), c.value("all_outputs", false), op != "speaker_open", over_music);
+        } catch (...) {
+            close_unused_output();
+            throw;
+        }
     }
     if (op == "audio_devices") {
         json outputs = json::array();

@@ -43,7 +43,7 @@ boot() ->
         end,
         Public=maps:without([<<"invitation">>],C),
         Features=[automatic_response || ba_response_setting:controller()=/=undefined]++
-                 [calibration_solver || is_pid(whereis(ba_calibration_provider))],
+                 [calibration_rounds || ba_calibration:controller()=/=none],
         Config=Public#{features => Features,root => Root,dir => Dir,startup_error => maps:get(<<"error">>,Startup,null)},
         {ok,_}=supervisor:start_child(ba_device_sup,swarm_cli_device:child_spec(Config)),
         %% Without its Device this runtime would only hold the web port, with no

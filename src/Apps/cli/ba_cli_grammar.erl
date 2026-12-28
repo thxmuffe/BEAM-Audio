@@ -9,14 +9,17 @@
 -define(DEVICE_VERBS,["stop","set","call","wait","history","undo","redo"]).
 -define(VERBS,["new","stop","kill","join","leave","forget","set","call","wait","history","undo","redo",
                "status","get","list","statistics","measure","responsetime","calibrate","inspect","monitor","config","devices","control","web",
-               "ui","url","graph","air","report","speaker","microphone","apply"]).
+               "ui","url","graph","air","report","speaker","microphone"]).
+%% A product adds commands (cli_commands) and which of them follow this grammar
+%% (cli_verbs). The others get their words as typed.
+verbs() -> ?VERBS++application:get_env(ba_device,cli_verbs,[]).
 
 %% --device is short for --devicename.
 normalize(Args) -> normal([case A of "--device" -> "--devicename";_ -> A end || A <- Args]).
 normal([]) -> ["status"];
 normal(["help"|Rest]) -> normal(Rest++["--help"]);
 normal([Word|_]=Args) ->
-    case maps:is_key(Word,application:get_env(ba_device,cli_commands,#{})) of
+    case maps:is_key(Word,application:get_env(ba_device,cli_commands,#{})) andalso not lists:member(Word,verbs()) of
         true -> Args;
         false -> standard(Args)
     end.
@@ -43,7 +46,7 @@ first_word([],_) -> none;
 first_word(["--"++_=Switch,Value|Rest],Seen) when Value=/=[],hd(Value)=/=$-,Switch=/="--all",Switch=/="--yes",Switch=/="--json" ->
     first_word(Rest,[Value,Switch|Seen]);
 first_word([A|Rest],Seen) ->
-    case lists:member(A,?VERBS) of
+    case lists:member(A,verbs()) of
         true -> {A,lists:reverse(Seen),Rest};
         false -> case lists:prefix("-",A) of
             true -> first_word(Rest,[A|Seen]);
@@ -53,7 +56,7 @@ first_word([A|Rest],Seen) ->
 flag_verb([],_) -> none;
 flag_verb(["--"++Name=Flag|Rest],Seen) ->
     %% `web` is only a word: the switch for it is --ui.
-    case lists:member(Name,?VERBS) andalso Name=/="web" of
+    case lists:member(Name,verbs()) andalso Name=/="web" of
         true -> {Name,lists:reverse(Seen),Rest};
         false -> flag_verb(Rest,[Flag|Seen])
     end;
@@ -63,8 +66,7 @@ flag_verb([A|Rest],Seen) -> flag_verb(Rest,[A|Seen]).
 command("ui",Before,After) -> command("web",Before,After);
 command("url",Before,After) -> command("get",Before,["web"|After]);
 command("graph",Before,After) -> command("monitor",Before,["graph"|After]);
-command("measure",Before,[What|After]) when What=:="output_sync";What=:="clock_sync" ->
-    ["measure",case What of "output_sync" -> "--output-sync";_ -> "--clock-sync" end|Before++words("measure",After,Before)];
+command("measure",Before,["clock_sync"|After]) -> ["measure","--clock-sync"|Before++words("measure",After,Before)];
 command("air",Before,[State|After]) when State=:="on";State=:="off" ->
     ["control","--onair",atom_to_list(State=:="on")|Before++words("air",After,Before)];
 command("air",_,_) -> throw({cli_error,2,#{error => <<"Say `beamaudio air on` or `beamaudio air off`.">>}});
@@ -226,11 +228,9 @@ help(Response,Calibration) ->
     "  beamaudio set config debug true  change a setting\n"
     "  beamaudio call snapshot          any Device API method (get methods lists them)\n"
     "  beamaudio wait ready | history | undo | redo\n\n"
-    "Calibrate:\n"
-    "  beamaudio calibrate [all]        "++Calibration++"\n"
-    "  beamaudio measure output_sync    measure this Device and its neighbours; change nothing\n"
+    "Calibrate:\n"++Calibration++
     "  beamaudio measure clock_sync     how well every Device knows the shared time\n"
-    "  beamaudio apply                  use the output delays measured last\n\n"
+    "\n"
     "Options many verbs take:\n"
     "  --device NAME  --select /REGEX/ (Devices by name)  --json  --yes  --timeout 30s\n"
     "`beamaudio --version` prints this BEAM Audio's version.\n"

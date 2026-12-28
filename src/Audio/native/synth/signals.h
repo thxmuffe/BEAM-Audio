@@ -74,4 +74,44 @@ inline std::vector<float> sweep(double f1, double f2, double ms, uint32_t sample
     return out;
 }
 
+// A round's sound over music: the solfeggio notes of four octaves between 500 Hz
+// and 8 kHz, rising, each held for a part of its turn and then sliding into the
+// next. The slides make it a sweep: steady notes repeat too regularly to show
+// when they arrived. Every Device plays the same run; its start tells them apart.
+constexpr double RunHeld = 0.5, RunLow = 500, RunHigh = 8000;
+constexpr unsigned RunMs = 1000;
+inline std::vector<float> solfeggio_run(uint32_t sample_rate = Rate, double held = RunHeld) {
+    std::vector<double> notes;
+    for (double hz : {174, 285, 396, 417, 528, 639, 741, 852, 963})
+        for (; hz <= RunHigh; hz *= 2)
+            if (hz >= RunLow) notes.push_back(hz);
+    std::sort(notes.begin(), notes.end());
+    notes.push_back(RunHigh);
+    const size_t frames = size_t(RunMs) * sample_rate / 1000, fade = sample_rate / 100;
+    const double turns = double(notes.size() - 1);
+    std::vector<float> out(frames);
+    double phase = 0;
+    for (size_t i = 0; i < frames; ++i) {
+        const double at = double(i) * turns / double(frames);
+        const size_t n = size_t(at);
+        const double slide = std::max(0.0, (at - double(n) - held) / (1 - held));
+        const double edge = double(std::min(i, frames - 1 - i)) / double(fade);
+        out[i] = Amplitude * float((edge < 1 ? 0.5 - 0.5 * std::cos(TwoPi / 2 * edge) : 1) * std::sin(phase));
+        phase = std::fmod(phase + TwoPi * notes[n] * std::pow(notes[n + 1] / notes[n], slide) / sample_rate, TwoPi);
+    }
+    return out;
+}
+
+// What a calibration round plays, and how its response is found.
+struct RoundSound {
+    std::vector<float> samples;
+    double low, high;
+    double floor;     // acoustic::response_to's
+    double early_ms;  // how long before its slot it may arrive
+};
+inline RoundSound round_sound(bool solfeggio, uint32_t rate) {
+    if (solfeggio) return {solfeggio_run(rate), RunLow, RunHigh, 1e-2, 50};
+    return {sweep(20, 20000, 4000, rate), 20, 20000, 1e-4, 300};
+}
+
 }  // namespace signals

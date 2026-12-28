@@ -26,15 +26,15 @@ from machine_load import Sampler
 # Session load sizes for the regression level.
 LOAD_DEVICES = (16, 100, 1000)
 REGRESSION_TESTS = {
-    'BEAM-Audio/tests/Audio/control/cli-session-calibration-integration.py',
     'BEAM-Audio/tests/Audio/control/session-volume-integration.py',
     'BEAM-Audio/tests/Audio/control/cli-mix-level-integration.py',
-    'BEAM-Audio/tests/Audio/control/cli-calibration-playback-integration.py',
     'BEAM-Audio/tests/Audio/control/audio-backup-integration.py [stream-sweep]',
     'BEAM-Audio/tests/Swarm/control/session-neighbours-integration.py',
     'BEAM-Audio/tests/Apps/control/cli-session-memory-integration.py',
     'AVOIN/tests/control/session-calibration-integration.py',
     'AVOIN/tests/control/calibration-clock-integration.py',
+    'AVOIN/tests/control/calibration-playback-integration.py',
+    'AVOIN/tests/control/session-volume-integration.py',
     'AVOIN/tests/control/automatic-rights-integration.py',
 }
 MEASUREMENT_TESTS = {
@@ -198,7 +198,7 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
                 required.extend((CORE/'builds/Audio'/('ba_audio_engine.exe' if os.name == 'nt' else 'ba_audio_engine'),
                                  CORE/'builds/Audio'/('ba_synth.exe' if os.name == 'nt' else 'ba_synth'),
                                  CORE/'builds/Swarm/Reception/default/lib/reception/ebin'))
-            if p.name in ('cli-synth-tones-integration.py', 'cli-self-listen-integration.py', 'cli-mix-level-integration.py',
+            if p.name in ('measure-over-music-integration.py', 'cli-synth-tones-integration.py', 'cli-self-listen-integration.py', 'cli-mix-level-integration.py',
                           'cli-response-time-rights-integration.py'):
                 exe = '.exe' if os.name == 'nt' else ''
                 required.extend(CORE/'builds/Audio'/f'{name}{exe}' for name in ('ba_audio_engine', 'ba_synth', 'ba_analysis'))

@@ -5572,3 +5572,15 @@ matches between Macs and iPhones. Checked with unit tests; no real round or Blue
 and `measure clock_sync` lists each Device's own clock error. Every Device in a measuring round
 needs this build; older ones are left out. Checked with unit tests, the CLI Session test and
 simulated calibration rounds with AVOIN's solver. Not tried with real speakers.
+
+## Solfeggio run, and measuring over music (2026-12-28)
+
+`solfeggio` (applies at once) and `measure output_sync` (changes nothing) play a 1 s rising run of
+solfeggio notes joined by glides over the music, 0.3 s apart (Bluetooth 1.5 s). Only a microphone on
+air pauses while the runs sound. Every Device in such a round needs this build. `calibrate` still
+silences the Devices, plays the 4 s sweep and applies, also together with older builds.
+Checked: a simulated echoing room with eight speakers, up to music 10 dB louder (every arrival within
+0.5 ms), the native measurement test, simulated rounds with and without AVOIN's solver, and
+`cli-measure-over-music-integration.py`, where a listener's music had no gap during a round. Not
+tried with real speakers, and the iPhone, Android and Windows engines were not built.
+The simulated sound card now uses the synth's clock, so streams from the synth play in it.

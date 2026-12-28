@@ -1,4 +1,4 @@
-%% One round on a Device without a calibration controller: it plays its sweeps
+%% One round on a Device without a calibration controller: it plays its part
 %% so that others can measure it. It never opens the microphone, plans a round
 %% or changes its own delay. The plan comes from another member.
 -module(ba_calibration_playback).
@@ -11,10 +11,10 @@
 -define(OPEN,20000).
 -define(RETRY,2000).
 
-receive_record(Author,Id,#{<<"members">> := Members}) ->
+receive_record(Author,Id,#{<<"members">> := Members}=V) ->
     case ba_calibration_player:invited(Author,Members) of
         {ok,Self} ->
-            case ba_calibration_player:join(?MODULE,role(ba_device_config:calibration_role()),#{id => Id,self => Self,members => Members}) of
+            case ba_calibration_player:join(?MODULE,role(ba_device_config:calibration_role()),#{id => Id,self => Self,members => Members,sound => ba_calibration_player:sound(V)}) of
                 ok -> ok;
                 {error,Reason} -> ba_calibration_player:decline(Id,Self,Reason)
             end;
@@ -42,7 +42,7 @@ handle_continue(open,#{id := Id,self := Self,members := Members}=S) ->
         %% Through every planner's turn.
         erlang:send_after(ba_calibration_player:patience(length(Members)),self(),timeout),
         erlang:send_after(?OPEN,self(),open_timeout),
-        {noreply,S#{engine => E,opening => ba_calibration_player:open(E,speaker)}}
+        {noreply,S#{engine => E,opening => ba_calibration_player:open(E,speaker,maps:get(sound,S,sweep))}}
     else
         _ -> fail(S,<<"Cannot acquire the speakers.">>)
     end.
@@ -87,9 +87,9 @@ handle_info(_,S) -> {noreply,S}.
 play(Plan,#{id := Id,self := Self,engine := E,format := #{output_channels := N},members := [Starter|_]}=S) ->
     ba_calibration_player:publish(Id,Plan),
     maybe
-        {ok,Turn} ?= ba_calibration_player:schedule(E,Self,Plan,N,#{}),
+        {ok,Turn} ?= ba_calibration_player:schedule(E,maps:get(sound,S,sweep),Self,Plan,N,#{}),
         ok ?= ba_calibration_player:play(E,Turn,Id,Starter,""),
-        ba_calibration_player:notice(Self,<<"is playing calibration sweeps without recording.">>),
+        ba_calibration_player:notice(Self,<<"is playing calibration sounds without recording.">>),
         {noreply,S#{playing => true}}
     else
         {error,Reason} -> fail(S,Reason)

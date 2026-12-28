@@ -15,7 +15,7 @@ gossip_topic(<<"calibrate:",Id/binary>>) ->
 gossip_topic(<<"calibrates">>) -> {calibrates,promise,infinity,fun(true) -> ok end};
 gossip_topic(<<"spatial">>) -> {spatial,promise,infinity,fun valid/1};
 gossip_topic(<<"loudness">>) -> {loudness,promise,infinity,fun valid_loudness/1};
-%% The volume of a round's sweeps, from its starter (ba_calibration_player).
+%% The volume of a round's sounds, from its starter (ba_calibration_player).
 %% It also tells the whole Session that a round began. Builds before 2026-12-25
 %% move their volume knob to it.
 gossip_topic(<<"calibration_volume">>) -> {calibration_volume,promise,3600000,fun valid_volume/1};
@@ -31,7 +31,7 @@ gossip_event({delivered,#{author := A,topic := <<"calibration_volume">>,value :=
         _ -> ba_calibration:event({began,Id,At})
     end;
 %% The retained model is read from gossip by round. Replaying a saved
-%% placement never starts a sweep or changes an existing alignment.
+%% placement never starts a sound or changes an existing alignment.
 gossip_event(_) -> ok.
 
 valid_volume(#{<<"round">> := Id,<<"volume">> := V}=R) when map_size(R)=:=2,is_integer(V),V>=1,V=<100 ->
@@ -56,6 +56,7 @@ valid_record(#{<<"apply">> := true}=V) when map_size(V)=:=1 -> ok;
 %% apply false: a round that only measures. Builds before 2026-12-28 apply every
 %% round and refuse this record, so they stay out of one that must change nothing.
 valid_record(#{<<"members">> := _,<<"apply">> := false}=V) when map_size(V)=:=2 -> valid_record(maps:remove(<<"apply">>,V));
+valid_record(#{<<"members">> := _,<<"sound">> := <<"solfeggio">>}=V) -> valid_record(maps:remove(<<"sound">>,V));
 valid_record(#{<<"members">> := Members}=V) when map_size(V)=:=1,is_list(Members),Members=/=[],length(Members)=<8 ->
     true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Members),ok;
 %% Bluetooth: a bit per output; absent from Devices before 2026-12-21.

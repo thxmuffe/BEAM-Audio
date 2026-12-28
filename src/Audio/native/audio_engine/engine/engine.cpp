@@ -130,8 +130,8 @@ void report_sessions() {
 void Engine::capture(int slot, const float *in, uint32_t frames, uint64_t host_time_ns) {
     auto &ring = capture_rings[size_t(slot)];
     if (!ring.active.load(std::memory_order_acquire)) return;
-    // Preserve stream clocks without publishing the local sweeps.
-    if (measurement.open.load()) {
+    // Preserve stream clocks without publishing the measurement.
+    if (measurement.mutes(host_time_ns, ring.meter_input.load(std::memory_order_relaxed))) {
         static constexpr float silence[ba::MaxCallback * ba::Channels] = {};
         if (frames > ba::MaxCallback) return;
         in = silence;
@@ -191,7 +191,7 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
     for (auto &slot : ba::sessions) {
         auto *e = slot.load();
         if (!e) continue;
-        if (e->measurement.render(out, frames, host_time_ns)) return;
+        if (!e->measurement.over_music() && e->measurement.render(out, frames, host_time_ns)) return;
         const auto session_rate = e->out_rate.load();
         if (!session_rate) continue;
         rate = session_rate;
@@ -206,6 +206,11 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
         }
         if (audible) ++playing;
     }
+    for (auto &slot : ba::sessions)
+        if (auto *e = slot.load(); e && e->measurement.over_music()) {
+            rate = e->measurement.output_rate();
+            e->measurement.render(out, frames, host_time_ns);
+        }
     // Session meters and recorders see only their own mix. Only the physical
     // output sees the combined signal, with the same limiter as each Session.
     static ba::Mix output;

@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <ctime>
 #include <fcntl.h>
 #include <string>
 #include <sys/mman.h>
@@ -23,7 +24,7 @@
 
 namespace ba {
 uint64_t host_now_ns() {
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);  // the synth's clock too: it stops while the Mac sleeps
 }
 }  // namespace ba
 

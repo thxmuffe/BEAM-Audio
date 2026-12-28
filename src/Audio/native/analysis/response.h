@@ -35,10 +35,11 @@ struct Response {
     size_t strongest, direct;
     double fraction, snr;
 };
-// search: look for the direct sound only in the first frames of the response
-// (0: all of it), so a later sweep in the same window cannot win.
-inline Response response(const std::vector<float> &y, uint32_t rate, double f1, double f2, double ms, size_t search = 0) {
-    const std::vector<float> x = signals::sweep(f1, f2, ms, rate);
+// The response in y to the sound x. The direct sound is looked for only in
+// frames from..to, so the same sound from another speaker cannot win.
+// floor: how far below its strongest frequency x still counts as sounding.
+inline Response response_to(const std::vector<float> &y, uint32_t rate, const std::vector<float> &x, size_t from, size_t to,
+                            double floor = 1e-4) {
     size_t n = 1;
     while (n < y.size() + x.size()) n <<= 1;
     std::vector<Complex> a(n), b(n);
@@ -49,18 +50,18 @@ inline Response response(const std::vector<float> &y, uint32_t rate, double f1, 
     // (-40 dB of the sweep's peak) keeps the noise there from being amplified.
     double peak_power = 0;
     for (const Complex &v : b) peak_power = std::max(peak_power, std::norm(v));
-    for (size_t i = 0; i < n; ++i) a[i] = a[i] * std::conj(b[i]) / (std::norm(b[i]) + 1e-4 * peak_power);
+    for (size_t i = 0; i < n; ++i) a[i] = a[i] * std::conj(b[i]) / (std::norm(b[i]) + floor * peak_power);
     fft(a, true);
     // h[k]: the response to the sweep starting at frame k of the recording.
     std::vector<double> h(y.size());
     for (size_t k = 0; k < h.size(); ++k) h[k] = a[k].real() / double(n);
 
-    size_t strongest = 0;
-    for (size_t k = 1, end = search ? std::min(search, h.size()) : h.size(); k < end; ++k)
+    size_t strongest = from;
+    for (size_t k = from + 1, end = std::min(to, h.size()); k < end; ++k)
         if (std::abs(h[k]) > std::abs(h[strongest])) strongest = k;
     const double top = std::abs(h[strongest]);
     size_t direct = strongest;
-    for (size_t k = strongest > rate * 3 / 100 ? strongest - rate * 3 / 100 : 0; k < strongest; ++k)
+    for (size_t k = std::max(from, strongest > rate * 3 / 100 ? strongest - rate * 3 / 100 : 0); k < strongest; ++k)
         if (std::abs(h[k]) >= 0.316 * top) {
             direct = k;
             break;
@@ -73,17 +74,23 @@ inline Response response(const std::vector<float> &y, uint32_t rate, double f1, 
         const double l = std::abs(h[direct - 1]), c = std::abs(h[direct]), r = std::abs(h[direct + 1]), d = l - 2 * c + r;
         if (d < 0) fraction = 0.5 * (l - r) / d;
     }
-    // Noise: the response 200-20 ms before the direct sound, when nothing had arrived.
-    double noise = 0;
-    size_t count = 0;
-    for (size_t k = direct > rate / 5 ? direct - rate / 5 : 0; k + rate / 50 < direct; ++k) noise += h[k] * h[k], ++count;
+    // Noise: the response 200-20 ms before the direct sound. Its median, as an
+    // RMS, so that another speaker's short arrival in there does not count.
+    std::vector<double> before;
+    for (size_t k = direct > rate / 5 ? direct - rate / 5 : 0; k + rate / 50 < direct; ++k) before.push_back(std::abs(h[k]));
+    const size_t count = before.size();
     // A peak at the window's start (a silent slot, or a stray click) has no
     // noise to compare with: under 10 ms of it gives no reading.
     if (count < rate / 100) return {std::move(h), strongest, direct, fraction, 0};
-    noise = std::sqrt(noise / double(count));
+    std::nth_element(before.begin(), before.begin() + count / 2, before.end());
+    const double noise = 1.4826 * before[count / 2];
 
     const double snr = 20 * std::log10(std::max(std::abs(h[direct]), 1e-12) / std::max(noise, 1e-12));
     return {std::move(h), strongest, direct, fraction, snr};
+}
+
+inline Response response(const std::vector<float> &y, uint32_t rate, double f1, double f2, double ms) {
+    return response_to(y, rate, signals::sweep(f1, f2, ms, rate), 0, y.size());
 }
 
 // Gain by 1/3 octave from the first 100 ms of the response (from 2 ms before

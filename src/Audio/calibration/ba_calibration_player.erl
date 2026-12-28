@@ -1,17 +1,23 @@
-%% Playing this Device's sweeps in a calibration round: joining it, opening the
+%% Playing this Device's part of a calibration round: joining it, opening the
 %% outputs, telling the others what will play, and keeping to its slots of the
 %% plan. The round's process calls these functions: ba_calibration_playback,
 %% which only plays, or a controller's, which also plans, records and analyses.
 -module(ba_calibration_player).
 -export([can_play/0,invited/2,join/3,decline/3,acquire/2,patience/1,forward/3]).
--export([open/2,tell_entry/3,missing_hardware/2,slots/1,schedule/5,play/5,switch/1,stop/1,close/1]).
--export([publish/2,played/2,failed/3,notice/2,problem/2,event/3,brief/1,stride/0,volume/0,volumes/1]).
+-export([invitation/3,sound/1,open/3,tell_entry/3,missing_hardware/2,slots/1,starts/2,schedule/6,play/5,switch/1,stop/1,close/1]).
+-export([publish/2,played/2,failed/3,notice/2,problem/2,event/3,brief/1,volume/0,volumes/1]).
 -ifdef(TEST).
 -export([can_play/3,reach_mm/1]).
 -endif.
 
--define(STRIDE,3500).
--define(SWEEP,4000).
+%% A round's sound (signals.h): sweep, alone, or solfeggio, over the music. How
+%% long each lasts, and how long after a slot starts the next one does. The
+%% runs overlap; the start tells them apart. So a speaker may arrive only so
+%% late: Bluetooth gets longer. A silent slot is for an iPhone to change speakers.
+-define(LENGTH(Sound),case Sound of solfeggio -> 1000;sweep -> 4000 end).
+-define(NEXT,300).
+-define(NEXT_BLUETOOTH,1500).
+-define(NEXT_SWEEP,3500).
 -define(WAIT,8000).
 -define(TURN,2000).
 %% A Device whose own knob is lower than this warns that it may not be heard.
@@ -28,6 +34,15 @@ host() ->
     end.
 can_play({unix,linux},_,_) -> false;
 can_play(_,Observer,Output) -> not Observer andalso Output=/=null.
+
+%% What the starter sends. No sound named: the sweep, which every build plays.
+%% Builds before 2026-12-28 refuse the others. Apply false: a round that only measures.
+invitation(Members,Sound,Apply) ->
+    Invitation=case Sound of sweep -> #{<<"members">> => Members};solfeggio -> #{<<"members">> => Members,<<"sound">> => <<"solfeggio">>} end,
+    case Apply of true -> Invitation;false -> Invitation#{<<"apply">> => false} end.
+
+sound(#{<<"sound">> := <<"solfeggio">>}) -> solfeggio;
+sound(_) -> sweep.
 
 %% Another Device's round names this one.
 invited(Author,Members) ->
@@ -82,10 +97,10 @@ forward(Author,Id,Value) ->
     end.
 
 %% speaker: the outputs only; measure: with the microphones. Never waits: the
-%% format comes as the answer to this request.
-open(E,Role) ->
+%% format comes as the answer to this request. Other sound goes on under solfeggio.
+open(E,Role,Sound) ->
     Op=case Role of speaker -> speaker_open; measure -> local_open end,
-    ba_audio_engine:send_command(E,#{op => Op,all_outputs => true}).
+    ba_audio_engine:send_command(E,#{op => Op,all_outputs => true,over_music => Sound=:=solfeggio}).
 
 %% What this Device tells the round: it is ready now, and what it will play.
 %% No outputs: it does not take part.
@@ -122,12 +137,19 @@ reach_mm(_) -> 150.
 %% Every slot of the plan: {Device, output}, output 0 for a silent slot.
 slots(Stack) ->
     lists:append([[{D,C} || C <- lists:seq(1,W)]++[{D,0} || W>0]++[{D,C} || C <- lists:seq(W+1,K)] || [D,K,_,W|_] <- Stack]).
-%% From one slot's start to the next (ms).
-stride() -> ?STRIDE.
+%% When each slot starts, in ms after the first, and when the last one ends.
+starts(sweep,Stack) -> lists:seq(0,length(slots(Stack))*?NEXT_SWEEP,?NEXT_SWEEP);
+starts(solfeggio,Stack) ->
+    Lengths=lists:append([[case C of
+        0 -> ?NEXT_SWEEP;
+        _ when Bluetooth band (1 bsl (C-1))=/=0 -> ?NEXT_BLUETOOTH;
+        _ -> ?NEXT
+    end || {_,C} <- slots([Entry])] || [_,_,_,_,_|Rest]=Entry <- Stack,Bluetooth <- [case Rest of [B] -> B;[] -> 0 end]]),
+    lists:reverse(lists:foldl(fun(Ms,[At|_]=Starts) -> [At+Ms|Starts] end,[0],Lengths)).
 
 %% This Device's turn in the plan, by its audio clock. N: its outputs now.
 %% Answers: the entries heard, which tell whose clock set a wrong start.
-schedule(E,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers) ->
+schedule(E,Sound,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers) ->
     Slots=slots(Stack),
     maybe
         [{K,W}] ?= [{C,X} || [D,C,_,X|_] <- Stack,D=:=Self],
@@ -140,7 +162,7 @@ schedule(E,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers) ->
         ok ?= check(Remaining>300 andalso Remaining=<5000,
                     [io_lib:format("The round starts in ~B ms by this Device's clock; it must be 300 to 5000 ms away.",[Remaining]),
                      ahead(Answers,Mine div 1000000)]),
-        {ok,#{count => length(Slots),first_host_ns => Host+Start*1000000-Now,remaining => Remaining,
+        {ok,#{sound => Sound,starts => starts(Sound,Stack),first_host_ns => Host+Start*1000000-Now,remaining => Remaining,
               offset => length(lists:takewhile(fun({D,_}) -> D=/=Self end,Slots)),channels => K,switch_after => W}}
     else
         [] -> {error,<<"The round started without this Device, which answered too late.">>};
@@ -149,7 +171,7 @@ schedule(E,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers) ->
         _ -> {error,<<"Output count changed.">>}
     end.
 
-%% The volume of a round's sweeps: the Session's (ba_session_volume).
+%% The volume a round plays at: the Session's (ba_session_volume).
 volume() -> case ba_session_volume:current() of none -> 100;V -> V end.
 %% The volume the starter named for this round, or as this Device knows it.
 volume(Id,Starter) ->
@@ -164,19 +186,19 @@ volumes(Format) ->
 
 %% Plays the turn. The caller gets switch when the outputs should change and
 %% stop when the whole round is over. Path: where microphones, if open, record.
-play(E,#{count := Count,first_host_ns := First,remaining := Remaining,offset := Offset,channels := K,switch_after := W},Id,Starter,Path) ->
+play(E,#{sound := Sound,starts := Starts,first_host_ns := First,remaining := Remaining,offset := Offset,channels := K,switch_after := W},Id,Starter,Path) ->
     Volume=volume(Id,Starter),
-    Play=#{op => local_play,path => unicode:characters_to_binary(Path),ms => ?SWEEP,
-           first_host_ns => First,count => Count,start_host_ns => First+Offset*?STRIDE*1000000,stride_ms => ?STRIDE,
+    Play=#{op => local_play,path => unicode:characters_to_binary(Path),
+           first_host_ns => First,starts_ms => Starts,own_slot => Offset,
            channels => K,%% Squared, like a stream's.
            switch_after => W,gain => Volume*Volume/10000},
     case ba_audio_engine:command(E,Play) of
         {ok,_} ->
-            %% The last slot's analysis window ends 1.2 s after its sweep.
-            erlang:send_after(Remaining+(Count-1)*?STRIDE+?SWEEP+1500,self(),stop),
-            %% Its own speaker 1.5 s into the silent slot: 1 s after the
-            %% last Bluetooth sweep, which may play late, and 2 s before the next.
-            [erlang:send_after(Remaining+(Offset+W)*?STRIDE+1500,self(),switch) || W>0],
+            %% The last slot's analysis window ends the sound's length after the slot.
+            erlang:send_after(Remaining+lists:last(Starts)+?LENGTH(Sound)+500,self(),stop),
+            %% Its own speaker 1.5 s into the silent slot: 1 s or more after the last
+            %% Bluetooth sound, which may play late, and 2 s before the next.
+            [erlang:send_after(Remaining+lists:nth(Offset+W+1,Starts)+1500,self(),switch) || W>0],
             ba_stream_history:event(calibration_volume,played,#{round => Id,volume_pct => Volume}),
             ok;
         Error -> Error

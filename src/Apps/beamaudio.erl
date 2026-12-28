@@ -9,8 +9,8 @@ start() ->
         Error -> Error
     end.
 
-%% Applications a product adds beside this one, such as a calibration provider
-%% (docs/protocols/calibration.md): their names in BA_EXTENSIONS, separated by
+%% Applications a product adds beside this one, such as calibration rounds
+%% (docs/EXTENDING.md): their names in BA_EXTENSIONS, separated by
 %% commas, on the code path. The Device runs without one that cannot start.
 extensions() ->
     [case application:ensure_all_started(list_to_atom(Name)) of

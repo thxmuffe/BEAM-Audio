@@ -1,5 +1,7 @@
-// One Device's exclusive acoustic measurement. The synth renders a mono clip
-// offline. Play it once per output, keeping one continuous input sample clock.
+// One Device's acoustic measurement. On its own, the synth renders a mono clip
+// offline, played once per output. In a Session round every output plays the
+// round's sound at its start in the plan: the sweep, or over music the solfeggio run. Keeps one continuous input sample
+// clock. It owns the output, unless the round measures over music.
 // Control owns the devices. Callbacks touch no files and never wait.
 #pragma once
 #include "../engine/common.h"
@@ -17,15 +19,19 @@ class LocalMeasurement {
     std::vector<std::unique_ptr<MeasurementInput>> inputs_list_;
     static bool measurement_rate(uint32_t rate) { return rate >= 44100 && rate <= 192000; }
     std::future<json> analysis_;
-    uint64_t first_ = 0;
-    unsigned count_ = 0, stride_ms_ = 0;
+    // The round: its first start, when each slot starts (ms after that, and
+    // when the last one ends), and which slot is this Device's first.
+    std::atomic<uint64_t> first_{0}, sounding_until_{0};
+    std::vector<unsigned> starts_ms_;
+    size_t own_ = 0;
+    std::atomic<bool> over_music_{false};
     // One output device: the running output (group 0) or, in a Session
     // round, another output device opened for it. Each keeps its own sample
     // clock; its channels are numbered after the groups before it.
     struct Group {
         unsigned base = 0, channels = 0;
         uint32_t rate = 0;
-        uint64_t stride = 0, position = 0, expected = 0;
+        uint64_t position = 0, expected = 0;
         std::vector<float> clip;
         bool gap = false;
         // The first jump: how far the callback's host time was from where the
@@ -45,7 +51,11 @@ class LocalMeasurement {
     unsigned switch_after_ = 0;
     std::atomic<unsigned> active_{0};  // the group the running output plays
     uint64_t quiet_from_ = 0, quiet_to_ = 0;  // capture; the silent slot
-    unsigned slot_of(unsigned channel) const { return channel + (switch_after_ && channel >= switch_after_ ? 1 : 0); }
+    // When this channel starts, in frames after the Device's first one.
+    int64_t start_of(unsigned channel, uint32_t rate) const {
+        const size_t slot = own_ + channel + (switch_after_ && channel >= switch_after_ ? 1 : 0);
+        return int64_t(starts_ms_[slot] - starts_ms_[own_]) * rate / 1000;
+    }
     uint32_t onboard_ = 0;  // bit per output: next to this Device's microphone
     uint32_t bluetooth_ = 0;  // bit per output: a Bluetooth speaker
     json outputs_info_ = json::array();
@@ -69,11 +79,13 @@ class LocalMeasurement {
     std::atomic<bool> open{false};
 
     // all: a Session round, which plays every output the adapter lists.
-    json start(Adapter &adapter, uint32_t running_rate, bool all = false, bool record = true) {
+    // over_music: the running output keeps playing, and the runs are added to it.
+    json start(Adapter &adapter, uint32_t running_rate, bool all = false, bool record = true, bool over_music = false) {
         if (all && !adapter.calibration_hardware()) return {{"output_channels", 0}};
         if (analysis_.valid() && analysis_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             fail("calibration analysis still running");
-        owns_output_ = !running_rate;
+        owns_output_ = !running_rate, over_music_ = over_music;
+        first_ = sounding_until_ = 0;
         group_count_ = 0, outputs_ = 0, onboard_ = 0, bluetooth_ = 0, active_ = 0;
         inputs_list_.clear();
         outputs_info_ = json::array();
@@ -118,7 +130,8 @@ class LocalMeasurement {
                                                         {"bluetooth", list[0].bluetooth}, {"volume", list[0].volume}, {"id", list[0].id}});
             add_group(main, output_rate_);
             switches_ = adapter.switches_outputs();
-            for (size_t i = 1; all && i < list.size(); ++i) {
+            // Switching would take the music along to the other speaker.
+            for (size_t i = 1; all && !(over_music && switches_) && i < list.size(); ++i) {
                 const unsigned n = std::min<uint32_t>(list[i].channels, Channels);
                 if (!n || outputs_ + n > MaxOutputs || group_count_.load() >= (switches_ ? 2u : MaxGroups)) {
                     skipped.push_back({{"name", list[i].name}, {"error", "calibration output capacity reached"}});
@@ -157,35 +170,38 @@ class LocalMeasurement {
 
     json play(const json &c) {
         if (!open || armed_.load()) fail("local measurement is not ready");
-        const int ms = c.at("ms");
-        if (ms < 1 || ms > 60000) fail("invalid clip duration");
-        const float gain = c.value("gain", 1.0f);  // of the scheduled sweeps
-        if (!(gain > 0 && gain * signals::Amplitude <= 1)) fail("invalid sweep gain");
-        scheduled_ = c.value("start_host_ns", uint64_t(0));
+        const int ms = c.value("ms", 0);
+        const float gain = c.value("gain", 1.0f);  // of the scheduled runs
+        if (!(gain > 0 && gain * signals::Amplitude <= 1)) fail("invalid gain");
+        scheduled_ = 0;
         playing_ = std::min<unsigned>(c.value("channels", outputs_), outputs_);
         switch_after_ = c.value("switch_after", 0u);
         if (switch_after_ && (!switches_ || switch_after_ != groups_[0].channels)) fail("invalid output switch");
         active_ = 0, quiet_from_ = quiet_to_ = 0;
-        if (switch_after_) {
-            // From just before the switch (1.5 s into the silent slot) to the
-            // next slot's analysis window, 0.3 s before its sweep.
-            const uint64_t stride = uint64_t(c.at("stride_ms").get<unsigned>()) * 1000000ull;
-            const uint64_t slot = c.at("start_host_ns").get<uint64_t>() + switch_after_ * stride;
-            quiet_from_ = slot + 1000000000ull, quiet_to_ = slot + stride - 300000000ull;
-        }
-        if (scheduled_) {
-            first_ = c.at("first_host_ns");
-            count_ = c.at("count");
-            stride_ms_ = c.at("stride_ms");
-            if (!count_ || count_ > 128 || ms != 4000 || stride_ms_ < 1000 || stride_ms_ > 5000 || !playing_)
-                fail("invalid sweep schedule");
+        if (c.contains("starts_ms")) {
+            starts_ms_ = c.at("starts_ms").get<std::vector<unsigned>>();
+            own_ = c.at("own_slot");
+            const size_t count = starts_ms_.empty() ? 0 : starts_ms_.size() - 1;
+            if (!count || count > 128 || !playing_ || own_ + playing_ + (switch_after_ ? 1 : 0) > count || starts_ms_[0])
+                fail("invalid round schedule");
+            for (size_t i = 0; i < count; ++i)
+                if (starts_ms_[i + 1] < starts_ms_[i] + 200 || starts_ms_[i + 1] > starts_ms_[i] + 5000) fail("invalid round schedule");
+            first_ = c.at("first_host_ns").get<uint64_t>();
+            scheduled_ = first_ + starts_ms_[own_] * 1000000ull;
+            if (switch_after_) {
+                // From just before the switch (1.5 s into the silent slot) to the
+                // next slot's analysis window, 0.3 s before its run.
+                quiet_from_ = first_ + starts_ms_[own_ + switch_after_] * 1000000ull + 1000000000ull;
+                quiet_to_ = first_ + starts_ms_[own_ + switch_after_ + 1] * 1000000ull - 300000000ull;
+            }
             for (unsigned i = 0; i < group_count_.load(); ++i) {
                 Group &g = groups_[i];
-                g.stride = uint64_t(stride_ms_) * g.rate / 1000;
-                g.clip = signals::sweep(20, 20000, ms, g.rate);
+                g.clip = signals::round_sound(over_music_.load(), g.rate).samples;
                 for (float &sample : g.clip) sample *= gain;
             }
+            sounding_until_ = first_ + starts_ms_.back() * 1000000ull + groups_[0].clip.size() * 1000000000ull / groups_[0].rate;
         } else {
+            if (ms < 1 || ms > 60000) fail("invalid clip duration");
             Group &g = groups_[0];
             g.clip.resize(uint64_t(ms) * g.rate / 1000);
             std::ifstream file(c.at("clip").get<std::string>(), std::ios::binary);
@@ -271,7 +287,7 @@ class LocalMeasurement {
             gap |= g.gap;
             if (scheduled_) {
                 const unsigned last = std::min(g.base + g.channels, playing_);
-                if (last > g.base && g.position < slot_of(last - 1) * g.stride + g.clip.size()) complete = false;
+                if (last > g.base && int64_t(g.position) < start_of(last - 1, g.rate) + int64_t(g.clip.size())) complete = false;
             } else if (!i && g.position < outputs_ * (g.clip.size() + g.rate) - g.rate / 2) {
                 complete = false;
             }
@@ -287,13 +303,23 @@ class LocalMeasurement {
         if (gap) fail("interrupted local measurement: the speaker's timing jumped" + jump);
         if (inputs_list_.empty()) return {{"outputs", outputs_info_}, {"clipped", 0}};
         const auto &r = recordings.front().recording;
-        if (scheduled_) analysis_ = std::async(std::launch::async, measurement::analyse_inputs, recordings, first_, count_, stride_ms_);
+        if (scheduled_) analysis_ = std::async(std::launch::async, measurement::analyse_inputs, recordings, first_.load(), starts_ms_, over_music_.load());
         return {{"first_host_ns", r.first_host_ns}, {"frames", r.frames}, {"clipped", clipped}, {"input_errors", input_errors},
                 {"outputs", outputs_info_}, {"output_host_ns", std::vector<uint64_t>(starts_.begin(), starts_.begin() + played)}};
     }
 
-    // The engine has already zeroed both channels. Leave half a second on
-    // either side of each sweep. Timestamp its first frame on the host clock.
+    // Plays with the Sessions' own sound instead of in its place.
+    bool over_music() const { return open.load() && over_music_.load(); }
+    uint32_t output_rate() const { return output_rate_; }
+    // A microphone on air is silent while the runs sound: its listeners would
+    // play them again, a response time later, and be measured by that.
+    bool mutes(uint64_t host, bool microphone) const {
+        if (!open.load()) return false;
+        return !over_music_.load() || (microphone && host >= first_.load() && host < sounding_until_.load());
+    }
+
+    // The engine has zeroed both channels, or mixed the music. Leave half a second on
+    // either side of each local clip. Timestamp its first frame on the host clock.
     bool render(float *out, uint32_t frames, uint64_t host) {
         if (!open.load()) return false;
         rendering_ = true;
@@ -338,10 +364,10 @@ class LocalMeasurement {
             for (unsigned c = 0; c < g.channels; ++c) {
                 const unsigned ch = g.base + c;
                 if (ch >= playing_) continue;
-                const int64_t offset = first - int64_t(slot_of(ch) * g.stride);
+                const int64_t offset = first - start_of(ch, g.rate);
                 for (int64_t i = std::max<int64_t>(0, -offset); i < frames && offset + i < int64_t(g.clip.size()); ++i) {
                     if (offset + i == 0) starts_[ch] = host + i * 1000000000 / g.rate;
-                    out[i * Channels + c] = g.clip[offset + i];
+                    out[i * Channels + c] += g.clip[offset + i];
                 }
             }
             g.position = std::max<int64_t>(0, first + frames);

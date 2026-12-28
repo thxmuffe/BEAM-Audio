@@ -56,9 +56,9 @@ plain_words_test_() ->
         {"status Room",["status","--devicename","Room"]},{"status all",["status"]},{"list all",["list","--all"]},
         {"monitor all Room",["monitor","--all","--devicename","Room"]},{"monitor once",["monitor","--once"]},
         {"monitor all Room hold",["monitor","--all","--hold","--devicename","Room"]},
-        {"graph --wait 5",["monitor","--output","graph","--wait","5"]},{"calibrate all",["calibrate","--all"]},
-        {"measure output_sync Room",["measure","--output-sync","--devicename","Room"]},{"measure clock_sync",["measure","--clock-sync"]},
-        {"apply Room",["apply","--devicename","Room"]},{"measure counters all",["measure","--counters","--all"]},{"measure stop Room",["measure","--stop","--devicename","Room"]},
+        {"graph --wait 5",["monitor","--output","graph","--wait","5"]},{"calibrate Room",["calibrate","--devicename","Room"]},
+        {"measure clock_sync",["measure","--clock-sync"]},
+        {"measure counters all",["measure","--counters","--all"]},{"measure stop Room",["measure","--stop","--devicename","Room"]},
         {"new Room join L enable mic",["new","device","--joinsession","L","--enable","mic","--devicename","Room"]},
         {"new monitor join L",["new","device","--monitor-only","--enable","","--devicename","CLI","--joinsession","L"]},
         {"new session Party",["new","session","--name","Party"]},{"join L Room",["join","--link","L","--devicename","Room"]},
@@ -84,7 +84,7 @@ plain_words_test_() ->
 
 %% Every example parses against the real command tree.
 examples_parse_test_() ->
-    Lines=[L || "  beamaudio"++L <- string:split(ba_cli_grammar:help("ms","local"),"\n",all)],
+    Lines=[L || "  beamaudio"++L <- string:split(ba_cli_grammar:help("ms","  beamaudio calibrate              local\n"),"\n",all)],
     [?_test(begin
         [Typed|_]=re:split(L,"  +",[{return,list}]),
         [?assertMatch({ok,_,_,_},argparse:parse(n(string:lexemes(re:replace(Part,"\\[|\\]","",[global,{return,list}])," ")),

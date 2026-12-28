@@ -3,7 +3,8 @@
 a step for everyone, wherever that Device's own volume is. Music and
 calibration's sweeps play at it, and calibration does not start below 5 %.
 
-Three Devices with simulated sound cards (room_engine.cpp); d0 is on air."""
+Three Devices with simulated sound cards (room_engine.cpp); d0 is on air. AVOIN runs
+the calibration part, since this repository starts no rounds."""
 import json
 import struct
 import time
@@ -15,8 +16,9 @@ NAMES = ["d0", "d1", "d2"]
 SOUND = 8 * 48000 * 4  # bytes of sound in the room file; the knobs follow
 
 
-def main():
-    with cli_session("session-volume", room=True) as cli:
+def main(session=cli_session, rounds=False):
+    """rounds: the Devices of this session can start a calibration round."""
+    with session("session-volume", room=True) as cli:
         call = cli.call
 
         def press(name, volume):
@@ -105,6 +107,13 @@ def main():
         press("d1", 100)
         until("a press counts also when d1's own volume is already full", all_play(75))
         print("PASS: every Device's keys moved the volume of everyone, from where it stood", flush=True)
+
+        if not rounds:
+            refused = cli.api("d2", "send", text="/calibrate")["error"]
+            assert "cannot start or configure a round" in refused, refused
+            print("PASS: without AVOIN a Device says that it cannot start a round", flush=True)
+            handover(75)
+            return
 
         loud = sweep_levels()
         press("d0", 0.001)  # three steps: d0's own volume ends at silence

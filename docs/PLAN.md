@@ -137,14 +137,13 @@ Owner's request, 2026-12-28. AVOIN decides; BEAM Audio plays, records and measur
    nothing measures them yet.
 4. **Done.** `measure output_sync`, `measure clock_sync` and `apply`, for output delays only.
    `calibrate` measures and applies. A delay is still kept per Session: one for every Session needs
-   a shared reference. Measuring still stops other sound; step 5 changes that.
-5. A new sound: a 1 s rising run of solfeggio notes joined by glides, the same for every Device,
-   starting 300 ms apart. Then measuring while music plays, which a round now replaces.
+   a shared reference. Measuring leaves the music playing (step 5).
+5. **Done.** `solfeggio` and `measure output_sync` play a 1 s rising run of solfeggio notes joined by
+   glides over the music, the same for every Device, starting 300 ms apart. `calibrate` silences
+   the Devices and plays sweeps. `calibrate` and `solfeggio` apply at once.
 
-A simulation of eight speakers in an echoing room, with music up to 10 dB louder, placed every
-arrival of that run within 0.5 ms. Steady solfeggio tones, chords and overtones failed: they
-repeat too regularly to show when they arrived. Real speakers and rooms are untested. Rounds
-now accept only the 4 s sweep, and every Device in a round needs a build that knows the new sound.
+Not tried with real speakers or rooms yet. If a wired or HDMI speaker turns out to play over
+0.25 s late, give outputs that are not onboard the longer slot that Bluetooth has.
 
 ## What belongs in which settings file
 
