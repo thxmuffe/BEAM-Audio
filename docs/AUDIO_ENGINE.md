@@ -267,7 +267,10 @@ capture of its own (the synth feeds the engine's local input), and ICE, SRTP, cl
 
 ## Hosting and the control protocol
 
-`ba_audio_device` opens one connection for all Sessions on a Device. It
+`ba_audio_device` is one per VM and opens one connection for the Sessions of all
+its Devices. The computer's speaker choice and output correction are saved by the
+default Device (not at all in a VM without one), and volume keys reach only the
+Device attached longest. It
 adds a fresh integer `context` to each controller's commands. Native `hello`
 opens the context. Every reply, ICE event, capture event, recovery report
 and snapshot carries the same context. Only hardware notifications go to

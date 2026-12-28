@@ -5830,3 +5830,12 @@ a new attempt on the same capture joins the same buffer. A publisher going off a
 the listener's own stop, suspend, leaving, and withdrawn permissions are still immediate.
 
 Checked: unit tests. Not tried: a phone, built apps or a real network switch.
+
+## The VM owns the audio engine (2026-12-28)
+
+`ba_audio_device` moved from each Device to the VM (`vm_children` in the application
+environment). A Device started by a host also shows its name in apps now: the name
+it was started with counts as a given name.
+
+Checked: unit tests and the dependency check. Not tried: a real engine, two audible
+Devices in one VM, a shared VM or built apps.

@@ -21,6 +21,8 @@
               after_paths => [#{id => ba_playback_control,start => {ba_playback_control,start_link,[]}},
                               #{id => ba_response_time,start => {ba_response_time,start_link,[]}},
                               #{id => ba_rating,start => {ba_rating,start_link,[]}}]}},
+           %% One audio engine connection for the VM, shared by its Devices.
+           {vm_children, [#{id => ba_audio_device,start => {ba_audio_device,start_link,[]}}]},
            {stop_before_runtime, [{ba_session_device_sup,ba_session_device_worker_sup}]},
            {stall_history, ba_stream_history},
            {network_events, swarm_network_events},

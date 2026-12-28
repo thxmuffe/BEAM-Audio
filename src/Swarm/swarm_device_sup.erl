@@ -39,7 +39,9 @@ init({Parent,Ref,Name,Dir,Providers}) ->
 tree(Groups) ->
     Children=swarm_settings:component(runtime_children),
     Providers=swarm_settings:component(device_apis),
-    Workers=lists:append([M:children() || M <- Providers,erlang:function_exported(M,children,0)]),
+    %% The default Device's tree is also the VM's host: it holds the VM's workers.
+    Host=case swarm_device_scope:current() of default -> swarm_devices:vm_children();_ -> [] end,
+    Workers=Host++lists:append([M:children() || M <- Providers,erlang:function_exported(M,children,0)]),
     ok=swarm_session_scope:init(),
     {ok,{#{strategy => rest_for_one,intensity => 5,period => 10},
          [#{id => swarm_settings,start => {swarm_settings,start_link,[]}}]

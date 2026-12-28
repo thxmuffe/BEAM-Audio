@@ -259,6 +259,11 @@ process runs the audio engine as an audio server. Both sleep when inactive. A
 computer then normally has one BEAM VM and one audio server, also with several
 Devices in a shared VM. The app window becomes a client of the service.
 
+**Decided (owner, 2026-12-28):** a BEAM VM owns one audio engine; Devices and
+Sessions do not. Done: the engine connection belongs to the VM (not yet run with
+two audible Devices). Next: shared Devices start audio. Then raise the engine's
+limit of 16 contexts and measure CPU.
+
 Today each Device has its own engine process, which serves all its Sessions. In a
 shared VM Devices are silent and have no engine. Windows has a
 [host process](../src/Audio/native/audio_engine/adapters/Windows/process_host.cpp)

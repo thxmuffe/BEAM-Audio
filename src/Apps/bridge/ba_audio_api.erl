@@ -2,10 +2,8 @@
 %% enforces the declared vocabulary and attaches snapshots and request IDs.
 -module(ba_audio_api).
 -behaviour(device_api).
--export([children/0,silent_components/0]).
+-export([silent_components/0]).
 -export([commands/0,command/2,readiness/1,readiness/2]).
-
-children() -> [#{id => ba_audio_device,start => {ba_audio_device,start_link,[]}}].
 
 %% Reuse the app's inspection policy and graph format. Reports query
 %% the payload provider for an existing engine without starting one.

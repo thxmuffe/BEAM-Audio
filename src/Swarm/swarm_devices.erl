@@ -2,7 +2,7 @@
 %% optional host for additional Devices can coexist in one VM.
 -module(swarm_devices).
 -behaviour(supervisor).
--export([start/1,reset/0,start_link/0,init/1,components/0]).
+-export([start/1,reset/0,start_link/0,init/1,components/0,vm_children/0]).
 
 %% Launchers call this once after starting the VM's dependencies.
 %% Embedded hosts can still use start_link/0 without changing VM settings.
@@ -58,6 +58,11 @@ init(default) ->
 init([]) ->
     %% If pg dies, discard its dependent Devices and their permission tokens.
     {ok,{#{strategy => rest_for_one,intensity => 5,period => 10},
-         [pg_child(swarm_devices_pg)]}}.
+         [pg_child(swarm_devices_pg)|vm_children()]}}.
+
+%% Workers the application runs once in a VM, for all its Devices. Each is
+%% registered by its id: whichever of the default Device and this host starts
+%% first runs it, and the other uses it.
+vm_children() -> [C || #{id := Id}=C <- application:get_env(ba_device,vm_children,[]),whereis(Id)=:=undefined].
 
 pg_child(Name) -> #{id => Name,start => {pg,start_link,[Name]}}.

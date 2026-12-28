@@ -58,7 +58,7 @@ chosen_speaker_reaches_the_engine_test() ->
     {ok,Port}=gen_tcp:connect({127,0,0,1},TcpPort,[binary,{packet,4},{active,false}]),
     {ok,Engine}=gen_tcp:accept(Listen),
     Sent=fun() -> {ok,B}=gen_tcp:recv(Engine,0,1000),binary_to_term(B) end,
-    Get=fun(E) -> ba_audio_device:handle_info({tcp,Port,term_to_binary(E)},#{kind => loopback,port => Port,clients => #{self() => {make_ref(),5}}}) end,
+    Get=fun(E) -> ba_audio_device:handle_info({tcp,Port,term_to_binary(E)},#{kind => loopback,port => Port,clients => #{self() => {make_ref(),5,default}}}) end,
     ets:new(swarm_settings,[named_table,public]),
     ets:insert(swarm_settings,{speaker_output,<<"hdmi-1">>}),
     try
@@ -85,7 +85,7 @@ session_events_follow_context_even_with_identical_stream_ids_test() ->
         receive {_,{audio_event,E}} -> Parent ! {other,E} end
     end),
     Port=make_ref(),
-    S=#{clients => #{self() => {make_ref(),11},Other => {make_ref(),22}},port => Port},
+    S=#{clients => #{self() => {make_ref(),11,default},Other => {make_ref(),22,default}},port => Port},
     Event=#{event => <<"input_stalled">>,ssrc => 42,conn => 7},
     Deliver=fun(E) ->
         {noreply,S}=ba_audio_device:handle_info({Port,{data,term_to_binary(E)}},S)
@@ -96,3 +96,14 @@ session_events_follow_context_even_with_identical_stream_ids_test() ->
     receive {other,Event} -> ok after 1000 -> error(other_event_missing) end,
     receive {_,{audio_event,Event}} -> ok after 1000 -> error(event_missing) end,
     receive {_,{audio_event,_}} -> error(event_leak) after 0 -> ok end.
+
+%% One computer, one press: only the Device attached longest follows the keys.
+volume_key_reaches_one_device_test() ->
+    Other={device,self(),none},
+    Silent=spawn(fun() -> receive stop -> ok end end),
+    Port=make_ref(),
+    S=#{kind => loopback,port => Port,clients => #{self() => {make_ref(),1,default},Silent => {make_ref(),2,Other}}},
+    {noreply,S}=ba_audio_device:handle_info({tcp,Port,term_to_binary(#{event => <<"volume_key">>,step => 1})},S),
+    ?assert(receive {_,{audio_event,#{step := 1}}} -> true after 0 -> false end),
+    ?assertEqual({messages,[]},process_info(Silent,messages)),
+    Silent ! stop.

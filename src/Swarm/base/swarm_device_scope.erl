@@ -15,7 +15,7 @@ new(Name,Dir,Components) ->
     Env=ets:new(environment,[protected,set]),
     ets:insert(Index,[{{component,K},V} || {K,V} <- maps:to_list(Components)]),
     ets:insert(Env,[{"BA_IDENTITY_SEED",binary_to_list(Seed)},{"BA_STATE_DIR",Dir},
-                    {"BA_DEVICE_NAME",unicode:characters_to_list(Name)},{"BA_DEVICE_GIVEN_NAME",""}]),
+                    {"BA_DEVICE_NAME",unicode:characters_to_list(Name)},{"BA_DEVICE_GIVEN_NAME",unicode:characters_to_list(Name)}]),
     ets:insert(Index,{environment,Env}),
     Device={device,self(),Index},
     put(?MODULE,Device),Device.

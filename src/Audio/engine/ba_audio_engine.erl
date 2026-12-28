@@ -35,13 +35,17 @@
 %% Earlier releases saved a relative round offset as a hardware delay.
 %% It has no Session identity, so it cannot safely be reused on rejoin.
 output_correction_ms() ->
-    case swarm_settings:get(output_correction_round,null) of
-        null -> swarm_settings:get(output_correction_ms,0);
-        _ -> 0
-    end.
+    swarm_device_scope:run(default,fun() ->
+        case swarm_settings:get(output_correction_round,null) of
+            null -> swarm_settings:get(output_correction_ms,0);
+            _ -> 0
+        end
+    end).
 set_output_correction(Ms) when is_number(Ms),Ms >= -1000,Ms =< 1000 ->
-    ok=swarm_settings:put(output_correction_ms,Ms),
-    ok=swarm_settings:put(output_correction_round,null),
+    swarm_device_scope:run(default,fun() ->
+        ok=swarm_settings:put(output_correction_ms,Ms),
+        ok=swarm_settings:put(output_correction_round,null)
+    end),
     %% A maintenance command can come from an idle tab. Any attached
     %% controller reaches the same physical output.
     case swarm_session_scope:all(?MODULE) of
