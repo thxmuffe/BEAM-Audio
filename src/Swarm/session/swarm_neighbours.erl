@@ -12,10 +12,7 @@ default_target() -> 7.
 
 target() -> ?POLICY:target(swarm_settings:app(neighbour_target,default_target())).
 
-initial() ->
-    #{encountered => [],contacts => [],failed => #{},active => #{},present => [],receptions => #{},
-      startup => waiting,searched => false,retry_ms => ?POLICY:retry_min(),retry => undefined,
-      target => target()}.
+initial() -> ?POLICY:initial(target()).
 
 %% The signed author is a Reception address in this Session. The response
 %% goes to that Device, independently of the gossip hops that found us.
@@ -149,29 +146,24 @@ neighbour(Peer,Join,request,S) ->
             end;
         false -> S
     end;
-neighbour(Peer,Join,Decision,#{startup := #{join := Join,requested := Requested,until := Until}}=S)
-        when is_map_key(Peer,Requested) ->
-    case now_ms()<Until andalso Decision=:= accepted andalso swarm_direct_path:connected(Peer) of
-        true -> accept_neighbour(Peer,S);
-        false -> offer_neighbours(?POLICY:release(Peer,S))
-    end;
-neighbour(_,_,_,S) -> S.
+neighbour(Peer,Join,Decision,S) ->
+    admission(Peer,?POLICY:reply(Peer,Join,Decision,now_ms(),fun swarm_direct_path:connected/1,S)).
 
 available(Peer,S) ->
     not swarm_exclusions:blocked(Peer) andalso ?POLICY:available(Peer,S).
 
-accept_neighbour(Peer,#{active := Active,target := Target,session := Session}=S) ->
-    case maps:is_key(Peer,Active) of
-        true -> S;
-        false ->
-            swarm_direct_path:activate(Peer),
-            swarm_sessions:remember_peer(Session,Peer),
-            Next = ?POLICY:release(Peer,encounter(Peer,S#{active := Active#{Peer => true},retry_ms := ?POLICY:retry_min()})),
-            Ready = refresh(?POLICY:progress(now_ms(),Next)),
-            case map_size(Active)+1>=Target of
-                true -> finish_startup(Ready);
-                false -> offer_neighbours(Ready)
-            end
+accept_neighbour(Peer,S) ->
+    admission(Peer,?POLICY:admit(Peer,now_ms(),S)).
+
+admission(_,{S,wait}) -> S;
+admission(_,{S,offer}) -> offer_neighbours(S);
+admission(Peer,{#{session := Session}=S,{activate,Action}}) ->
+    swarm_direct_path:activate(Peer),
+    swarm_sessions:remember_peer(Session,Peer),
+    Ready=refresh(encounter(Peer,S)),
+    case Action of
+        finish -> finish_startup(Ready);
+        offer -> offer_neighbours(Ready)
     end.
 
 finish_startup(#{startup := #{tried := Tried}}=S) ->
@@ -211,9 +203,9 @@ search_status(#{active := Active,target := Target,startup := Startup}=S) ->
 encounter(Peer,#{encountered := Seen}=S) ->
     S#{encountered := lists:sublist([Peer|lists:delete(Peer,Seen)],?ENCOUNTERED)}.
 
-refresh(#{state := authorized,active := Active,present := Previous}=S) ->
+refresh(#{state := authorized,present := Previous}=S) ->
     %% Departure closes the path. No presence record is retained.
-    Present = lists:sort([Peer || Peer <- maps:keys(Active),swarm_direct_path:connected(Peer)]),
+    Present = ?POLICY:present(fun swarm_direct_path:connected/1,S),
     case Present=:=Previous of
         true -> S;
         false ->

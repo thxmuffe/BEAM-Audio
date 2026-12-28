@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Neighbour policy, step 1c
+
+The production policy initializes neighbour state, checks admission replies,
+updates accepted peers and derives presence from the links currently up.
+The Session still activates paths, remembers peers and publishes changes.
+
+Three deterministic replays passed with only the policy and test module
+compiled. They cover replacement after departure, a retry with a late reply
+from the same peer, and restoration before a replacement answers. Departure
+is replayed from the path-down event after closure. The focused run passed
+all 16 tests including the replays. The dependency check found zero upward
+calls across 187 modules. No live transport or scale tests were run.
+
 ## Neighbour policy, step 1b
 
 Moved candidate ordering, branch quotas, search progression, slot offers,

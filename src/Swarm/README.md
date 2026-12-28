@@ -41,6 +41,12 @@ accepted neighbour below target starts repair if no search is running.
 The default target is seven, with room for incoming requests up to fourteen
 active and reserved slots combined.
 
+The [neighbour replays](../../tests/Swarm/unit/swarm_neighbour_replay_tests.erl)
+exercise the production policy with fixed search IDs, timestamps and link
+observations. Run `rebar3 eunit --module=swarm_neighbour_replay_tests`.
+A live candidate needs admission before it counts as present. A previously
+accepted link can return through restoration if capacity and exclusions allow.
+
 The [application description](../ba_device.app.src) supplies
 `runtime_children` to [the Device supervisor](swarm_device_sup.erl) and
 [the Session supervisor](session/swarm_session_runtime_sup.erl). Each list

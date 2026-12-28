@@ -24,9 +24,9 @@ native audio and OTP supervision order as the baseline.
    - **1b. Done.** Separate candidate selection and search progression from
      Reception lookup, probes, introductions and retries. Preserve initial
      branch quotas, deadlines, failed-contact ordering and backoff.
-   - **1c. Next.** Replay join, departure and recovery events against the existing
+   - **1c. Done.** Replay join, departure and recovery events against the existing
      policy without live sockets. Keep admission distinct from link health.
-2. **Link interface.** Separate discovery from signalling. Put ExICE behind
+2. **Next. Link interface.** Separate discovery from signalling. Put ExICE behind
    connect, close, send, status and link events. Preserve the fast send path,
    diagnostics, identity and sealed packets. Verify restart and mobility.
 3. **Protocol negotiation and groups.** Specify one optional protocol in

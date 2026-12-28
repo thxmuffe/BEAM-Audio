@@ -1,10 +1,10 @@
 %% Pure decisions over the Session owner's neighbour state. The caller
 %% checks exclusions and link health and performs the selected action.
 -module(swarm_neighbour_policy).
--export([target/1,retry_min/0,available/2,release/2,path_down/2]).
+-export([target/1,initial/1,available/2,reply/6,admit/3,present/2,path_down/2]).
 
 -export([start/3,advance/4,contacts/3,initial_groups/2,split/3,allows_callback/4,
-         candidate/4,path_up/3,ready/2,offer/3,progress/2,unused/1,finish/3]).
+         candidate/4,path_up/3,ready/2,offer/3,unused/1,finish/3]).
 -ifdef(TEST).
 -export([queue_order/3]).
 -endif.
@@ -25,7 +25,11 @@
 -define(FAILED_MAX,256).
 
 target(N) -> min(?CONTACTS,max(1,N)).
-retry_min() -> ?RETRY_MIN_MS.
+
+initial(Target) ->
+    #{encountered => [],contacts => [],failed => #{},active => #{},present => [],receptions => #{},
+      startup => waiting,searched => false,retry_ms => ?RETRY_MIN_MS,retry => undefined,
+      target => Target}.
 
 %% Leave room for incoming neighbours after our own search ends. Crossed
 %% requests for the same peer share one slot, even at capacity.
@@ -34,6 +38,27 @@ available(Peer,#{active := Active,target := Target,startup := Start}) ->
     Requested=case Start of #{requested := R} -> R;_ -> #{} end,
     is_map_key(Peer,Active) orelse is_map_key(Peer,Requested) orelse
         map_size(Active)+map_size(Requested)<2*Target.
+
+%% Only an outstanding request in this search can turn a reply into admission.
+reply(Peer,Join,Decision,Now,Connected,#{startup := #{join := Join,requested := Requested,until := Until}}=S)
+        when is_map_key(Peer,Requested) ->
+    case Now<Until andalso Decision=:=accepted andalso Connected(Peer) of
+        true -> admit(Peer,Now,S);
+        false -> {release(Peer,S),offer}
+    end;
+reply(_,_,_,_,_,S) -> {S,wait}.
+
+%% Also used for an incoming request or a previously admitted path restored
+%% after a restart. In those cases the caller checks capacity and exclusions.
+admit(Peer,_,#{active := Active}=S) when is_map_key(Peer,Active) -> {S,wait};
+admit(Peer,Now,#{active := Active,target := Target}=S) ->
+    Next=release(Peer,S#{active := Active#{Peer => true},retry_ms := ?RETRY_MIN_MS}),
+    Action=case map_size(Active)+1>=Target of true -> finish;false -> offer end,
+    {progress(Now,Next),{activate,Action}}.
+
+%% An accepted peer can lose its link before the owner processes path_down.
+present(Connected,#{active := Active}) ->
+    lists:sort(lists:filter(Connected,maps:keys(Active))).
 
 release(Peer,#{startup := #{requested := Requested,ready := Ready}=Start}=S) ->
     S#{startup := Start#{requested := maps:remove(Peer,Requested),ready := lists:delete(Peer,Ready)}};
