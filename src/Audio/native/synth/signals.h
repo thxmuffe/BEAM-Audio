@@ -78,7 +78,8 @@ inline std::vector<float> sweep(double f1, double f2, double ms, uint32_t sample
 // and 8 kHz, rising, each held for a part of its turn and then sliding into the
 // next. The slides make it a sweep: steady notes repeat too regularly to show
 // when they arrived. Every Device plays the same run; its start tells them apart.
-// Every second slot plays it backwards, falling (falls()).
+// The later slots may play it backwards, falling. A rising and a falling run must
+// not overlap: they hide each other.
 constexpr double RunHeld = 0.5, RunLow = 500, RunHigh = 8000;
 constexpr unsigned RunMs = 1000;
 inline std::vector<float> solfeggio_run(uint32_t sample_rate = Rate, double held = RunHeld) {
@@ -104,7 +105,6 @@ inline std::vector<float> solfeggio_run(uint32_t sample_rate = Rate, double held
 }
 
 // What a calibration round plays, and how its response is found.
-inline bool falls(bool solfeggio, size_t slot) { return solfeggio && slot % 2; }
 struct RoundSound {
     std::vector<float> samples;
     double low, high;

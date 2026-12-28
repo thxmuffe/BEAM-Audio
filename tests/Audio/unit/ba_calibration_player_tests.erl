@@ -46,7 +46,8 @@ playback_process_test() ->
 starts_test() ->
     A=binary:copy(<<"A">>,64),
     ?assertEqual([0,3500,7000],ba_calibration_player:starts(sweep,[[A,1,1,0,150],[A,1,1,0,150,0]])),
-    ?assertEqual([0,300,600],ba_calibration_player:starts(solfeggio,[[A,1,1,0,150],[A,1,1,0,150,0]])),
+    %% One rises, one falls, and they do not overlap.
+    ?assertEqual([0,1500,1800],ba_calibration_player:starts(solfeggio,[[A,1,1,0,150],[A,1,1,0,150,0]])),
     ?assertEqual([0,1500,5000,5300,5600],ba_calibration_player:starts(solfeggio,[[A,2,2,1,80,1],[A,1,1,0,200,0]])).
 
 %% A sweep's invitation is the one every build knows; older ones refuse the run's.

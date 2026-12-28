@@ -5596,3 +5596,17 @@ simulated live tests. No app package was built and no real round was run.
 
 Fixed on the way: a listener's route that changed just as a Device went off air crashed its capture
 and the audio worker with it (`ba_audio_capture`).
+
+## Calibration faults found with real speakers (2026-12-28)
+
+- **No microphone, no correction:** an iPhone whose microphone was not allowed played in every round,
+  and the others heard its Bluetooth speaker about 282 ms late, but it never used their readings. Now
+  it does, also when only one other Device listened. One that takes no part keeps its delay.
+- **Groups that did not hear each other:** the offset between them is a guess (about 10 ms off in the
+  real rounds). The delay is still applied; Chat now says so. Not solved: a better guess.
+- **Solfeggio** rises in the first half of a round and falls in the second. Alternating every slot
+  (briefly committed) hid runs from each other: 77% of arrivals right in a simulated room, against
+  99% or more for both all rising and two halves.
+
+Checked with both unit suites, the native test, the simulated live rounds and the real rounds'
+readings run through the new solver. Not tried with real speakers.

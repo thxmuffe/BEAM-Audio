@@ -53,9 +53,9 @@ static std::vector<float> capture_block(uint32_t rate, uint32_t frames, uint64_t
         const double seconds = (int64_t(host) - int64_t(first)) * 1e-9 + double(i) / rate - delay;
         float sample = 0;
         for (unsigned slot = 0; slot < 5; ++slot) {
-            const auto frame = int64_t(std::llround((seconds - slot * (over_music ? 0.3 : 3.5)) * rate));
+            const auto frame = int64_t(std::llround((seconds - (over_music ? slot * 0.3 + (slot > 2 ? 1.2 : 0) : slot * 3.5)) * rate));
             if (frame >= 0 && size_t(frame) < run.size()) 
-                sample += run[signals::falls(over_music, slot) ? run.size() - 1 - size_t(frame) : size_t(frame)] * .2f;
+                sample += run[over_music && slot > 2 ? run.size() - 1 - size_t(frame) : size_t(frame)] * .2f;
         }
         block[i * 2] = sample;
         block[i * 2 + 1] = sample * .8f;
@@ -132,12 +132,12 @@ int main() {
         // goes silent, only while the runs sound, and no loudness is told.
         measurement.start(hardware, 48000, true, true, true);
         require(measurement.over_music() && !measurement.mutes(first, true), "muted before the round");
-        measurement.play({{"path", "music.wav"}, {"first_host_ns", first}, {"starts_ms", {0, 300, 600, 900, 1200, 1500}}, {"own_slot", 0}});
+        measurement.play({{"path", "music.wav"}, {"first_host_ns", first}, {"starts_ms", {0, 300, 600, 2100, 2400, 2700}}, {"falls_from", 3}, {"own_slot", 2}, {"channels", 2}});
         require(measurement.mutes(first, true) && !measurement.mutes(first, false), "the wrong source is muted");
-        require(!measurement.mutes(first - 1, true) && !measurement.mutes(first + 2500000000, true), "muted while no run sounds");
+        require(!measurement.mutes(first - 1, true) && !measurement.mutes(first + 3700000000, true), "muted while no run sounds");
         const auto run = signals::solfeggio_run(48000);
         bool added = true;
-        for (unsigned tick = 0; tick < 90; ++tick) {
+        for (unsigned tick = 0; tick < 120; ++tick) {
             const uint64_t host = base + uint64_t(tick) * 50000000;
             auto heard = capture_block(48000, 2400, host, first, .030, true);
             for (size_t i = 0; i < heard.size(); ++i) heard[i] += .1f * float(std::sin(double(tick * 4800 + i) * .05));
@@ -146,11 +146,11 @@ int main() {
             measurement.render(out.data(), 2400, host);
             measurement.render_extra(1, other.data(), 2205, host);
             measurement.render_extra(2, other.data(), 4800, host);
-            const int64_t at = (int64_t(host) - int64_t(first)) * 48 / 1000000;
+            const int64_t at = (int64_t(host) - int64_t(first)) * 48 / 1000000 - 28800;
             for (int64_t i = 0; i < 2400; ++i) {
                 const float sound = at + i >= 0 && at + i < int64_t(run.size()) ? run[size_t(at + i)] : 0;
-                // The right channel is the next slot, 0.3 s later: it falls.
-                const int64_t back = int64_t(run.size()) - 1 - (at + i - 14400);
+                // The right channel is the next slot, 1.5 s later: it falls.
+                const int64_t back = int64_t(run.size()) - 1 - (at + i - 72000);
                 const float fall = back >= 0 && back < int64_t(run.size()) ? run[size_t(back)] : 0;
                 added &= std::abs(out[size_t(i) * 2] - .5f - sound) < 1e-5f && std::abs(out[size_t(i) * 2 + 1] - .5f - fall) < 1e-5f;
             }

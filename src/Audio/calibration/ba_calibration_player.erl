@@ -137,6 +137,9 @@ reach_mm(_) -> 150.
 %% Every slot of the plan: {Device, output}, output 0 for a silent slot.
 slots(Stack) ->
     lists:append([[{D,C} || C <- lists:seq(1,W)]++[{D,0} || W>0]++[{D,C} || C <- lists:seq(W+1,K)] || [D,K,_,W|_] <- Stack]).
+%% The first half of a solfeggio round rises and the rest falls. The two would
+%% hide each other, so the first to fall waits for the last to rise.
+falls_from(Stack) -> (length(slots(Stack))+1) div 2.
 %% When each slot starts, in ms after the first, and when the last one ends.
 starts(sweep,Stack) -> lists:seq(0,length(slots(Stack))*?NEXT_SWEEP,?NEXT_SWEEP);
 starts(solfeggio,Stack) ->
@@ -145,7 +148,8 @@ starts(solfeggio,Stack) ->
         _ when Bluetooth band (1 bsl (C-1))=/=0 -> ?NEXT_BLUETOOTH;
         _ -> ?NEXT
     end || {_,C} <- slots([Entry])] || [_,_,_,_,_|Rest]=Entry <- Stack,Bluetooth <- [case Rest of [B] -> B;[] -> 0 end]]),
-    lists:reverse(lists:foldl(fun(Ms,[At|_]=Starts) -> [At+Ms|Starts] end,[0],Lengths)).
+    {Up,Down}=lists:split(falls_from(Stack)-1,Lengths),
+    lists:reverse(lists:foldl(fun(Ms,[At|_]=Starts) -> [At+Ms|Starts] end,[0],Up++[max(hd(Down),?NEXT_BLUETOOTH)|tl(Down)])).
 
 %% This Device's turn in the plan, by its audio clock. N: its outputs now.
 %% Answers: the entries heard, which tell whose clock set a wrong start.
@@ -162,7 +166,7 @@ schedule(E,Sound,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers)
         ok ?= check(Remaining>300 andalso Remaining=<5000,
                     [io_lib:format("The round starts in ~B ms by this Device's clock; it must be 300 to 5000 ms away.",[Remaining]),
                      ahead(Answers,Mine div 1000000)]),
-        {ok,#{sound => Sound,starts => starts(Sound,Stack),first_host_ns => Host+Start*1000000-Now,remaining => Remaining,
+        {ok,#{sound => Sound,starts => starts(Sound,Stack),falls_from => falls_from(Stack),first_host_ns => Host+Start*1000000-Now,remaining => Remaining,
               offset => length(lists:takewhile(fun({D,_}) -> D=/=Self end,Slots)),channels => K,switch_after => W}}
     else
         [] -> {error,<<"The round started without this Device, which answered too late.">>};
@@ -186,9 +190,10 @@ volumes(Format) ->
 
 %% Plays the turn. The caller gets switch when the outputs should change and
 %% stop when the whole round is over. Path: where microphones, if open, record.
-play(E,#{sound := Sound,starts := Starts,first_host_ns := First,remaining := Remaining,offset := Offset,channels := K,switch_after := W},Id,Starter,Path) ->
+play(E,#{sound := Sound,starts := Starts,falls_from := Falls,first_host_ns := First,remaining := Remaining,offset := Offset,channels := K,switch_after := W},Id,Starter,Path) ->
     Volume=volume(Id,Starter),
-    Play=#{op => local_play,path => unicode:characters_to_binary(Path),
+    Backwards=case Sound of solfeggio -> #{falls_from => Falls};sweep -> #{} end,
+    Play=Backwards#{op => local_play,path => unicode:characters_to_binary(Path),
            first_host_ns => First,starts_ms => Starts,own_slot => Offset,
            channels => K,%% Squared, like a stream's.
            switch_after => W,gain => Volume*Volume/10000},

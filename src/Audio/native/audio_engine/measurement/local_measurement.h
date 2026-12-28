@@ -25,6 +25,7 @@ class LocalMeasurement {
     std::vector<unsigned> starts_ms_;
     size_t own_ = 0;
     std::atomic<bool> over_music_{false};
+    size_t falls_from_ = SIZE_MAX;  // the first slot of a round that plays its sound backwards
     // One output device: the running output (group 0) or, in a Session
     // round, another output device opened for it. Each keeps its own sample
     // clock; its channels are numbered after the groups before it.
@@ -181,6 +182,7 @@ class LocalMeasurement {
         if (c.contains("starts_ms")) {
             starts_ms_ = c.at("starts_ms").get<std::vector<unsigned>>();
             own_ = c.at("own_slot");
+            falls_from_ = c.value("falls_from", SIZE_MAX);
             const size_t count = starts_ms_.empty() ? 0 : starts_ms_.size() - 1;
             if (!count || count > 128 || !playing_ || own_ + playing_ + (switch_after_ ? 1 : 0) > count || starts_ms_[0])
                 fail("invalid round schedule");
@@ -303,7 +305,7 @@ class LocalMeasurement {
         if (gap) fail("interrupted local measurement: the speaker's timing jumped" + jump);
         if (inputs_list_.empty()) return {{"outputs", outputs_info_}, {"clipped", 0}};
         const auto &r = recordings.front().recording;
-        if (scheduled_) analysis_ = std::async(std::launch::async, measurement::analyse_inputs, recordings, first_.load(), starts_ms_, over_music_.load());
+        if (scheduled_) analysis_ = std::async(std::launch::async, measurement::analyse_inputs, recordings, first_.load(), starts_ms_, over_music_.load(), falls_from_);
         return {{"first_host_ns", r.first_host_ns}, {"frames", r.frames}, {"clipped", clipped}, {"input_errors", input_errors},
                 {"outputs", outputs_info_}, {"output_host_ns", std::vector<uint64_t>(starts_.begin(), starts_.begin() + played)}};
     }
@@ -365,7 +367,7 @@ class LocalMeasurement {
                 const unsigned ch = g.base + c;
                 if (ch >= playing_) continue;
                 const int64_t offset = first - start_of(ch, g.rate), size = int64_t(g.clip.size());
-                const bool falls = signals::falls(over_music_.load(), own_ + ch + (switch_after_ && ch >= switch_after_));
+                const bool falls = own_ + ch + (switch_after_ && ch >= switch_after_) >= falls_from_;
                 for (int64_t i = std::max<int64_t>(0, -offset); i < frames && offset + i < size; ++i) {
                     if (offset + i == 0) starts_[ch] = host + i * 1000000000 / g.rate;
                     out[i * Channels + c] += g.clip[falls ? size - 1 - offset - i : offset + i];

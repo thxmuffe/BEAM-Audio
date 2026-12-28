@@ -14,9 +14,11 @@ namespace ba::measurement {
 // Read one time window at a time. Neither the engine control thread nor
 // the real-time callbacks perform FFTs or wait for the full recording.
 // starts: when each slot starts, in ms after first, and when the last one ends.
+// falls_from: the first slot that plays the sound backwards.
 // over_music: the solfeggio run, and other sound played too, so what arrived
 // tells no loudness. Otherwise the sweep.
-inline json analyse(Recorder::Result r, unsigned inputs, uint64_t first, const std::vector<unsigned> &starts, bool over_music) {
+inline json analyse(Recorder::Result r, unsigned inputs, uint64_t first, const std::vector<unsigned> &starts, bool over_music,
+                    size_t falls_from = SIZE_MAX) {
     std::ifstream file(r.path, std::ios::binary);
     json pairs = json::array();
     // The sounds overlap, and all are the same: a slot's own arrives before the
@@ -44,7 +46,7 @@ inline json analyse(Recorder::Result r, unsigned inputs, uint64_t first, const s
         if (!file.read(reinterpret_cast<char *>(block.data()), block.size() * sizeof(float))) fail("cannot read calibration");
         for (unsigned ch = 0; ch < inputs; ++ch) {
             for (size_t j = 0; j < frames; ++j) mono[j] = block[j * inputs + ch];
-            const auto response = respond(mono, lead + late, signals::falls(over_music, i));
+            const auto response = respond(mono, lead + late, i >= falls_from);
             const double onset = from + response.direct + response.fraction;
             const size_t echo = response.strongest > response.direct ? response.strongest - response.direct : 0;
             json bands = json::array();
@@ -70,11 +72,12 @@ struct RecordedInput {
     unsigned channels, base;
     std::string name;
 };
-inline json analyse_inputs(std::vector<RecordedInput> inputs, uint64_t first, std::vector<unsigned> starts, bool over_music) {
+inline json analyse_inputs(std::vector<RecordedInput> inputs, uint64_t first, std::vector<unsigned> starts, bool over_music,
+                           size_t falls_from) {
     json pairs = json::array(), issues = json::array();
     for (const auto &input : inputs) {
         try {
-            const auto analysed = analyse(input.recording, input.channels, first, starts, over_music);
+            const auto analysed = analyse(input.recording, input.channels, first, starts, over_music, falls_from);
             for (auto pair : analysed.at("pairs")) {
                 pair["input_channel"] = pair.at("input_channel").get<unsigned>() + input.base;
                 pair["input_device"] = input.name;
