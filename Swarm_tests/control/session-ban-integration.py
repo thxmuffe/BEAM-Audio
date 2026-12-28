@@ -7,7 +7,7 @@ from cli_session import cli_session
 
 
 def main():
-    with cli_session("session-ban") as cli:
+    with cli_session("session-ban", beamvm="shared") as cli:
         api, until = cli.api, cli.until
 
         cli.create("creator")

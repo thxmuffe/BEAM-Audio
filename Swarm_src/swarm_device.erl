@@ -1,6 +1,6 @@
 %% Local Device handles. Additional Devices run without hardware.
 -module(swarm_device).
--export([start/1,stop/1,current/0,run/2,id/1,request/2]).
+-export([start/1,start_in/3,stop/1,current/0,run/2,id/1,request/2]).
 -export_type([device/0,handle/0]).
 -type device() :: default | handle().
 -opaque handle() :: {device,pid(),ets:tid()}.
@@ -13,7 +13,11 @@ start(#{name := Name}=Options) when is_binary(Name),byte_size(Name)>0,byte_size(
         error -> false;
         {ok,Root} -> filename:absname(filename:join(unicode:characters_to_list(Root),binary_to_list(binary:encode_hex(Name))))
     end,
-    Spec=#{id => Name,start => {swarm_device_sup,start_link,[Name,Dir]},
+    start_in(Name,Dir,#{}).
+
+%% The CLI has already reserved a private directory for this name.
+start_in(Name,Dir,Providers) ->
+    Spec=#{id => Name,start => {swarm_device_sup,start_link,[Name,Dir,Providers]},
            type => supervisor,shutdown => infinity,restart => temporary},
     case whereis(swarm_devices) of
         undefined -> {error,host_not_started};

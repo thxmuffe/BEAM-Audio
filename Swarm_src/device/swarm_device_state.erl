@@ -1,9 +1,19 @@
 %% Network state is independent of the application's combined Device view.
 -module(swarm_device_state).
--export([snapshot/0,network/0,network/1,device_privileges/0,application_snapshot/0,configure/0,configure/1]).
+-export([commands/0,command/2,snapshot/0,network/0,network/1,device_privileges/0,application_snapshot/0,configure/0,configure/1]).
 -callback snapshot() -> map().
 -callback configure() -> ok.
 -callback configure(map()) -> ok.
+
+commands() ->
+    [{readiness,owner,read,<<"Swarm admission and clock status.">>,[]}].
+
+command(readiness,_) ->
+    #{session := #{state := State}}=swarm_join:published(),
+    Clock=ba_clock:status(),
+    Synced=maps:get(state,Clock,idle)=:=synchronized,
+    {ok,#{endpoint => true,admitted => State=:=authorized,membership_state => State,
+          clock => Synced,ready => State=:=authorized andalso Synced,failures => []}}.
 
 snapshot() -> network().
 application_snapshot() -> (ba_settings:component(device_state)):snapshot().

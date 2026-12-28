@@ -1,6 +1,6 @@
 %% Boot the combined BEAM Audio Device in its own VM.
 -module(ba_cli_device).
--export([boot/0]).
+-export([boot/0,startup_session/1,defaults/1]).
 
 boot() ->
     [Dir,Instance,Root]=init:get_plain_arguments(),
@@ -16,12 +16,7 @@ boot() ->
         Seed=ba_cli_store:identity(Dir),os:putenv("BA_IDENTITY_SEED",binary_to_list(Seed)),os:putenv("BA_STATE_DIR",Dir),
         os:putenv("BA_APP_PID",os:getpid()),
         %% The master settings the CLI build copied (Swarm_src/base/configuration/device.config).
-        Master=filename:join([Root,"builds","CLI","device.config"]),
-        %% A launcher that set BA_DEFAULT_SETTINGS (even to nothing) keeps its choice.
-        case {os:getenv("BA_DEFAULT_SETTINGS"),filelib:is_regular(Master)} of
-            {false,true} -> os:putenv("BA_DEFAULT_SETTINGS",Master);
-            _ -> ok
-        end,
+        defaults(Root),
         os:putenv("BA_DEVICE_NAME",case maps:get(<<"observer">>,C,false) of
             true -> ba_device_label:os_name();false -> case maps:is_key(<<"web">>,C) of
                 true -> ba_device_label:os_name();false -> binary_to_list(maps:get(<<"name">>,C)) end end),
@@ -65,6 +60,13 @@ boot() ->
         logger_std_h:filesync(state_file),
         ba_cli_store:remove(filename:join(Dir,"running.json")),init:stop(1)
     end.
+defaults(Root) ->
+    Master=filename:join([Root,"builds","CLI","device.config"]),
+    case {os:getenv("BA_DEFAULT_SETTINGS"),filelib:is_regular(Master)} of
+        {false,true} -> os:putenv("BA_DEFAULT_SETTINGS",Master);
+        _ -> ok
+    end.
+
 startup_consent(#{<<"enabled">> := null}) -> #{};
 startup_consent(#{<<"enabled">> := Enabled}) ->
     #{speaker => lists:member(<<"speaker">>,Enabled),microphone => lists:member(<<"microphone">>,Enabled),

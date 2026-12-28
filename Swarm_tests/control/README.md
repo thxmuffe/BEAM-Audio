@@ -57,11 +57,18 @@ The repository runner includes both by default; the Session load test is the reg
 
 ```sh
 ./scripts/regress-test 16        # macOS: compiles, then 16 Devices, 60 s a step
+./scripts/regress-test 16 30 --beamvm shared --loopback-ice  # silent Devices, separate Monitor
 ./scripts/regress-test 100 120   # 100 Devices, 120 s a step
 python3 Swarm_tests/control/session-load.py --devices 16            # after rebar3 compile and mix compile
 python3 Swarm_tests/control/session-load.py --devices 1000          # no audio above 100 Devices
 python3 Swarm_tests/control/session-load.py --devices 16 --loopback-ice  # same-host real UDP, no public STUN
 ```
+
+Shared mode omits the audio phase. It runs the same joined, watch and
+settled graph checks with a separate Monitor. Its CLI home is
+`builds/intermediates/session-load-shared`. Run
+`python3 Swarm_tests/control/shared-vm-integration.py` for direct reads,
+leave, rejoin and restart. The chat and ban checks also use shared mode.
 
 One real Session through `beamaudio` only; the test is the list of commands in
 `session-load.py`'s docstring. A local Reception and time server

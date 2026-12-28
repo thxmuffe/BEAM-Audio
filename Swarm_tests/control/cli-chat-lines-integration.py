@@ -8,7 +8,7 @@ from cli_session import cli_session
 
 
 def main():
-    with cli_session("chat-lines") as cli:
+    with cli_session("chat-lines", beamvm="shared") as cli:
         api, until = cli.api, cli.until
 
         cli.create("owner")

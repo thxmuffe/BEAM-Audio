@@ -1,6 +1,6 @@
 # beamaudio-cli
 
-`beamaudio` manages real, headless Devices: independent unnamed Erlang VMs using
+By default `beamaudio` runs each headless Device in an independent unnamed Erlang VM using
 production Session gossip, clocks, OS audio and Device Handler automation. No
 AVOIN UI is required. This first version runs/manages processes locally on
 macOS; it does not deploy or launch processes on remote machines.
@@ -20,6 +20,31 @@ Use `beamaudio --responsetime 200` to set the Session response time in
 milliseconds (0–10000). This requires permission to change the Session setting.
 A launcher with a response controller can also select `automatic` or
 `automatic-4` through `automatic+4`. Check `help responsetime` for availability.
+
+## Shared VM tests
+
+Use `--beamvm shared` on `new device` or `devices` to run silent Swarm
+Devices together. The default is `--beamvm separate`. For example, with
+a Monitor already running in a test Session, use
+
+```sh
+beamaudio devices 4 --beamvm shared
+beamaudio status --json
+beamaudio devices 0 --yes
+```
+
+The option applies to newly started Devices. It leaves running Devices
+where they are. All shared Devices in one `BA_CLI_HOME` use the same host
+and inherit its startup environment. Each retains its usual identity,
+settings, Session trees and CLI endpoint. Subsequent commands select by
+Device name as usual. Inspect a snapshot's `managed.os_pid` and
+`managed.beamvm` to check placement. Stop and kill target a single Device
+through its endpoint. The host exits when empty. A VM failure affects
+every Device sharing it.
+
+Use separate VMs for audio, web, the Monitor, relay-only tests and separate
+process failure tests. Shared Devices use normal Reception and ICE paths.
+Sharing a VM does not bypass the network or imply lower latency.
 
 ## Build
 

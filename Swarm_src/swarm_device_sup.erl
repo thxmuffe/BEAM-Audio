@@ -1,6 +1,6 @@
 -module(swarm_device_sup).
 -behaviour(supervisor).
--export([start/1,start_link/0,start_link/2,init/1]).
+-export([start/1,start_link/0,start_link/3,init/1]).
 
 start(Reporter) ->
     case ba_local_ip:configure() of
@@ -30,15 +30,15 @@ start_device(Reporter) ->
 start_link() -> supervisor:start_link({local, ba_device_sup}, ?MODULE, []).
 
 %% supervisor:start_child/2 returns the handle as extra start information.
-start_link(Name,Dir) ->
+start_link(Name,Dir,Providers) ->
     Ref=make_ref(),
-    case supervisor:start_link(?MODULE,{self(),Ref,Name,Dir}) of
+    case supervisor:start_link(?MODULE,{self(),Ref,Name,Dir,Providers}) of
         {ok,Pid} -> receive {Ref,Device} -> {ok,Pid,Device} end;
         Error -> receive {Ref,_} -> ok after 0 -> ok end,Error
     end.
 
-init({Parent,Ref,Name,Dir}) ->
-    Device=swarm_device_scope:new(Name,Dir,swarm_devices:components()),
+init({Parent,Ref,Name,Dir,Providers}) ->
+    Device=swarm_device_scope:new(Name,Dir,maps:merge(swarm_devices:components(),Providers)),
     Parent ! {Ref,Device},
     %% The host owns pg. Each Device owns its Session and Reception trees.
     tree(#{});

@@ -1,6 +1,6 @@
 %% Local CLI process records, persistent identity and last monitor selection.
 -module(ba_cli_store).
--export([default_dir/1,identity/1,read/1,write/2,replace/2,remove/1,names/0,valid_name/1,reserve/3,
+-export([home/0,dir/1,default_dir/1,identity/1,read/1,write/2,replace/2,remove/1,names/0,valid_name/1,reserve/3,
          remove_records/1,last_session/0,remember_session/1,monitor_snapshot_path/1,log_path/1]).
 home() -> case ba_settings:env("BA_CLI_HOME") of false -> filename:join(filename:basedir(user_data,"beam-audio"),"devices");P -> filename:absname(P) end.
 %% Monitor selection is private CLI state, independent of any Device's consent.

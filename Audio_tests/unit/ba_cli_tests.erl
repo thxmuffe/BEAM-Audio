@@ -65,8 +65,11 @@ helper_environment_does_not_receive_seed_test() ->
 
 devices_command_test() ->
     Spec=ba_cli:spec("/tmp"),
-    ?assertMatch({ok,#{count := 100,prefix := "device",reception := "http://127.0.0.1:8080"},["beamaudio","devices"],_},
+    ?assertMatch({ok,#{count := 100,beamvm := "separate",prefix := "device",reception := "http://127.0.0.1:8080"},["beamaudio","devices"],_},
         argparse:parse(["devices","100","--reception","http://127.0.0.1:8080"],Spec,#{progname => "beamaudio"})),
+    ?assertMatch({ok,#{beamvm := "shared"},_,_},
+        argparse:parse(ba_cli_grammar:normalize(["--beamvm","shared","new","device","test"]),Spec,#{progname => "beamaudio"})),
+    ?assertMatch({error,_},argparse:parse(["devices","2","--beamvm","unknown"],Spec,#{progname => "beamaudio"})),
     ?assertMatch({error,_},argparse:parse(["devices","-1"],Spec,#{progname => "beamaudio"})),
     ?assertMatch({ok,#{output := "graph",devicename := "monitor"},["beamaudio","monitor"],_},
         argparse:parse(["monitor","--output","graph","--devicename","monitor"],Spec,#{progname => "beamaudio"})),

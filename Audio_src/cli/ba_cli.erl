@@ -59,7 +59,9 @@ help(Program) ->
     string:replace(ba_cli_grammar:help(response_help(),Calibration),"beamaudio",Program,all).
 
 spec(Root) ->
-    Common=[#{name => devicename,long => "-devicename",type => string},
+    Common=[#{name => beamvm,long => "-beamvm",type => {string,["separate","shared"]},default => "separate",
+              help => "Start silent test Devices in one shared VM, or separate VMs (default)."},
+            #{name => devicename,long => "-devicename",type => string},
             #{name => json,long => "-json",action => {store,true},default => false},
             #{name => select,long => "-select",type => string,
               help => "Devices whose name matches this regular expression (written /re/ or re), instead of --devicename."},
@@ -327,6 +329,12 @@ launch(A,Root) ->
         true -> fail(2,<<"Missing audio engine; run bash Swarm_src/cli/build.sh (Windows: python scripts/platforms/Windows/build-engine.py).">>);
         false -> ok
     end,
+    VM=maps:get(beamvm,A,"separate"),
+    case VM=:= "shared" andalso (Enabled=/=[] orelse maps:is_key(web_assets,A) orelse
+            maps:get(observer,A,false) orelse maps:get(relay_only,A,false)) of
+        true -> fail(2,<<"Shared VMs support silent Devices only. Use separate for audio, web, Monitor or relay-only.">>);
+        false -> ok
+    end,
     Instance=binary_to_list(ba_hex:random(16)),
     %% Unix uses an owner-only socket. Windows OTP has no AF_UNIX in gen_tcp, so
     %% the Device publishes a loopback port instead; every request still needs
@@ -336,7 +344,7 @@ launch(A,Root) ->
         _ -> #{socket => list_to_binary(filename:join("/tmp","ba-device-"++Instance++".sock"))}
     end,
     Mode=case {Create,Join} of {true,_} -> <<"create">>;{_,undefined} -> <<"idle">>;_ -> <<"join">> end,
-    C0=Endpoint#{instance => list_to_binary(Instance),name => list_to_binary(BaseName),mode => Mode,enabled => case maps:is_key(enable,A) of true -> Enabled;false -> null end,reception => case maps:find(reception,A) of {ok,Reception} -> list_to_binary(Reception);error -> null end,
+    C0=Endpoint#{beamvm => list_to_binary(VM),instance => list_to_binary(Instance),name => list_to_binary(BaseName),mode => Mode,enabled => case maps:is_key(enable,A) of true -> Enabled;false -> null end,reception => case maps:find(reception,A) of {ok,Reception} -> list_to_binary(Reception);error -> null end,
         observer => maps:get(observer,A,false),relay_only => maps:get(relay_only,A,false),invitation => case Join of undefined -> null;_ -> list_to_binary(Join) end},
     Candidate=case maps:find(web_assets,A) of
         error -> C0;
@@ -349,7 +357,7 @@ launch(A,Root) ->
                 false -> fail(2,<<"Check --web-assets and build the service: bash Swarm_src/webapp/build.sh.">>)
             end
     end,
-    {Name,D}=case ba_cli_store:reserve(BaseName,maps:get(next_instance,A,false),maps:with([instance,name,socket],Candidate)) of
+    {Name,D}=case ba_cli_store:reserve(BaseName,maps:get(next_instance,A,false),maps:with([instance,name,socket,beamvm],Candidate)) of
         {ok,N,Directory} -> {N,Directory};
         {error,already_running} -> fail(1,#{error => <<"Device is already running, starting, or has a stale process record. Inspect/stop it before retrying.">>,device => BaseName});
         {error,R} -> fail(1,R)
@@ -357,12 +365,10 @@ launch(A,Root) ->
     C=Candidate#{name := list_to_binary(Name)},Record=filename:join(D,"running.json"),
     try
         ok=ba_cli_store:write(filename:join(D,"launch.json"),C),
-        Erl=os:find_executable("erl"),
-        Paths=filelib:wildcard(filename:join([Root,"builds/intermediates/control/default/lib","*","ebin"])),
-        Args=["+S","2:2","+SDcpu","1","+SDio","1","-detached","-noshell","-noinput","-start_epmd","false","-pa"]++Paths++
-             ["-s","ba_cli_device","boot","-extra",D,Instance,Root],
-        Port=open_port({spawn_executable,Erl},[binary,exit_status,{env,[{"BA_IDENTITY_SEED",false},{"ERL_CRASH_DUMP",filename:join(D,"erl_crash.dump")} ]},{args,Args}]),
-        receive {Port,{exit_status,0}} -> ok;{Port,{exit_status,_}} -> error(runtime_launch_failed) after 5000 -> error(runtime_launch_timeout) end
+        case VM of
+            "shared" -> ba_cli_shared:launch(Name,Instance,fun() -> detached(Root,ba_cli_shared,[Root,ba_cli_store:home()],D) end);
+            "separate" -> detached(Root,ba_cli_device,[D,Instance,Root],D)
+        end
     catch _:_ -> ba_cli_store:remove(Record),ba_cli_store:remove(filename:join(D,"launch.json")),fail(1,<<"Could not launch Device runtime.">>) end,
     {Name,case Mode of <<"idle">> -> "endpoint";_ -> maps:get(until,A,"admitted") end}.
 free_port(Port) ->
@@ -371,6 +377,14 @@ free_port(Port) ->
         {error,eaddrinuse} -> fail(1,#{error => <<"Another program already uses the web port. Stop it or choose another with --web-port.">>,port => Port});
         {error,_} -> ok
     end.
+detached(Root,Module,Extra,D) ->
+    Erl=os:find_executable("erl"),
+    Paths=filelib:wildcard(filename:join([Root,"builds/intermediates/control/default/lib","*","ebin"])),
+    Args=["+S","2:2","+SDcpu","1","+SDio","1","-detached","-noshell","-noinput","-start_epmd","false","-pa"]++Paths++
+         ["-s",atom_to_list(Module),"boot","-extra"|Extra],
+    Port=open_port({spawn_executable,Erl},[binary,exit_status,{env,[{"BA_IDENTITY_SEED",false},{"ERL_CRASH_DUMP",filename:join(D,"erl_crash.dump")} ]},{args,Args}]),
+    receive {Port,{exit_status,0}} -> ok;{Port,{exit_status,_}} -> error(runtime_launch_failed) after 5000 -> error(runtime_launch_timeout) end.
+
 %% beamaudio devices COUNT: the numbered Devices join the Session of one local
 %% Device (the running Monitor unless --devicename names another) all at once.
 devices(A,Root) ->
@@ -382,7 +396,7 @@ devices(A,Root) ->
         [] -> [];
         _ ->
             Invitation=maps:get(<<"result">>,request(session_source(A),#{<<"method">> => <<"invitation">>})),
-            Join=(maps:with([enable,reception,timeout],A))#{createsession => false,joinsession => binary_to_list(Invitation)},
+            Join=(maps:with([enable,reception,timeout,beamvm],A))#{createsession => false,joinsession => binary_to_list(Invitation)},
             Names=[element(1,launch(Join#{devicename => N},Root)) || N <- Start],
             _=wait_launched(Names,"admitted",timeout(A)),Names
     end,
@@ -663,6 +677,13 @@ kill_process(N) -> kill_process(N,fun instance_pids/1).
 kill_process(N,FindPids) ->
     case ba_cli_store:read(N) of
         {error,not_running} -> stopped;
+        {ok,#{<<"beamvm">> := <<"shared">>}=Shared} ->
+            case swarm_cli_device:call(Shared,#{<<"method">> => <<"stop">>}) of
+                {ok,#{<<"error">> := null}} -> await_stopped(N,erlang:monotonic_time(millisecond)+10000),stopped;
+                {error,Why} when Why=:=enoent;Why=:=econnrefused ->
+                    ok=ba_cli_store:remove_records(N),gone;
+                _ -> fail(1,shared_device_unavailable)
+            end;
         Read ->
             R=case Read of {ok,Record} -> Record;_ -> #{} end,
             Instance=binary_to_list(maps:get(<<"instance">>,R,<<>>)),

@@ -167,8 +167,10 @@ in `ba_session_scope` to pass that context to a child. Ordinary Erlang
 `spawn` does not inherit it. Use `swarm_device:request/2` for local Device API
 commands. Session IDs are local to each Device. Sessions on one Device
 share its Reception connection per URL and its TURN credentials. The host
-provides networking only. Joining peers through this host still needs
-integration testing. Hardware and CLI launching remain with the default Device. All processes in this VM share its trust boundary.
+provides networking only. The [shared CLI host](cli/README.md#shared-vm-tests) supplies
+inspection and reporting providers. Two silent Devices have joined through
+local Reception and exchanged requests over loopback. Hardware stays with
+the default Device. All processes in this VM share its trust boundary.
 
 ## Parallel web Sessions
 

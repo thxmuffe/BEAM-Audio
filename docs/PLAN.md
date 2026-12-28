@@ -57,11 +57,11 @@ callers. [Local API and limits](../Swarm_src/README.md#local-device-handles).
    IDs can coexist and closing one Device leaves the other intact.
 5. **Done locally.** Scope Reception connections, TURN credentials and relay demand by Device.
    Verified ICE and STUN on shared loopback. External NAT and TURN remain untested.
-6. **Next.** Have two silent Devices join the same swarm and test requests, departure
-   and recovery through normal network paths.
-7. Add CLI control of multiple Devices. Keep the existing separate-VM
-   regression as the baseline. The audio regression also needs isolated media workers.
-8. Measure only after the above works. Compare 50 Devices in one VM with
+6. **Done locally.** Two silent Devices exchanged requests over real loopback
+   paths, left, rejoined and recovered after a Device restart.
+7. **Done for silent Devices.** The CLI can [share a VM](../Swarm_src/cli/README.md#shared-vm-tests).
+   Keep separate VMs as the default. Audio and the Monitor use separate VMs.
+8. **Next.** Compare 50 Devices in one VM with
    separate VMs before testing larger Azure deployments. Keep hardware and
    independent clock tests on separate hosts.
 

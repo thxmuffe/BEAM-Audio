@@ -27,6 +27,23 @@ and UDP ports against a local STUN responder. The dependency check found zero
 upward calls and zero Swarm calls to Audio. No live join, external STUN,
 TURN allocation, audio regression or memory and latency comparison yet.
 
+### Shared VM CLI and network checks
+
+The CLI now starts silent Devices in one optional host per CLI home.
+The default remains separate VMs. The shared host loads the normal CLI
+inspection and graph providers without starting media workers.
+
+The two-Device CLI test verified distinct identities with one OS PID,
+bidirectional collections, a direct remote join-history read before and
+after leave/rejoin, persistent identity on restart, and stopping or killing
+one Device while the other stayed up. Chat and ban tests passed in shared
+mode. Four shared Devices joined a separate Monitor over local Reception.
+The first graph collection exposed a missing stream payload provider.
+After wiring it in, all five reported, answered the Watch, converged to
+four neighbours each, connected over UDP and synchronized to local SNTP.
+Swarm still has zero upward calls and zero calls to Audio. No WAN, audio
+regression, hardware, large-scale or comparative performance test.
+
 ## Isolated Swarm check
 
 Compiled 105 Swarm runtime modules with `erlc -Werror` into a temporary

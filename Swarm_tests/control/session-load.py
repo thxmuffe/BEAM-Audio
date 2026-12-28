@@ -58,13 +58,13 @@ def gossip_checks(graph, expected, max_sent=None, max_received=None):
     return checks
 
 
-def write_local_settings(path, sntp_port):
+def write_local_settings(path, sntp_port, loopback=False):
     # Use the normal settings path; BA_TEST_SNTP_PORT is understood by the
     # integration probe, not the public CLI's Device launcher.
     settings = (HERE / "session-load.config").read_text()
     runtime = 'broadcast_capture_source => <<"synth">>'
     assert settings.count(runtime) == 1
-    path.write_text(settings.replace(runtime, runtime +
+    path.write_text(settings.replace(runtime, runtime + (",direct_stun_urls => []" if loopback else "") +
                     f',clock_reference => {{ntp,"127.0.0.1",{sntp_port}}}'))
 
 
@@ -150,6 +150,8 @@ def main():
     parser.add_argument("--devices", type=int, default=1000, help="Devices besides the Monitor (default: 1000)")
     parser.add_argument("--wait", type=int, default=180, help="seconds each step may take (default: 180)")
     parser.add_argument("--play", type=float, default=5, help="seconds of tone before the playing graph (default: 5)")
+    parser.add_argument("--beamvm", choices=["shared", "separate"], default="separate",
+                        help="VM placement for numbered Devices (shared runs without audio)")
     parser.add_argument("--audio", action=argparse.BooleanOptionalAction, help="on-air steps (default: up to 100 Devices)")
     parser.add_argument("--change-publisher", action="store_true",
                         help="a second Device goes on air, then the first goes off air; the playing check follows each change")
@@ -160,7 +162,9 @@ def main():
     args = parser.parse_args()
     if any(n is not None and n < 0 for n in (args.max_gossip_sent, args.max_gossip_received)):
         parser.error("gossip caps must be non-negative")
-    audio = args.devices <= 100 if args.audio is None else args.audio
+    if args.beamvm == "shared" and args.audio:
+        parser.error("--beamvm shared requires silent Devices")
+    audio = args.devices <= 100 and args.beamvm == "separate" if args.audio is None else args.audio
     if args.change_publisher and not (audio and args.devices >= 3):
         parser.error("--change-publisher needs audio and at least 3 Devices")
     if not (2 <= args.devices <= 4096 and 1 <= args.wait <= 600):
@@ -174,7 +178,7 @@ def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    home = ROOT / "builds/intermediates/session-load-runtime"
+    home = ROOT / "builds/intermediates" / ("session-load-shared" if args.beamvm == "shared" else "session-load-runtime")
     env = dict(os.environ, BA_CLI_HOME=str(home), BA_DEFAULT_SETTINGS=str(HERE / "session-load.config"))
     # Stop only this test's previous runtimes, before removing their state.
     if home.exists():
@@ -198,9 +202,9 @@ def main():
     ports = json.loads((home / "services.json").read_text())
     url = f"ws://127.0.0.1:{port}/reception"
     settings = home / "session-load.config"
-    write_local_settings(settings, ports["sntp_port"])
+    write_local_settings(settings, ports["sntp_port"], args.loopback_ice)
     env.update(BA_DEFAULT_SETTINGS=str(settings),
-               **({"BA_TEST_LOOPBACK_ICE": "1"} if args.loopback_ice else {}))
+               **({"BA_TEST_LOOPBACK_ICE": "1", "BA_LOCAL_IP": "127.0.0.1"} if args.loopback_ice else {}))
     print(f"Runtime home (files retained for inspection): {home}", flush=True)
     with Sampler(home=str(home), log=output / "resources.log") as resources:
         steps = iter(range(1, 100))
@@ -243,7 +247,7 @@ def main():
         try:
             ok = (step("Monitor creates the Session", "monitor", "--createsession", "--reception", url, "--timeout", wait)
                   and step(f"{args.devices} Devices join", "devices", str(args.devices), "--reception", url,
-                           *(["--enable", "speaker"] if audio else []), "--timeout", wait)
+                           "--beamvm", args.beamvm, *(["--enable", "speaker"] if audio else []), "--timeout", wait)
                   and graph("joined")
                   and step("watch graph", "monitor", "--output", "graph", "--watch", "--wait", wait))
             if ok and audio:

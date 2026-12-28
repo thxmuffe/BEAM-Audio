@@ -33,12 +33,15 @@ SYNTH = 'broadcast_capture_source => <<"synth">>,audio_output => null'
 
 class Cli:
     """The public CLI, with its own Devices and Reception."""
-    def __init__(self, home, url, env):
+    def __init__(self, home, url, env, beamvm):
+        self.beamvm = beamvm
         self.home, self.devices, self.url, self.env = home, home / "devices", url, env
         self.invitation = None
 
     def attempt(self, *command, request=None, env=None):
         """The finished command, also when it failed. A request goes in as JSON on stdin."""
+        if self.beamvm and command[:2] == ("new", "device") and "--beamvm" not in command:
+            command = (*command, "--beamvm", self.beamvm)
         return subprocess.run([str(CLI), *command], cwd=ROOT, env={**self.env, **(env or {})},
                               input=None if request is None else json.dumps(request),
                               capture_output=True, text=True, encoding="utf-8", timeout=120)
@@ -98,9 +101,12 @@ class Cli:
 
 
 @contextmanager
-def cli_session(name, runtime="", room=False, **env):
+def cli_session(name, runtime="", room=False, beamvm=None, **env):
     """runtime: settings for every Device, as Erlang map entries. room: they share the
     simulated room of room_engine.cpp. env: more environment for every command."""
+    if beamvm == "shared":
+        env.setdefault("BA_LOCAL_IP", "127.0.0.1")
+        runtime = ",".join(filter(None, [runtime, "direct_stun_urls => []"]))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -123,7 +129,7 @@ def cli_session(name, runtime="", room=False, **env):
         cleanup.callback(reception.wait, timeout=10)
         cleanup.callback(reception.terminate)
         cli = Cli(home, f"ws://127.0.0.1:{port}/reception",
-                  inherited | dict(BA_CLI_HOME=str(home / "devices"), BA_DEFAULT_SETTINGS=str(settings)) | env)
+                  inherited | dict(BA_CLI_HOME=str(home / "devices"), BA_DEFAULT_SETTINGS=str(settings)) | env, beamvm)
         cleanup.callback(cli.attempt, "kill", "device", "--all", "--yes")
         yield cli
 
