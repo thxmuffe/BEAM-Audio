@@ -126,6 +126,13 @@ json Engine::measurement_command(const std::string &op, const json &c) {
         return {{"inputs", inputs}, {"microphones", microphones}, {"outputs", outputs}, {"backend", adapter.output_backend()}};
     }
     if (op == "output_volume") return {{"volume", adapter.set_output_volume(std::clamp(c.at("volume").get<float>(), 0.f, 1.f))}};
+    // For ms from now. extend: only if it is silent already, as a round's plan
+    // tells how long its sweeps last, and other rounds' plans look the same.
+    if (op == "hush") {
+        const uint64_t now = host_now_ns(), held = hush_until_ns.load();
+        if (!c.value("extend", false) || held > now) hush_until_ns = std::max(held, now + c.at("ms").get<uint64_t>() * 1000000);
+        return json::object();
+    }
     if (op == "local_result") return measurement.result();
     if (op == "local_play") return measurement.play(c);
     if (op == "local_switch") return measurement.switch_output(adapter);

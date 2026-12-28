@@ -186,6 +186,7 @@ handle_cast({session_alignment,Ms},S) ->
     {noreply,async(#{op => session_alignment,ns => round(Ms*1.0e6)},aligned,S)};
 handle_cast({session_volume,V},S) ->
     {noreply,async(#{op => session_volume,volume => V},aligned,S)};
+handle_cast({hush,Ms,Extend},S) -> {noreply,async(#{op => hush,ms => Ms,extend => Extend},aligned,S)};
 handle_cast({clock_synced,IntervalMs},S) -> {noreply,clock_probe(1,[],IntervalMs,S)};
 handle_cast(_,S) -> {noreply,S}.
 

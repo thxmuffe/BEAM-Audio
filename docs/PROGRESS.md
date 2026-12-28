@@ -5610,3 +5610,19 @@ and the audio worker with it (`ba_audio_capture`).
 
 Checked with both unit suites, the native test, the simulated live rounds and the real rounds'
 readings run through the new solver. Not tried with real speakers.
+
+## Calibration in a real Session, second evening (2026-12-28)
+
+- **Sweeps silence everyone who hears of the round**, also a Device that refuses, fails or was not
+  ready. Up to 30 s before the plan, then until the plan ends. Streams go on underneath.
+- **macOS permission dialog:** a round waited for its answer without a limit, and the audio engine with it.
+  Now 2 s; the Device then plays without its microphone.
+- **A split round keeps earlier delays.** Over music two groups did not hear each other, and the guess
+  between them replaced the delays of a complete sweep round (4.9 to 22.2 ms, 41.5 to 80.7 ms).
+- **One answer per round:** a delay is worked out when every member has reported, or after 15 s.
+- **Round commands are all in AVOIN.** Chat `/calibrate` was still in the core after the split, and
+  `/solfeggio` was first added next to it. Both are now AVOIN's (`ba_calibration_chat`, through the
+  existing `chat_commands`). The instructions had never said that features belong there; now they do.
+
+Checked with unit tests, simulated live rounds, and both real rounds run through the new rules. The
+permission dialog itself was not tried. Open: over music, a Device hears little beside its own speaker.

@@ -200,9 +200,13 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
         render_session(e, buffer, frames, host_time_ns);
         if (frames > ba::MaxCallback) continue;
         bool audible = false;
+        const float wanted = host_time_ns < e->hush_until_ns.load(std::memory_order_relaxed) ? 0.f : 1.f;
+        const float step = 50.f / session_rate;  // a 20 ms fade
         for (size_t i = 0; i < samples; ++i) {
-            out[i] += buffer[i];
-            audible |= buffer[i] != 0;
+            if (i % ba::Channels == 0) e->hush_gain += std::clamp(wanted - e->hush_gain, -step, step);
+            const float sample = buffer[i] * e->hush_gain;
+            out[i] += sample;
+            audible |= sample != 0;
         }
         if (audible) ++playing;
     }

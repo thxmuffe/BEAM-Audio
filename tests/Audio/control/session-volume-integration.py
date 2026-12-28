@@ -72,7 +72,7 @@ def main(session=cli_session, rounds=False):
         def sweep_levels():
             """How loud d2's microphone heard each Device's sweep, in dB."""
             before = (call("d2", "calibration_results")["session"] or {}).get("round")
-            call("d2", "send", text="/calibrate")
+            call("d2", "calibrate")
             until("a calibration round", lambda: (call("d2", "calibration_results")["session"] or {}).get("round") not in (None, before), 75)
             pairs = call("d2", "calibration_results")["session"]["pairs"]
             return {n: next(p["level_db"] for p in pairs if p["output_device"] == ids[n] and p["output_channel"] == 1) for n in NAMES}
@@ -109,9 +109,6 @@ def main(session=cli_session, rounds=False):
         print("PASS: every Device's keys moved the volume of everyone, from where it stood", flush=True)
 
         if not rounds:
-            refused = cli.api("d2", "send", text="/calibrate")["error"]
-            assert "cannot start or configure a round" in refused, refused
-            print("PASS: without AVOIN a Device says that it cannot start a round", flush=True)
             handover(75)
             return
 
@@ -132,7 +129,7 @@ def main(session=cli_session, rounds=False):
         press("d1", 25)  # eight steps
         until("silence", all_play(0))
         held = call("d2", "calibration_results")["session"]["round"]
-        refused = cli.api("d2", "send", text="/calibrate")["error"]
+        refused = cli.api("d2", "calibrate")["error"]
         assert "at least 5%" in refused, refused
         time.sleep(3)
         assert call("d2", "calibration_results")["session"]["round"] == held

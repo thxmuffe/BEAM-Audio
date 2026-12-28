@@ -64,7 +64,8 @@ frontends submit commands and display snapshots, without owning policy.
 `chat_commands` provider. Ordinary messages and unrecognized commands retain
 their original text. Received chat never enters command dispatch.
 [`ba_chat_command`](../Apps/bridge/ba_chat_command.erl) handles BEAM Audio
-commands locally, including keeping private `/ai` prompts out of gossip.
+commands locally, including keeping private `/ai` prompts out of gossip. An application
+installs [its own provider](../../docs/EXTENDING.md) on top.
 
 `swarm_config_request` owns the existing `config_request:` and `config_result:`
 topics, the one-hour lifetime, recent request IDs, receiver approval and

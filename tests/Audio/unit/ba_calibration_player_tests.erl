@@ -109,3 +109,10 @@ init(Scope) ->
 start_link() -> gen_server:start_link(ba_session_scope:registration(ba_calibration),?MODULE,controller,[]).
 handle_call(started,_,S) -> {reply,ok,S}.
 handle_cast(_,S) -> {noreply,S}.
+
+%% Only a round of sweeps silences those who hear of it.
+hush_test() ->
+    Invite=fun(Sound) -> ba_calibration_player:invitation([<<"a">>],Sound,true) end,
+    ?assertMatch({_,false},ba_calibration_player:hush_ms(Invite(sweep))),
+    ?assertEqual(none,ba_calibration_player:hush_ms(Invite(solfeggio))),
+    ?assertEqual(none,ba_calibration_player:hush_ms(#{<<"failed">> => <<"x">>})).

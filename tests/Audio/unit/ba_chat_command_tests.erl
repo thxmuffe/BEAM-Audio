@@ -33,13 +33,12 @@ external_speaker_test() ->
     ?assertEqual(none,ba_config_request:external(Onboard,[Onboard])).
 
 local_commands_test() ->
-    ?assertEqual(calibrate,ba_chat_command:decode(<<"/calibrate">>)),
-    ?assertEqual(calibrate,ba_chat_command:decode(<<" /calbirate\n">>)),
     [?assertEqual(ai,ba_chat_command:decode(Line)) ||
         Line <- [<<"/ai">>,<<" /AI login">>,<<"/ai\tprivate">>,<<"/ai\nprivate">>]],
     ?assertMatch({error,_},swarm_chat_command:submit(<<"/ai login">>)),
+    %% Rounds are an application's: the core does not know their commands.
     lists:foreach(fun(Text) -> ?assertEqual({message,Text},ba_chat_command:decode(Text)) end,
-                  [<<" /unknown ">>,<<"/calibrate all">>,<<"Try /calibrate">>,<<"/air">>]).
+                  [<<" /unknown ">>,<<"/calibrate">>,<<"/solfeggio">>,<<"/air">>]).
 
 speaker_exception_test() ->
     Peer=#{id => <<"self">>,grant_holders => [],privileges => []},

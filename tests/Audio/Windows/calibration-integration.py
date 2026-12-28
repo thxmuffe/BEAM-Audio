@@ -1,4 +1,4 @@
-"""Read Windows endpoints and check that /calibrate is refused, via the public CLI.
+"""Read Windows endpoints and saved calibration results via the public CLI.
 
 No microphone or speaker permission is granted; no physical audio is opened.
 The measurement itself is covered by the native simulated-hardware unit test.
@@ -53,11 +53,7 @@ def main():
                 results = call('calibration_results')
                 assert results.returncode == 0, results.stderr
                 assert 'session' in json.loads(results.stdout)['result']
-                result = call('send', text='/calibrate')
-                assert result.returncode != 0, 'A plain Device started a Session round'
-                error = json.loads(result.stderr)['error']
-                assert 'cannot start or configure a round' in error, error
-                print('PASS: /calibrate says that this build cannot start a round; hardware was not opened', flush=True)
+                print('PASS: endpoints and results are readable; hardware was not opened', flush=True)
             finally:
                 stopped = cli('stop', 'device', '--devicename', 'hardware-check', '--timeout', '10s')
                 if stopped.returncode:

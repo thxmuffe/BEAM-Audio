@@ -31,6 +31,7 @@ unavailable(results) -> {ok,results(null,null,#{})};
 unavailable(_) -> {error,<<"This build can play calibration sounds but cannot start or configure a round.">>}.
 
 event(Event) ->
+    case Event of {record,_,_,Value} -> ba_calibration_player:hush(Value);_ -> ok end,
     case ba_session_scope:whereis(?MODULE) of
         undefined -> playback(Event);
         Pid -> gen_server:cast(Pid,Event)

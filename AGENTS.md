@@ -2,7 +2,9 @@
 
 The open core of the system: an Erlang/OTP runtime with native audio
 components, controlled through the public `beamaudio` CLI. It must build and
-work without any product built on it.
+work without any product built on it. It has building blocks; features that an
+application makes from them, and their commands, belong in that application
+([extending](docs/EXTENDING.md)).
 
 - **Build:** `./build.sh` ([building](docs/BUILDING.md)). Everything generated
   goes under `builds/`; change sources, never generated files.

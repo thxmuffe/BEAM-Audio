@@ -10,6 +10,7 @@ first way below that is enough.
 | Make your own interface | Your own [web assets](../src/Apps/webapp/README.md#start-it): `beamaudio ui --assets DIR` | HTML and JavaScript |
 | Run your own code inside a Device | An OTP application, below | Erlang or Elixir |
 | Calibrate a Session your own way | A [calibration controller](protocols/calibration.md#session-controller) | Erlang or Elixir |
+| Add your own Chat commands | A `chat_commands` module, below | Erlang or Elixir |
 | Take part in a Session with your own software | The [protocols](PROTOCOLS.md) | Anything |
 
 ```bash
@@ -48,6 +49,16 @@ ERL_LIBS=/path/to/my_audio/_build/default/lib BA_EXTENSIONS=my_audio beamaudio n
 ```
 
 If the application does not start, the reason is in the Device's `runtime.log`.
+
+For a Chat command, name a module in `start/2` and hand on what is not yours:
+
+```erlang
+ok=application:set_env(ba_device,chat_commands,my_audio_chat),
+
+%% my_audio_chat.erl: ok, {error,Text}, or unhandled for an ordinary message
+command(<<"/hello">>) -> ok;
+command(Text) -> ba_chat_command:command(Text).
+```
 
 ## Good to know
 

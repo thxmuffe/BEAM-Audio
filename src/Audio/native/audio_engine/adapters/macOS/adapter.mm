@@ -248,12 +248,14 @@ class MacAdapter final : public ba::Adapter {
     }
 
     // The default input device. macOS asks the user once; a refusal is an error.
+    // A calibration round does not wait for the answer: the others would start without this Device.
     static uint32_t start_microphone(Capture &c) {
         if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] == AVAuthorizationStatusNotDetermined) {
             dispatch_semaphore_t answered = dispatch_semaphore_create(0);
             [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
                                      completionHandler:^(BOOL) { dispatch_semaphore_signal(answered); }];
-            dispatch_semaphore_wait(answered, DISPATCH_TIME_FOREVER);
+            const auto limit = c.slot == ba::MeasurementSlot ? dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC) : DISPATCH_TIME_FOREVER;
+            if (dispatch_semaphore_wait(answered, limit)) throw std::runtime_error("macOS is asking to allow the microphone; answer it, then calibrate again");
         }
         if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] != AVAuthorizationStatusAuthorized)
             throw std::runtime_error("microphone access denied; allow it in System Settings > Privacy & Security > Microphone");

@@ -65,7 +65,7 @@ handle_cast({output,Id,Name},#{output := unknown,outputs := #{unknown := Delay}=
     {noreply,change(S#{output := Id,outputs := maps:merge(#{Id => Delay#{name := Name}},maps:remove(unknown,Outputs))},S)};
 handle_cast({output,Id,Name},#{output := Old,outputs := Outputs}=S) when Id=/=Old ->
     [ba_chat:notice(calibration,maps:get(device,S,<<>>),
-        <<"is now playing on ",Name/binary,", which is not calibrated in this Session, so it may be out of sync. Run /calibrate.">>,info)
+        <<"is now playing on ",Name/binary,", which is not calibrated in this Session, so it may be out of sync until the next calibration.">>,info)
      || map_size(Outputs)>0,not is_map_key(Id,Outputs)],
     {noreply,change(S#{output := Id},S)};
 handle_cast(_,S) -> {noreply,S}.

@@ -22,7 +22,9 @@ Code, in [src/Audio/calibration](../../src/Audio/calibration):
 Without a controller a Device takes part when a neighbour invites it and its
 permissions allow: it waits for a plan, plays its assigned sounds and publishes empty
 arrivals, so that the others can measure it. It never opens the microphone and
-corrects nothing. `/calibrate` typed there says that this build cannot start a round.
+corrects nothing. It has no command that starts a round.
+A round of sweeps needs a quiet room, so every Device that hears of one is silent until it ends,
+also one that refuses or fails.
 Local measurement and the applied delay stay readable (`calibration_results`), and the
 delay can be set by hand: `/offset 5` in its Chat plays 5 ms later than now.
 
@@ -31,9 +33,9 @@ An application (see [Building on BEAM Audio](../EXTENDING.md)) brings a controll
 `ba_session_scope:registration(ba_calibration)`. The Session supervisor starts one in each
 Session, last, so its restart stops no audio.
 
-- **Calls** from this Device's user: `{start,Self}` (Chat `/calibrate`), `results`, and
-  `own_loudness` for the speaker list. An application adds its own commands through the
-  Device API (`device_apis`) and sends them with `ba_calibration:request/1`.
+- **Calls** from the core: `results`, and `own_loudness` for the speaker list. The commands that
+  start a round are the application's own: it adds them to the Device API (`device_apis`) and to Chat
+  (`chat_commands`), and sends them with `ba_calibration:request/1`.
 - **Casts** from checked gossip records, which never wait: `{record,Author,Round,Value}`,
   `{began,Round,Revision}` and `{loudness,Round}`.
 - **Tools:** `ba_calibration_player` to take part and play, `ba_audio_engine:hold_clock/1` for an

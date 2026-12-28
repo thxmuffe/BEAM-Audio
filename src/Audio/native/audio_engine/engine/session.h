@@ -48,6 +48,10 @@ struct Engine {
     LevelMeter output_level;
     std::atomic<int64_t> output_lead_ns{0};  // from the last callback to its first frame at the speaker
     LocalMeasurement measurement;
+    // Until then this Session's sound is silent at the speaker: a neighbour's
+    // sweeps play. Streams go on underneath, so they return in time.
+    std::atomic<uint64_t> hush_until_ns{0};
+    float hush_gain = 1;  // audio thread only
     Recorder recorder;  // tests: the mix as the speaker gets it
     static_assert(std::atomic<float>::is_always_lock_free);
     std::atomic<float> output_gain{1.0f}, output_limit{1.0f};  // the mix's share, its deepest limit

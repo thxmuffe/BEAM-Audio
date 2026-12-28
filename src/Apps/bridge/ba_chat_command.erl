@@ -7,7 +7,7 @@
 -export([decode/1]).
 -endif.
 
--type command() :: calibrate | {offset,float()} | ai | {ask,{binary(),term()}} | {usage,binary()} | {message,binary()}.
+-type command() :: {offset,float()} | ai | {ask,{binary(),term()}} | {usage,binary()} | {message,binary()}.
 -type reply() :: ok | {error,term()}.
 
 -spec command(binary()) -> reply() | unhandled.
@@ -21,8 +21,6 @@ command(Text) ->
 -spec decode(binary()) -> command().
 decode(Text) ->
     case string:trim(Text) of
-        <<"/calibrate">> -> calibrate;
-        <<"/calbirate">> -> calibrate;
         %% Never gossip an AI prompt or a credential pasted after /ai.
         <<"/",A,I,Rest/binary>> when (A=:=$a orelse A=:=$A),(I=:=$i orelse I=:=$I) ->
             case Rest=:= <<>> orelse string:trim(Rest,leading)=/=Rest of
@@ -87,9 +85,4 @@ execute({offset,Ms}) ->
         _ -> {error,<<"Join a Session before using Chat.">>}
     end;
 execute(ai) ->
-    {error,<<"Use avoin /ai or the AVOIN app. Nothing was sent.">>};
-execute(calibrate) ->
-    case ba_session:published_status() of
-        #{state := authorized,id := Self} -> ba_calibration:request({start,Self});
-        _ -> {error,<<"Join a Session before using Chat.">>}
-    end.
+    {error,<<"Use avoin /ai or the AVOIN app. Nothing was sent.">>}.

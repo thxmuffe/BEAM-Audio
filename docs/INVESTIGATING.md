@@ -142,7 +142,7 @@ Then read the logs and histories from the time you noted.
   changed since the round. Compare `output_ms` then and now, and look for another output.
 - One Device off after every round: look for `speaker_only` in its calibration events and for
   `applied` in `calibration_results`. Compare `peers`: groups that never heard each other can be
-  about 10 ms apart, although each is right within itself.
+  tens of ms apart, although each is right within itself. Such a round keeps the delays set before.
 - `calibration_correction` with `not_solved`, or missing after a round: the Device still uses its
   older correction. With `min_us` to `max_us` it is an estimate within that range.
 - `sender_clock_ms` differing in steps, or a long `sender_rtt_ms`: the clock measurement is weak.

@@ -5,9 +5,9 @@
 -module(ba_calibration_player).
 -export([can_play/0,invited/2,join/3,decline/3,acquire/2,patience/1,forward/3]).
 -export([invitation/3,sound/1,open/3,tell_entry/3,missing_hardware/2,slots/1,starts/2,schedule/6,play/5,switch/1,stop/1,close/1]).
--export([publish/2,played/2,failed/3,notice/2,problem/2,event/3,brief/1,volume/0,volumes/1]).
+-export([hush/1,publish/2,played/2,failed/3,notice/2,problem/2,event/3,brief/1,volume/0,volumes/1]).
 -ifdef(TEST).
--export([can_play/3,reach_mm/1]).
+-export([can_play/3,reach_mm/1,hush_ms/1]).
 -endif.
 
 %% A round's sound (signals.h): sweep, alone, or solfeggio, over the music. How
@@ -20,6 +20,7 @@
 -define(NEXT_SWEEP,3500).
 -define(WAIT,8000).
 -define(TURN,2000).
+-define(PLANNING,30000).
 %% A Device whose own knob is lower than this warns that it may not be heard.
 -define(LOW_VOLUME,10).
 
@@ -60,7 +61,7 @@ join(Module,Role,#{id := Id,self := Self,members := [Starter|_]}=S) ->
         ok ?= check(ba_session_scope:whereis(ba_local_calibration)=:=undefined,<<"Calibration is already running.">>),
         ok ?= check(Role=/=skip,<<"Calibration is disabled.">>),
         ok ?= check([]=:=[R || K <- permissions(Role),{error,R} <- [ba_requests:approve(K,From)]],
-                    <<"Check calibration permissions in Notifications and Settings, then retry /calibrate.">>),
+                    <<"Check calibration permissions in Notifications and Settings, then calibrate again.">>),
         {started,{ok,_}} ?= {started,ba_audio_sup:start_analysis(Id,Module,[S#{role => Role}])},
         ok
     else
@@ -113,7 +114,7 @@ entry(#{output_channels := N}=Format) ->
 tell_entry(Id,Self,Format) ->
     [problem(Self,[<<"Calibration skipped ">>,maps:get(name,Issue),<<": ">>,maps:get(error,Issue)])
      || Issue <- maps:get(skipped_devices,Format,[])],
-    [problem(Self,io_lib:format("is taking part, but its own volume is only ~B%, so the others may not hear it. Turn it up and run /calibrate again.",[V]))
+    [problem(Self,io_lib:format("is taking part, but its own volume is only ~B%, so the others may not hear it. Turn it up and calibrate again.",[V]))
      || V <- lists:sublist(volumes(Format),1),is_integer(V),V<?LOW_VOLUME],
     Entry=entry(Format),
     publish(Id,Entry),
@@ -215,7 +216,23 @@ stop(E) -> ba_audio_engine:command(E,#{op => local_stop}).
 close(#{engine := E}) -> try ba_audio_engine:command(E,#{op => local_stop},3000) catch exit:_ -> ok end;
 close(_) -> ok.
 
-publish(Id,Value) -> ba_gossip:promise(<<"calibrate:",Id/binary>>,Value).
+%% Sweeps need a quiet room, so a Device that hears of such a round is silent
+%% until it ends, also when it takes no part or fails. First for as long as the
+%% members may take to agree on the plan, then through the plan.
+hush(Value) ->
+    case {hush_ms(Value),ba_session_scope:whereis(ba_audio_engine)} of
+        {{Ms,Extend},E} when is_pid(E) -> gen_server:cast(E,{hush,Ms,Extend});
+        _ -> ok
+    end.
+hush_ms(#{<<"members">> := _}=Invitation) -> case sound(Invitation) of sweep -> {?PLANNING,false};solfeggio -> none end;
+hush_ms(#{<<"start_ms">> := Start,<<"stack">> := Stack}) ->
+    case ba_clock:session_time(erlang:monotonic_time(nanosecond)) of
+        {ok,Now} -> {max(0,Start-Now div 1000000+lists:last(starts(sweep,Stack))+?LENGTH(sweep)),true};
+        _ -> none
+    end;
+hush_ms(_) -> none.
+
+publish(Id,Value) -> hush(Value),ba_gossip:promise(<<"calibrate:",Id/binary>>,Value).
 %% The end of a round without recording: an empty result.
 played(Id,Self) ->
     publish(Id,#{<<"detected">> => 0,<<"total">> => 0,<<"clipped">> => 0,<<"arrivals">> => []}),
