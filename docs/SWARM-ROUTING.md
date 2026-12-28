@@ -336,6 +336,26 @@ where B left then took 2.6 to 3.0 seconds, 2 of them with the smaller ID on the
 side that used to wait. The side with the smaller ID needs the new version. The
 phones were not retested. How fast a silent relay is noticed is unchanged.
 
+## Known routes, 29 December 2026
+
+In a Session of about 150 Devices, relay copies were about 90% of one Device's
+gossip bytes: every read of a distant Device reached everyone.
+
+A Device now remembers, per other Device, the neighbour its newest shared record
+or read answer came from (`swarm_gossip_heard:learn_way/2`). A read goes there
+in a `route` message. A Device that knows no way, or whose next hop is gone,
+relays it to all neighbours as before. The second try of a read forgets the way
+first, so a stale route costs one retry delay (2.5 s). A build without `route`
+refuses it, and the retry reaches it.
+
+Local run, 24 silent Devices in one VM, the same Device reading all of them:
+
+| | Relay copies made in the VM |
+| --- | --- |
+| Before | about 1,300 flooded |
+| First round, routes not yet learned | 800 to 1,000 flooded |
+| Second round | 0 flooded, 5 to 11 routed |
+
 ## Reproduce the local storage fixture
 
 From BEAM-Audio with the rebar3 test profile compiled, run in a fresh VM.

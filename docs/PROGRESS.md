@@ -5863,3 +5863,13 @@ watches that Device's published state. The lab's shared VM uses it on port 8765+
 
 Checked: web unit tests and, locally with three shared Devices, the page, a command,
 live events and closing a stopped Device's port. Not tried: a browser, Linux or Azure.
+
+## Reads follow a known route (2026-12-29)
+
+A read of a Device that is no neighbour was flooded through the whole Session.
+It now goes to one neighbour, the one that Device's last answer or shared record
+came from, and each Device on the way does the same. Where no way is known, or
+when the first try fails, it floods as before. See
+[What a Swarm read costs](SWARM-ROUTING.md#known-routes-29-december-2026).
+Unit tests and a local run of 24 Devices in one VM passed. Not tried on real
+networks or in a large Session.

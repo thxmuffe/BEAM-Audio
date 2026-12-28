@@ -1039,7 +1039,13 @@ reads_follow_the_way_the_targets_records_came_test() ->
         ?assertEqual([{Next,<<"route">>}],Own(binary:copy(<<"C">>,32),S2)),
         Forgot=cast({unroute,Target},S2),
         ?assertEqual(lists:sort([{Prev,<<"relay">>},{Next,<<"relay">>},{Other,<<"relay">>}]),
-                     lists:sort(Own(binary:copy(<<"D">>,32),Forgot)))
+                     lists:sort(Own(binary:copy(<<"D">>,32),Forgot))),
+        %% An answer teaches the way again, though Target published nothing new.
+        Answer=Sign(Target,TK,Reader,<<"answer:",(binary:copy(<<"B">>,32))/binary,":0">>,#{<<"data">> => <<"ok">>,<<"more">> => false}),
+        {noreply,Taught}=info({datagram,Other,seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(Reader)},
+            <<"message">> => swarm_gossip_send:control(Answer)})},S2),
+        _=pushed(),
+        ?assertEqual([{Other,<<"route">>}],Own(binary:copy(<<"E">>,32),Taught))
     end).
 
 addressed_reads_carry_their_subject_test() ->
