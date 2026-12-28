@@ -17,7 +17,7 @@
 %% Identity seeds never enter the settings file.
 -module(swarm_settings).
 -behaviour(gen_server).
--export([component/1]).
+-export([component/1,set_device_apis/1]).
 -export([start_link/0,get/2,put/2,update/3,flush/0,saved_file/1,configure/2,configured/3,rewrite/3,lookup/1,lookup_file/2]).
 -export([env/1,env/2,app/1,app/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
@@ -148,9 +148,16 @@ app(Key,Default) -> case app(Key) of {ok,V} -> V;undefined -> Default end.
 %% gossip_owners or session_reports, so the lower part never names it. Loads
 %% the application description when nothing has started it, as in tests.
 component(Key) ->
-    case swarm_device_scope:environment(components) of
-        {ok,Components} -> maps:get(Key,Components);
-        undefined -> application_component(Key)
+    case swarm_device_scope:current() of
+        default -> application_component(Key);
+        {device,_,Index} -> ets:lookup_element(Index,{component,Key},2)
+    end.
+
+%% Runtime registration is never written to user.device.config.
+set_device_apis(Providers) ->
+    case swarm_device_scope:current() of
+        default -> application:set_env(ba_device,device_apis,Providers);
+        {device,_,Index} -> true=ets:insert(Index,{{component,device_apis},Providers}),ok
     end.
 
 application_component(Key) ->

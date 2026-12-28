@@ -8,7 +8,7 @@
 %%   - read or action, description and parameters for API clients.
 %% Each provider declares its commands and handles only its own names.
 -module(swarm_device_api).
--export([request/1,tables/0,tables/1,commands/0,methods/1,config_options/1,printable/1]).
+-export([request/1,tables/0,validate/1,commands/0,methods/1,config_options/1,printable/1]).
 
 -type caller() :: window | host | owner.
 -type kind() :: read | action.
@@ -18,6 +18,20 @@
 
 -callback commands() -> [command()].
 -callback command(atom(),map()) -> ok | null | {ok,term()} | {error,term()} | {ack,map()}.
+
+-callback children() -> [supervisor:child_spec()].
+-optional_callbacks([children/0]).
+
+%% The CLI uses one method namespace across all providers.
+validate(Providers) ->
+    try
+        Commands=lists:append([Rows || {_,Rows} <- tables(Providers)]),
+        Names=[N || {N,_,_,_,_} <- Commands,is_atom(N)],
+        true=length(lists:usort(Names))=:=length(Commands),
+        true=length(lists:usort(Providers))=:=length(Providers),
+        true=lists:all(fun(M) -> erlang:function_exported(M,command,2) end,Providers),
+        ok
+    catch error:_ -> {error,invalid_components} end.
 
 %% Every command also takes request_id, which the reply echoes, and session,
 %% which Session tab it is for (swarm_sessions). Settings changes take

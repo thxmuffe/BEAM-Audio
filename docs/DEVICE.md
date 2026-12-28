@@ -19,7 +19,7 @@ An audio Session uses a swarm. Existing Session identifiers remain valid.
 ## Interface and examples
 
 The [first local API](../src/Device/README.md) implements `start/1`, `stop/1`,
-`describe/1` and `invoke/4` using existing OTP command providers. A component
+`describe/1`, `install/2` and `invoke/4` using existing OTP command providers. A component
 can read a published graph or ask a worker. It owns its state and decides
 how to access hardware. Descriptions expose operations, never storage details.
 
@@ -143,18 +143,17 @@ check measures module calls. It cannot establish these boundaries.
    child with an empty override map. The shared CLI instead calls
    [start_in/3](../src/Apps/cli/ba_cli_shared.erl) with report, private read
    and payload providers. The supervisor merges them into
-   [network defaults](../src/Swarm/swarm_devices.erl). Its scoped branch
-   calls `tree(#{})`, so a supplied Device-level `after_reception` child
-   would be ignored. Session-level workers have a separate lookup.
-3. [swarm_settings:component/1](../src/Swarm/base/configuration/swarm_settings.erl)
-   reads the scoped map when present. A missing key there raises an error.
-   The default Device reads the OTP application environment. Changing the
-   environment at runtime therefore does not update scoped maps.
-
-The host should choose placement. The application should choose capabilities.
-Today the shared CLI also decides which providers make a silent Device.
-These are independent decisions. Keep existing silent defaults and avoid
-implicitly granting hardware access to another Device.
+   [network defaults](../src/Swarm/swarm_devices.erl).
+3. Both paths validate the selected providers against the same built-in
+   command table. Both start configured workers after Reception, followed
+   by each provider's optional `children/0` in order, before starting
+   Sessions. OTP supervises these workers with the Device. The host owns
+   shared process groups. Session-level workers keep their existing order.
+4. [Component lookup](../src/Swarm/base/configuration/swarm_settings.erl)
+   uses application settings for the default Device and a supervisor-owned
+   ETS index for each scoped Device. A scoped Device never inherits audio
+   workers from the application environment. Late command registration
+   updates only the target's provider list. It does not rebuild the tree.
 
 ## An extension in practice
 
@@ -196,9 +195,8 @@ example should only read simulated temperature, requiring no real hardware.
 These are design references. No performance comparison or interoperability
 claim follows from the similarity of the models.
 
-## Next implementation decision
+## Next extraction
 
-Decide which providers are fixed at creation and which can change after a
-Device joins. Keep late controller installation working. Before extracting
-supervision, check provider restart, permission revocation and teardown.
-A hardware provider must never start solely because a Device is alone in a VM.
+Move public command composition and dispatch into Device without making
+Swarm depend on Device. Keep lower-level network operations available
+independently. Preserve wire names, caller checks and Session selection.

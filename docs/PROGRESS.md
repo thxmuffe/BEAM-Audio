@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Component lifetime
+
+Default and scoped Devices share command validation, startup worker order
+and late command registration. AVOIN installs its calibration API through
+`device:install/2`. Command-only registration leaves workers running.
+Providers with new workers must be selected at startup.
+
+Eight core and twenty AVOIN EUnit tests passed. The lifecycle test also
+passed with checks for worker restart and shutdown, rejected late worker
+installation and default operation before a shared host starts. Dependency
+check passed for 180 modules. Both paths were exercised in one VM. Separate
+processes, app packaging, hardware and scale were not tested in this step.
+
 ## First Device interface
 
 The [local Device API](../src/Device/README.md) reuses the existing handle,

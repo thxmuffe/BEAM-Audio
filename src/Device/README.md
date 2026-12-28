@@ -49,3 +49,30 @@ ok = gen_server:stop(Host).
 
 See the [executable example](../../tests/Device/unit/device_tests.erl) and
 [architecture and proposed extensions](../../docs/DEVICE.md).
+
+## When a component starts
+
+Both the default Device and hosted Devices use the same command checks and
+OTP worker order. Select startup providers through the application's
+`device_apis` for the default Device or the `components` option for a hosted
+Device. A provider can return standard OTP child specifications:
+
+```erlang
+children() ->
+    [#{id => refrigerator_controller,
+       start => {refrigerator_controller,start_link,[]}}].
+```
+
+Export `children/0` alongside `commands/0` and `command/2`. Return child
+specifications without starting processes. Workers start after Reception
+and before Sessions, and stop with their Device. Avoid VM-wide names for
+per-Device resources. See the [sensor fixture](../../tests/Device/unit/device_sensor.erl).
+
+To add commands after startup, call `device:install(Handle, Module)` from
+trusted application code. Use `default` for the application's own Device.
+Registration is idempotent and visible to existing Sessions. It does not
+write settings to disk or alter the other Devices in the VM. A new provider
+exporting `children/0` returns `{error,requires_restart}` and remains absent.
+Include it at the next startup, or supervise its workers in your own OTP
+application and install a command-only provider. Duplicate method names
+return `{error,invalid_components}`.

@@ -34,8 +34,7 @@ This application adds the command `hello` to the Device API:
 -export([start/2,stop/1,commands/0,command/2]).
 
 start(_,_) ->
-    {ok,Apis}=application:get_env(ba_device,device_apis),
-    ok=application:set_env(ba_device,device_apis,Apis++[?MODULE]),
+    ok=device:install(default,?MODULE),
     my_audio_sup:start_link().
 stop(_) -> ok.
 

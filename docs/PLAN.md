@@ -5,7 +5,7 @@
 The current priority is [Device extraction](#device-extraction). The
 [first review](DEVICE.md) maps the existing code and compares established
 models. The [local API](../src/Device/README.md) now supports per-Device
-command providers. Next, align provider lifetime across the two startup paths.
+command providers. Next, move public command composition and dispatch into Device.
 
 Keep the [phone retry check](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
 and [shared versus separate VM comparison](#multiple-devices-in-one-beam-vm)
@@ -17,10 +17,10 @@ open. Product plans remain in AVOIN under `docs/internal/PLAN.md`.
 2. **Reviewed.** Compare WoT, Matter, OCF, protocol negotiation and OTP.
 3. **First interface implemented.** Local start, stop, describe and invoke
    reuse existing providers. Two Devices can expose different commands.
-4. **Next.** Align default and scoped provider selection. Preserve AVOIN
-   registration after startup. Check the same provider in a dedicated VM.
-   Then extract in small steps, retaining current handles and wire names.
-   - Move provider composition and public dispatch into Device. Keep Swarm
+4. **In progress.** Default and scoped Devices now share provider validation,
+   startup order and late command registration. Keep handles and wire names.
+   Compare separate OS processes in the next VM regression run.
+   - **Next.** Move provider composition and public dispatch into Device. Keep Swarm
      usable through its own operations without importing Device.
    - Separate host services from per-Device worker startup and shutdown.
      Check restart order, resource cleanup and independent identities.

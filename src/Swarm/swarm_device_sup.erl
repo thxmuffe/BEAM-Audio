@@ -31,10 +31,21 @@ configure_logger() ->
     %% to 100 a second while a network is gone (Mac log, 2026-11-29). Info.
     logger:set_primary_config(level,info).
 
-start_link() -> supervisor:start_link({local, swarm_device_sup}, ?MODULE, []).
+start_link() ->
+    case swarm_device_api:validate(swarm_settings:component(device_apis)) of
+        ok -> supervisor:start_link({local, swarm_device_sup}, ?MODULE, []);
+        Error -> Error
+    end.
 
 %% supervisor:start_child/2 returns the handle as extra start information.
 start_link(Name,Dir,Providers) ->
+    Components=maps:merge(swarm_devices:components(),Providers),
+    case swarm_device_api:validate(maps:get(device_apis,Components)) of
+        ok -> start_scoped(Name,Dir,Components);
+        Error -> Error
+    end.
+
+start_scoped(Name,Dir,Providers) ->
     Ref=make_ref(),
     case supervisor:start_link(?MODULE,{self(),Ref,Name,Dir,Providers}) of
         {ok,Pid} -> receive {Ref,Device} -> {ok,Pid,Device} end;
@@ -42,30 +53,31 @@ start_link(Name,Dir,Providers) ->
     end.
 
 init({Parent,Ref,Name,Dir,Providers}) ->
-    Device=swarm_device_scope:new(Name,Dir,maps:merge(swarm_devices:components(),Providers)),
+    Device=swarm_device_scope:new(Name,Dir,Providers),
     Parent ! {Ref,Device},
     %% The host owns pg. Each Device owns its Session and Reception trees.
     tree(#{});
 init([]) ->
-    Children=swarm_settings:component(runtime_children),
     tree(#{
         groups => [#{id => swarm_permission_pg,start => {pg,start_link,[swarm_permission_pg]}},
                    #{id => swarm_published_state,start => {pg,start_link,[swarm_published_state]}}],
-        after_reception => maps:get(after_reception,Children,[]),
         runtime => [#{id => swarm_stall,start => {swarm_stall,start_link,[]}}]}).
 
-tree(Children) ->
+tree(Host) ->
+    Children=swarm_settings:component(runtime_children),
+    Providers=swarm_settings:component(device_apis),
+    Workers=lists:append([M:children() || M <- Providers,erlang:function_exported(M,children,0)]),
     ok=swarm_session_scope:init(),
     {ok,{#{strategy => rest_for_one,intensity => 5,period => 10},
          [#{id => swarm_settings,start => {swarm_settings,start_link,[]}}]
-         ++ maps:get(groups,Children,[]) ++
+         ++ maps:get(groups,Host,[]) ++
          [#{id => swarm_local_graph,start => {swarm_local_graph,start_link,[]}},
           #{id => swarm_device_config,start => {swarm_device_config,start_link,[]}},
           #{id => swarm_saved_sessions,start => {swarm_saved_sessions,start_link,[]}},
           #{id => swarm_reception_sup,start => {swarm_reception_sup,start_link,[]},type => supervisor,shutdown => infinity}]
-         ++ maps:get(after_reception,Children,[]) ++
+         ++ maps:get(after_reception,Children,[]) ++ Workers ++
          [#{id => swarm_join_history,start => {swarm_join_history,start_link,[]}},
           #{id => swarm_collection_limits,start => {swarm_collection_limits,start_link,[]}},
           #{id => swarm_sessions_sup,start => {swarm_sessions_sup,start_link,[swarm_device_api]},
             type => supervisor,shutdown => infinity}]
-         ++ maps:get(runtime,Children,[])}}.
+         ++ maps:get(runtime,Host,[])}}.

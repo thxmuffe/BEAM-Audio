@@ -29,6 +29,7 @@ start_in(Name,Dir,Providers) ->
 start_child(Host,Spec) ->
     case supervisor:start_child(Host,Spec) of
         {ok,_,Device} -> {ok,Device};
+        {error,{invalid_components,_}} -> {error,invalid_components};
         Error -> Error
     end.
 
