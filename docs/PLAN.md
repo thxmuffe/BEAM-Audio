@@ -5,7 +5,7 @@
 The current priority is [Device extraction](#device-extraction). The
 [first review](DEVICE.md) maps the existing code and compares established
 models. The [local API](../src/Device/README.md) now supports per-Device
-command providers. Next, verify Solfeggio through the Device interface.
+command providers. Next, extend the simulated refrigerator with a supervised provider.
 
 Keep the [phone retry check](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
 and [shared versus separate VM comparison](#multiple-devices-in-one-beam-vm)
@@ -29,9 +29,12 @@ open. Product plans remain in AVOIN under `docs/internal/PLAN.md`.
 5. **Done.** [Audio as a Device application](DEVICE.md#audio-as-a-device-application)
    owns response time, emergency silence and broadcast consent across Sessions.
    - **Done.** Declare [enum parameters](../src/Device/README.md#enum-parameters) for rights and consent.
-6. **Next.** Verify Solfeggio through the interface, including participant-only Devices.
-7. Extend the [simulated refrigerator](../src/Device/README.md) with a
-   supervised provider once the worker lifecycle is available.
+6. **Verified in a simulated room.** Solfeggio through the Device API,
+   including a [speaker-only participant](DEVICE.md#an-extension-in-practice).
+   Before hosting full Audio Devices together, resolve the duplicate
+   readiness command and scope the controller and audio worker per Device.
+7. **Next.** Extend the [simulated refrigerator](../src/Device/README.md) with a
+   supervised provider.
 8. Specify capability discovery and version negotiation separately from rights.
 9. Compare candidate libraries with the current implementation one at a time.
 

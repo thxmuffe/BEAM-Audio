@@ -185,6 +185,23 @@ The installed controller starts a round and chooses whether to apply the
 result. A participant can still play or go silent without the controller.
 Installing it also handles Sessions that were already open.
 
+A successful start acknowledges a request. Read
+`device:invoke(default, ba_audio_api, calibration_results, #{})` and compare
+the Session round ID with the previous one. The applied round ID separately
+identifies the correction in force. In a simulated room, one recording
+Device heard both outputs of a plain BEAM Audio participant. That participant
+reported empty arrivals and kept its delay. With no reciprocal measurements
+the starter also kept its delay. Adding a second recording Device let both
+recorders apply the same new round. The plain Device still only played.
+
+Command registration is per Device. Full Audio hosting still has limits.
+`device:start/1` adds providers to the network defaults. Both
+`swarm_device_state` and `ba_audio_api` declare `readiness`, so the Audio
+application selects its provider in place of the network one. Also,
+`ba_calibration:install/1` sets the controller in the application environment
+and `ba_audio_device` registers a VM-wide name. The mixed playback test
+used separate VMs.
+
 This exposes three different questions a developer needs answered.
 
 - **Can this Device participate?** Its installed resources and protocols decide.
@@ -285,5 +302,4 @@ on the wire remains compatible.
 
 ## Next extraction
 
-Verify Solfeggio through the Device interface, including Devices that only
-participate in another Device's round.
+Extend the simulated refrigerator example with a supervised provider.

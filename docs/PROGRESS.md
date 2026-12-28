@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Solfeggio through the Device interface
+
+All 20 selected AVOIN EUnit tests passed. The added test checks discovery,
+local invocation, refusal before joining and isolation of a late provider.
+AVOIN's `tests/control/calibration-playback-integration.py` passed using
+local Reception and the native engine with simulated sound cards. A plain
+Device played in sweeps and Solfeggio, sent empty arrivals, kept its delay
+and could not start a round. Both recording Devices applied the final round.
+
+The first check incorrectly expected a correction with only one recorder.
+The solver needs another Device's arrivals. The test now checks both cases.
+Physical hardware and multiple full Audio Devices in one VM remain untested.
+
 ## Device API enums
 
 Rights, policy keys and values, consent answers and presets declare their
