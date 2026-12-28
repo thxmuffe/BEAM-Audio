@@ -14,7 +14,7 @@
 %% a subscription's playing connection, or a held standby (`standbys`).
 -module(ba_stream_host).
 -behaviour(gen_server).
--export([start_link/0,on_air_offers/1,broadcast_announced/1,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
+-export([may_publish/2,start_link/0,on_air_offers/1,broadcast_announced/1,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
          playback/2,set_contract/5,clear_contract/3,register_source/1,
          broadcast_incarnation/0,keep_output/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
@@ -603,11 +603,15 @@ input_paths(S) ->
         Known <- [maps:get({Origin,Key,Inc},maps:get(peer_paths,S,#{}),#{})],
         Path <- [maps:get(Peer,Known,case Peer=:=Origin of true -> [Origin];false -> [] end)]].
 
+%% The on-air right never substitutes for microphone consent.
+may_publish(_,<<"microphone">>) -> true;
+may_publish(Held,_) -> swarm_privileges:has(on_air,Held).
+
 %% Whether this Device may publish Key. Others' publications are trusted: a
 %% Device on air acquired on_air first (PLAN 4d).
 publication_allowed(Key) ->
     case membership() of
-        {ok,#{local_permissions := Held}} -> swarm_privileges:may_publish(Held,Key);
+        {ok,#{local_permissions := Held}} -> may_publish(Held,Key);
         _ -> false
     end.
 

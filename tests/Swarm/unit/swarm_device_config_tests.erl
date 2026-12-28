@@ -215,11 +215,11 @@ calibration_role_test() -> fixture(fun(_) ->
     ok=swarm_device_config:auto_accept(false,#{}),
     ok=swarm_device_config:policy(calibration,always,#{}),
     ok=swarm_device_config:policy(microphone,ask,#{}),
-    ?assertEqual(measure,swarm_device_config:calibration_role()),
+    ?assertEqual(measure,ba_audio_policy:calibration_role()),
     ok=swarm_device_config:policy(microphone,no,#{}),
-    ?assertEqual(speaker,swarm_device_config:calibration_role()),
+    ?assertEqual(speaker,ba_audio_policy:calibration_role()),
     ok=swarm_device_config:policy(calibration,no,#{}),
-    ?assertEqual(skip,swarm_device_config:calibration_role()),
+    ?assertEqual(skip,ba_audio_policy:calibration_role()),
     ok=swarm_device_config:auto_accept(true,#{}),
-    ?assertEqual(skip,swarm_device_config:calibration_role())
+    ?assertEqual(skip,ba_audio_policy:calibration_role())
 end).

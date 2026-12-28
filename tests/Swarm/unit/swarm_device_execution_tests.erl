@@ -9,19 +9,19 @@ execution_gates_test() ->
     {ok,PG}=pg:start_link(swarm_permission_pg),unlink(PG),
     {ok,Config}=swarm_device_config:start_link(),unlink(Config),
     try
-        ?assertNot(swarm_device_permission:allowed(record)),
-        ?assertNot(swarm_device_permission:allowed(broadcast)),
-        ?assertNot(swarm_device_permission:allowed(unknown)),
+        ?assertNot(ba_audio_policy:allowed(record)),
+        ?assertNot(ba_audio_policy:allowed(broadcast)),
+        ?assertNot(ba_audio_policy:allowed(unknown)),
         ?assertError(badarg,ets:insert(swarm_device_config,{permissions,#{speaker => true}})),
         ok=swarm_device_config:change(#{speaker => true,microphone => true,calibrate_microphone => true,calibrate_speaker => true},#{}),
-        ?assert(swarm_device_permission:allowed(playback)),
-        ?assert(swarm_device_permission:allowed(record)),
-        ?assert(swarm_device_permission:allowed(calibrate_microphone)),
-        ?assertNot(swarm_device_permission:allowed(dsp)),
+        ?assert(ba_audio_policy:allowed(playback)),
+        ?assert(ba_audio_policy:allowed(record)),
+        ?assert(ba_audio_policy:allowed(calibrate_microphone)),
+        ?assertNot(ba_audio_policy:allowed(dsp)),
         ok=swarm_device_config:change(#{speaker => false,microphone => false},#{}),
-        ?assert(swarm_device_permission:allowed(calibrate_microphone)),
+        ?assert(ba_audio_policy:allowed(calibrate_microphone)),
         ok=gen_server:stop(Config),
-        ?assertNot(swarm_device_permission:allowed(calibrate_microphone))
+        ?assertNot(ba_audio_policy:allowed(calibrate_microphone))
     after
         case is_process_alive(Config) of true -> gen_server:stop(Config);false -> ok end,
         gen_server:stop(PG),exit(Graph,shutdown),file:del_dir_r(Dir),

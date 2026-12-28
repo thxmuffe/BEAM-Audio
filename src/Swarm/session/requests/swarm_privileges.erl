@@ -15,7 +15,7 @@
 -module(swarm_privileges).
 -behaviour(swarm_gossip_owners).
 -export([gossip_topic/1,gossip_event/1,gossip_handled/1]).
--export([wire/1,parse/1,saved/1,names/1,valid/1,has/2,promised/0,promised/1,holders/1,creator/0,may_publish/2]).
+-export([wire/1,parse/1,saved/1,names/1,valid/1,has/2,promised/0,promised/1,holders/1,creator/0]).
 -export([request/1,give/2,take/2,decline/2,set/2]).
 -export([holds/2,grant_holders/1,request_in/2,decline_in/3,change_in/4,set_in/3,
          promise_held/1,open_requests/1,wished/4,answered/2,wish_answered/3]).
@@ -27,13 +27,13 @@ wire(Privilege) when Privilege=:=grant;Privilege=:=on_air;Privilege=:=ban -> ato
 %% A name from the Device API, checked.
 parse(Name) when Name=:= <<"grant">>;Name=:= <<"on_air">>;Name=:= <<"ban">> -> Name.
 %% This Device's own saved privileges: only the ones that exist.
-saved(Wires) -> lists:usort([W || W <- Wires,lists:member(W,creator())]).
+saved(Wires) -> lists:usort([W || W <- Wires,lists:member(W,known())]).
 names(Wires) -> lists:sort(Wires).
 
 %% A sorted list of distinct privilege wire constants.
 valid(Wires) ->
     is_list(Wires) andalso lists:usort(Wires)=:=Wires andalso
-        lists:all(fun(W) -> lists:member(W,creator()) end,Wires).
+        lists:all(fun(W) -> lists:member(W,known()) end,Wires).
 -spec has(privilege(),[binary()]) -> boolean().
 has(Privilege,Wires) -> lists:member(wire(Privilege),Wires).
 
@@ -44,11 +44,10 @@ promised(Device) -> maps:get(Device,promised(),[]).
 holders(Privilege) -> [D || {D,Held} <- maps:to_list(promised()),has(Privilege,Held)].
 
 %% Creating a Session is the one grant nobody gives.
-creator() -> lists:sort([wire(grant),wire(on_air),wire(ban)]).
-
-%% A microphone may always contribute; any other Source needs on_air.
-may_publish(_,<<"microphone">>) -> true;
-may_publish(Wires,_) -> has(on_air,Wires).
+creator() -> lists:sort(maps:keys(maps:get(rights,swarm_device_config:resources()))).
+%% Validate records independently of the local application. A relay must
+%% understand the existing wire vocabulary even if it cannot use a right.
+known() -> [wire(grant),wire(on_air),wire(ban)].
 
 %% ---- Asked of this Device's Session process ---------------------------------------------
 request(Wire) -> call({request_privilege,Wire}).
@@ -166,29 +165,32 @@ gossip_handled(_) -> false.
 %% leaves it open for this Device's user.
 wished(true,Device,Wire,S) ->
     chat({privilege_requested,Device,Wire}),
-    case open(Device,Wire,S) andalso swarm_requests:approve(policy(Wire),Device) of
+    Policies=maps:get(rights,swarm_device_config:resources()),
+    case maps:is_key(Wire,Policies) andalso open(Device,Wire,S) andalso
+         swarm_requests:approve(maps:get(Wire,Policies),Device) of
         false -> S;
         ok -> {_,Next} = change_in(true,Device,Wire,S),Next;
         {error,waiting_for_approval} -> S;
         {error,_} -> answer(Device,Wire,false),S
     end;
 wished(false,Device,Wire,S) -> chat({privilege_requested,Device,Wire}),S.
-policy(<<"on_air">>) -> on_air_requests;
-policy(_) -> rights_requests.
 
 %% An answer about this Device: it follows the newest, from any author.
 answered(Wire,#{id := Id}=S) ->
     case swarm_gossip:newest(Id,<<"privilege:",Wire/binary>>) of
         #{value := #{<<"held">> := Held}} ->
             %% Taken or declined, and not asked for again since.
-            [swarm_join:off_air() || Wire=:=wire(on_air),not Held,not open(Id,Wire,S)],
+            case maps:find(Wire,maps:get(revoked,swarm_device_config:resources())) of
+                {ok,Stop} when not Held -> case open(Id,Wire,S) of false -> Stop();true -> ok end;
+                _ -> ok
+            end,
             set_held(Wire,Held,S);
         undefined -> S
     end.
 
 %% Open wishes, #{Device => [Wire]}: wished, not held, and not answered since.
 open_requests(S) ->
-    Open = [{D,W} || W <- creator(),#{subject := D} <- swarm_gossip:records(<<"wish:",W/binary>>),open(D,W,S)],
+    Open = [{D,W} || W <- known(),#{subject := D} <- swarm_gossip:records(<<"wish:",W/binary>>),open(D,W,S)],
     maps:map(fun(_,Wires) -> names(Wires) end,
         lists:foldl(fun({D,W},Acc) -> Acc#{D => [W|maps:get(D,Acc,[])]} end,#{},Open)).
 open(Device,Wire,#{id := Id,held := Held}) ->

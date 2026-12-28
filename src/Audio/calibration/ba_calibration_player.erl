@@ -78,7 +78,7 @@ decline(Id,Self,Reason) ->
 %% The engine, watched by the round's process, with the permissions in use.
 acquire(Self,Role) ->
     maybe
-        true ?= lists:all(fun(K) -> element(1,swarm_device_permission:enter(K))=:=ok end,permissions(Role)),
+        true ?= lists:all(fun(K) -> element(1,ba_audio_policy:enter(K))=:=ok end,permissions(Role)),
         {ok,E} ?= ba_audio_engine:ensure(),
         monitor(process,E),
         notice(Self,<<"is preparing for Session calibration.">>),

@@ -6,8 +6,6 @@
 
 %% What the user allows, and everything that has a policy (always, ask or no).
 -define(CAPABILITIES,[speaker,microphone,broadcast,inspect,calibrate_speaker,calibrate_microphone]).
--define(POLICIES,?CAPABILITIES++[on_air_requests,rights_requests,location,playback_control,config_requests,calibration,dsp]).
-
 -spec commands() -> [device_api:command()].
 commands() -> [
     {connection_graph,window,read,<<"This Device's own neighbour links and streams.">>,[]},
@@ -51,16 +49,9 @@ commands() -> [
          {<<"direction">>,<<"string">>,required,<<"previous, next or playpause.">>},
          {<<"incarnation">>,<<"string">>,required,<<"The broadcast's incarnation from the snapshot.">>}]},
     %% ---- This Device's settings
-    {policy,window,action,<<"Set how this Device answers a kind of request.">>,
-        [{<<"key">>,<<"string">>,required,one_of(?POLICIES)},
-         {<<"value">>,<<"string">>,required,<<"always, ask or no.">>}]},
     {capability,window,action,<<"Allow or refuse one of this Device's capabilities.">>,
         [{<<"capability">>,<<"string">>,required,one_of(?CAPABILITIES)},
          {<<"enabled">>,<<"boolean">>,required,<<"Allowed or not.">>}]},
-    {answer_consent,window,action,<<"Answer a pending request in this Device's Requests.">>,
-        [{<<"key">>,<<"string">>,required,<<"What it asks for (a capability, playback_control or config_requests).">>},
-         {<<"allow">>,<<"boolean">>,required,<<"Allow or decline.">>},
-         {<<"id">>,<<"string">>,optional,<<"The request's id, for playback_control and config_requests.">>}]},
     {audio_lifecycle,window,action,<<"Suspend or resume this Device's audio in every Session; it stays a member.">>,
         [{<<"active">>,<<"boolean">>,required,<<"false suspends, true resumes.">>}]},
     {audio_engine_refresh,host,action,<<"The host restarted its audio engine; attach the streams again.">>,
@@ -141,23 +132,9 @@ command(offset,#{<<"offset_ms">> := Offset}) -> ba_response_time:set(Offset);
 command(playback_step,#{<<"device">> := Peer,<<"direction">> := Direction,<<"incarnation">> := Inc}) ->
     ba_playback_control:request(Peer,Direction,Inc);
 %% This Device's settings
-command(policy,#{<<"key">> := K,<<"value">> := V}=R) ->
-    Key=named(K,?POLICIES),
-    Value=case V of <<"always">> -> always;<<"ask">> -> ask;<<"no">> -> no end,
-    Result=swarm_device_config:policy(Key,Value,swarm_device_api:config_options(R)),
-    %% Always hands the speaker back to the Session: it plays when someone is on air.
-    case {Result,Key,Value} of {ok,speaker,always} -> ok=swarm_settings:put(muted,false);_ -> ok end,
-    Result;
 command(capability,#{<<"capability">> := <<"broadcast">>,<<"enabled">> := B}) -> ba_audio_controls:capability(broadcast,B);
 command(capability,#{<<"capability">> := K,<<"enabled">> := B}=R) ->
-    swarm_device_config:change(#{named(K,?CAPABILITIES) => B},swarm_device_api:config_options(R));
-%% This Device's user answers a pending Ask request for one of its own uses.
-command(answer_consent,#{<<"key">> := <<"playback_control">>,<<"id">> := Id,<<"allow">> := Allow}) when is_boolean(Allow) ->
-    ba_playback_control:answer(Id,Allow);
-command(answer_consent,#{<<"key">> := <<"config_requests">>,<<"id">> := Id,<<"allow">> := Allow}) when is_boolean(Allow) ->
-    swarm_config_request:answer(Id,Allow);
-command(answer_consent,#{<<"key">> := K,<<"allow">> := Allow}=R) when is_boolean(Allow) ->
-    swarm_device_config:answer(named(K,?CAPABILITIES),Allow,swarm_device_api:config_options(R));
+    swarm_device_config:change(#{named(K,?CAPABILITIES) => B},device_consent:config_options(R));
 command(audio_lifecycle,#{<<"active">> := Active}) when is_boolean(Active) ->
     swarm_trace:emit(<<"audio_lifecycle_changed">>,#{stage => <<"control">>,value => case Active of true -> 1;false -> 0 end}),
     application:set_env(ba_device,audio_suspended,not Active),
@@ -179,7 +156,7 @@ command(readiness,R) ->
     {ok,readiness(Snapshot#{audio := ba_stream_host:diagnostic_snapshot()},maps:get(<<"previous">>,R,#{}))};
 command(capabilities,#{<<"consent">> := Values}=R) ->
     Patch=maps:from_list([{named(K,?CAPABILITIES),B} || {K,B} <- maps:to_list(Values)]),
-    swarm_device_config:change(Patch,swarm_device_api:config_options(R));
+    swarm_device_config:change(Patch,device_consent:config_options(R));
 command(_,_) -> {error,<<"Unsupported request.">>}.
 
 %% ---- Helpers

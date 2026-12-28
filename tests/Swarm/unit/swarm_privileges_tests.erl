@@ -48,12 +48,6 @@ only_known_privileges_are_valid_test() ->
     ?assertNot(?P:valid([<<"stream_subscribe">>])),
     ?assertNot(?P:valid(<<"grant">>)).
 
-microphone_contribution_needs_no_privilege_test() ->
-    ?assert(?P:may_publish([],<<"microphone">>)),
-    ?assertNot(?P:may_publish([],<<"default-output">>)),
-    ?assertNot(?P:may_publish([?P:wire(grant)],<<"default-output">>)),
-    ?assert(?P:may_publish([?P:wire(on_air)],<<"default-output">>)).
-
 names_never_accept_retired_spellings_test() ->
     ?assertEqual(<<"grant">>,?P:parse(<<"grant">>)),
     ?assertEqual(<<"on_air">>,?P:parse(<<"on_air">>)),

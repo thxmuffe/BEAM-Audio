@@ -1,7 +1,7 @@
 %% Built-in Swarm operations. A standalone host has a fixed command set
 %% and needs neither application providers nor an application dispatcher.
 -module(swarm_device_api).
--export([commands/0,command/2,request/1,reply/2,config_options/1,printable/1]).
+-export([commands/0,command/2,request/1,reply/2,printable/1]).
 
 commands() -> [
     %% ---- The Session as this Device sees it
@@ -29,28 +29,11 @@ commands() -> [
         [{<<"text">>,<<"string">>,required,<<"The message, up to 12800 bytes; a long one goes in parts.">>},
          {<<"level">>,<<"string">>,optional,<<"debug: shown only on Devices with debug lines on, never run as a command. Default: a message for everyone.">>}]},
     %% ---- People and rights
-    {request_privilege,window,action,<<"Ask for a privilege for this Device.">>,
-        [{<<"privilege">>,<<"string">>,required,<<"grant, on_air or ban.">>}]},
-    {grant_privilege,window,action,<<"Give a Device a privilege.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"privilege">>,<<"string">>,required,<<"grant, on_air or ban.">>}]},
-    {take_privilege,window,action,<<"Take a privilege from a Device.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"privilege">>,<<"string">>,required,<<"grant, on_air or ban.">>}]},
-    {decline_privilege,window,action,<<"Decline a Device's privilege request.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"privilege">>,<<"string">>,required,<<"grant, on_air or ban.">>}]},
-    {ban_device,window,action,<<"Ban a Device from the Session, or unban it.">>,
-        [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"banned">>,<<"boolean">>,required,<<"Ban or unban.">>}]},
     {exclude,window,action,<<"Stop or resume talking to a Device from this Device only.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"excluded">>,<<"boolean">>,required,<<"Exclude or not.">>}]},
     {forget_device,window,action,<<"Forget a Device here; a live one may come back.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID.">>}]},
     %% ---- This Device's settings
-    {auto_accept,window,action,<<"Accept requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
-    {auto_grant,window,action,<<"Grant privilege requests without asking.">>,[{<<"enabled">>,<<"boolean">>,required,<<"On or off.">>}]},
-    {preset,window,action,<<"Apply a settings preset.">>,
-        [{<<"name">>,<<"string">>,required,<<"friendly, strict, advanced, or kept: the settings remembered by keep.">>},
-         {<<"keep">>,<<"boolean">>,optional,<<"Remember the present settings, for a later kept.">>}]},
-    {undo,window,action,<<"Undo the last settings change.">>,[]},
-    {redo,window,action,<<"Redo the last undone settings change.">>,[]},
     {debug,window,action,<<"Show or hide debug lines in Chat; without enabled, read it.">>,[{<<"enabled">>,<<"boolean">>,optional,<<"On or off.">>}]},
     {ui_set,window,action,<<"Change the page this Device's window shows, or remember the /ai provider.">>,
         [{<<"key">>,<<"string">>,required,<<"view or ai_provider.">>},
@@ -133,31 +116,10 @@ command(send,#{<<"text">> := Text,<<"level">> := <<"debug">>}) when is_binary(Te
 command(send,#{<<"text">> := Text}) when is_binary(Text) -> swarm_chat_command:submit(Text);
 
 %% People and rights
-command(request_privilege,#{<<"privilege">> := Name}) -> swarm_privileges:request(swarm_privileges:parse(Name));
-command(grant_privilege,#{<<"device">> := Device,<<"privilege">> := Name}) -> swarm_privileges:give(Device,swarm_privileges:parse(Name));
-command(take_privilege,#{<<"device">> := Device,<<"privilege">> := Name}) -> swarm_privileges:take(Device,swarm_privileges:parse(Name));
-command(decline_privilege,#{<<"device">> := Device,<<"privilege">> := Name}) -> swarm_privileges:decline(Device,swarm_privileges:parse(Name));
-%% Ban or Unban a Device for the Session.
-command(ban_device,#{<<"device">> := Device,<<"banned">> := Banned}) -> swarm_session:ban(Device,Banned);
 command(exclude,#{<<"device">> := Id,<<"excluded">> := B}) -> swarm_exclusions:exclude(Id,B);
 %% Forget a Device here only; neighbour repair may bring a live one back.
 command(forget_device,#{<<"device">> := Device}) -> swarm_session:forget(Device);
 
-command(auto_accept,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->
-    swarm_device_config:auto_accept(Enabled,config_options(R));
-command(auto_grant,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->
-    swarm_device_config:auto_grant(Enabled,config_options(R));
-command(preset,#{<<"name">> := Name}=R) ->
-    Keep=maps:get(<<"keep">>,R,false)=:=true,
-    case Name of
-        <<"friendly">> -> swarm_device_config:preset(friendly,(config_options(R))#{keep => Keep});
-        <<"strict">> -> swarm_device_config:preset(strict,(config_options(R))#{keep => Keep});
-        <<"advanced">> -> swarm_device_config:preset(advanced,config_options(R));
-        <<"kept">> -> swarm_device_config:preset(kept,config_options(R));
-        _ -> {error,<<"Unknown preset.">>}
-    end;
-command(undo,R) -> swarm_device_config:undo(config_options(R));
-command(redo,R) -> swarm_device_config:redo(config_options(R));
 %% Chat's debug switch: whether this Device gossips its audio report and shows debug lines.
 command(debug,#{<<"enabled">> := B}) when is_boolean(B) -> swarm_settings:put(debug,B);
 command(debug,_) -> {ok,swarm_settings:get(debug,false)=:=true};
@@ -227,9 +189,6 @@ command(_,_) -> {error,<<"Unsupported request.">>}.
 
 remember_link({ok,Link}=Result) when is_binary(Link) -> swarm_saved_sessions:link(Link),Result;
 remember_link(Result) -> Result.
-
-config_options(R) -> maps:from_list([{K,V} || {Wire,K} <- [{<<"request_id">>,request_id},{<<"expected_revision">>,expected_revision}],
-    {ok,V} <- [maps:find(Wire,R)]]).
 
 printable(on_air_required) -> <<"You need the On air privilege for this action.">>;
 printable(audio_controls_unavailable) -> <<"Audio controls are unavailable in this Session.">>;

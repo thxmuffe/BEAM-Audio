@@ -754,8 +754,10 @@ Consent is Device-local and shared across Sessions. Session admission and
 privileges do not grant microphone, playback or Inspect access. UI commands
 use the shared Device configuration and request/approval path.
 
-Current owners are swarm_device_config (choices and grants), swarm_device_permission
-(execution checks/tokens) and the resource-owning audio workers. Native code
+[Device rights and consent](DEVICE.md#membership-rights-and-local-consent)
+supply the public operations. Audio defines how operations map to resources
+in `ba_audio_policy`. The existing `swarm_device_config` owner stores choices
+and invalidates tokens. Audio workers check them during execution. Native code
 executes media operations. A missing/stale permission view must not authorize work.
 
 **Limits of what is checked.** Do not infer physical silence from an Erlang acknowledgement, or treat local

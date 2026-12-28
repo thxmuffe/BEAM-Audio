@@ -14,7 +14,7 @@
 receive_record(Author,Id,#{<<"members">> := Members}=V) ->
     case ba_calibration_player:invited(Author,Members) of
         {ok,Self} ->
-            case ba_calibration_player:join(?MODULE,role(swarm_device_config:calibration_role()),#{id => Id,self => Self,members => Members,sound => ba_calibration_player:sound(V)}) of
+            case ba_calibration_player:join(?MODULE,role(ba_audio_policy:calibration_role()),#{id => Id,self => Self,members => Members,sound => ba_calibration_player:sound(V)}) of
                 ok -> ok;
                 {error,Reason} -> ba_calibration_player:decline(Id,Self,Reason)
             end;
@@ -35,7 +35,7 @@ init(S) ->
 
 handle_continue(open,#{id := Id,self := Self,members := Members}=S) ->
     maybe
-        speaker ?= role(swarm_device_config:calibration_role()),
+        speaker ?= role(ba_audio_policy:calibration_role()),
         {ok,E} ?= ba_calibration_player:acquire(Self,speaker),
         ok=ba_audio_engine:hold_clock(E),
         ba_calibration_player:event(started,Id,#{members => length(Members)}),

@@ -75,7 +75,7 @@ changed(Before,After) ->
     end.
 
 on_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
-    case swarm_device_permission:enter(Kind) of
+    case ba_audio_policy:enter(Kind) of
         {ok,Token} ->
             Owners=lists:usort([Caller]++[P || Name <- [swarm_device_config,swarm_permission_pg],P <- [whereis(Name)],is_pid(P)]++
                 [P || Name <- [swarm_join,ba_session_device_handler,ba_session_device_sup,ba_session_device_worker_sup],P <- [swarm_session_scope:whereis(Name)],is_pid(P)]),
@@ -172,7 +172,7 @@ info({ba_audio_engine,Engine,#{event := <<"capture_output_changed">>}},#{engine 
     logger:notice("Default output changed: restarting system audio capture"),
     {noreply,stop_capture(S)};
 info(heartbeat,#{kind := Kind,state := State,token := Token}=S) when State=:=running;State=:=starting ->
-    case swarm_device_permission:valid(Kind,Token) of
+    case ba_audio_policy:valid(Kind,Token) of
         false -> {stop,consent_revoked,stop_capture(S)};
         true ->
             erlang:send_after(250,self(),heartbeat),

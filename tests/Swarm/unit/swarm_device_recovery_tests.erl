@@ -7,7 +7,7 @@
 %% be explicitly stopped when the Session tree shuts down.
 start_link(Parent) -> gen_server:start_link(swarm_session_scope:registration(ba_recovery_probe),?MODULE,Parent,[]).
 init(Parent) -> process_flag(trap_exit,true),{ok,Parent}.
-handle_call(token,_,S) -> {reply,swarm_device_permission:enter(playback),S};
+handle_call(token,_,S) -> {reply,ba_audio_policy:enter(playback),S};
 handle_call({revoke_permissions,_},_,S) -> {reply,ok,S}.
 handle_cast(_,S) -> {noreply,S}.
 handle_info(_,S) -> {noreply,S}.
@@ -186,13 +186,13 @@ recover(Fault) ->
         await_view(Marker,erlang:monotonic_time(millisecond)+2000),
         %% Restored choices can issue fresh grants; stale generations cannot
         %% become valid under a replacement authority/permission group.
-        await(fun() -> swarm_device_permission:allowed(playback) end),
-        case Fault of swarm_sessions -> ok;_ -> ?assertNot(swarm_device_permission:valid(playback,Token)) end,
+        await(fun() -> ba_audio_policy:allowed(playback) end),
+        case Fault of swarm_sessions -> ok;_ -> ?assertNot(ba_audio_policy:valid(playback,Token)) end,
         {ok,FreshResource}=resource(A),
         ?assertMatch({ok,_},gen_server:call(FreshResource,token)),
         ?assert(lists:member(FreshResource,pg:get_local_members(swarm_permission_pg,speaker))),
         ok=swarm_device_config:change(#{speaker => false},#{}),
-        ?assertNot(swarm_device_permission:allowed(playback))
+        ?assertNot(ba_audio_policy:allowed(playback))
     after exit(Stream,kill) end.
 
 resource(Id) ->

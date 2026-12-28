@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Membership rights and local consent
+
+Moved public rights and approval commands into Device and audio resource
+rules into Audio. AVOIN calibration uses the audio policy. Swarm keeps
+wire records, saved membership state and the serialized settings and
+revocation mechanisms. Shared CLI Devices select the audio policy explicitly.
+
+The focused core run passed 62 of 63 tests. The new test was waiting on
+its own inspection token. After releasing it before revocation the isolated
+rerun passed. Three tests also passed with Swarm compiled alone. All 19
+selected AVOIN tests passed. Dependency checks passed for 184 modules.
+No app builds, physical audio, mixed-version or scale tests in this step.
+
 ## VM services and Device supervision
 
 The host now owns logger and bind address setup, trace hooks, process groups

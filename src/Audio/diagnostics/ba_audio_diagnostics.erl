@@ -11,7 +11,7 @@ options() ->
 enabled(microphone) -> allowed(inspect);
 enabled(meters) -> allowed(inspect);
 enabled(analysis) -> allowed(inspect).
-allowed(Key) -> try swarm_device_permission:allowed(Key) catch _:_ -> false end.
+allowed(Key) -> try ba_audio_policy:allowed(Key) catch _:_ -> false end.
 validate_options(P) ->
     true=is_map(P) andalso map_size(P)>0 andalso map_size(P)=<2,
     maps:foreach(fun(K,V) -> true=lists:member(K,[<<"meters">>,<<"analysis">>]),true=is_boolean(V) end,P),ok.

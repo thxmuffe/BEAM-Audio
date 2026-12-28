@@ -26,7 +26,7 @@ callers_test() ->
 %% Check each declaration against its own provider. Session tabs are
 %% intercepted by swarm_sessions before local command dispatch.
 handled_test() ->
-    Providers=swarm_settings:component(device_apis),
+    Providers=[device_rights,device_consent|swarm_settings:component(device_apis)],
     [begin
         Names=[N || {N,_,_,_,_} <- Module:commands()],
         ?assertEqual([],Names--handlers(Module,[command]))

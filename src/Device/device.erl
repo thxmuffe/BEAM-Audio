@@ -8,7 +8,7 @@
 start(Options) ->
     #{device_apis := Defaults}=swarm_devices:components(),
     Providers=Defaults++maps:get(components,Options,[]),
-    swarm_device:start(Options,#{command_api => device_api,device_apis => Providers}).
+    swarm_device:start(Options,#{command_api => device_api,device_apis => Providers,resource_policy => device_consent}).
 
 %% Late extensions add commands. Workers belong to the startup tree or
 %% the extension's own OTP supervisor. Serialize registration in this VM only.

@@ -22,7 +22,7 @@ start() -> start(collect).
 start(Delivery) ->
     maybe
         ok ?= available(),
-        ok ?= case swarm_device_config:calibration_role() of
+        ok ?= case ba_audio_policy:calibration_role() of
             measure -> permissions(Delivery);
             _ -> {error,<<"Local measurement requires calibration and microphone access.">>}
         end,
@@ -47,7 +47,7 @@ available() ->
     end.
 
 permissions(collect) ->
-    case lists:all(fun swarm_device_permission:allowed/1,?PERMISSIONS) of
+    case lists:all(fun ba_audio_policy:allowed/1,?PERMISSIONS) of
         true -> ok;
         false -> {error,<<"Allow both speaker and microphone calibration on this Device.">>}
     end;
@@ -74,7 +74,7 @@ init({Engine,Id,Notify}) ->
     {ok,#{engine => Engine,dir => Dir,notify => Notify,waiting => []},{continue,open}}.
 
 handle_continue(open,#{engine := Engine}=S) ->
-    case [swarm_device_permission:enter(K) || K <- ?PERMISSIONS] of
+    case [ba_audio_policy:enter(K) || K <- ?PERMISSIONS] of
         [{ok,_},{ok,_}] ->
             %% macOS may still be asking for permission. Never block the supervisor.
             notify(S,opening),

@@ -122,8 +122,8 @@ Paths below are relative to [src](../src/). The last column is a proposal.
 | Membership | Swarm/session/swarm_join, swarm_session, swarm_saved_sessions | Device remembers where to return and what it promises there. Swarm handles admission, connections and recovery. |
 | Messaging | Swarm/network, session/gossip, session/requests/swarm and swarm_reads | Swarm owns routing, delivery, expiry and replies. The consuming component interprets its payload. |
 | Commands and state | Device/device_api, Swarm/api/swarm_device_api, device/swarm_device_state, Audio/playback/ba_device_state | Device assembles providers. Swarm supplies the network view. Audio supplies playback state. |
-| Rights | Swarm/session/requests/swarm_privileges, swarm_session | Device owns per-membership rights, requests and answers. Swarm transports their signed records. Audio declares on_air. |
-| Local consent | Swarm/base/configuration/swarm_device_config, session/requests/swarm_device_permission | Device owns approval, expiry and revocation. Audio maps playback, recording and calibration to resources. |
+| Rights | Device/device_rights, Swarm/session/requests/swarm_privileges, swarm_session | Device owns per-membership rights, requests and answers. Swarm transports their signed records. Audio declares on_air. |
+| Local consent | Device/device_consent, Audio/io/ba_audio_policy, Swarm/base/configuration/swarm_device_config | Device owns approval, expiry and revocation. Audio maps playback, recording and calibration to resources. |
 | Media policy | Swarm/session/swarm_response_setting, swarm_session, swarm_chat | Audio owns response time, broadcast and silence rules and their messages. Preserve existing wire topics. |
 | Hardware | Audio/engine, Audio/native, Audio/playback | A provider owns its hardware. Audio keeps all media in native code. Device supervises the provider and mediates access. |
 | Presentation | Apps/cli, Apps/bridge and product UI | Apps expose the supported operations to each caller. A product supplies its own commands and help. |
@@ -232,7 +232,31 @@ Bare `swarm_device:start/1` uses the fixed Swarm handler and readiness check.
 Both handlers share response formatting, snapshots and request IDs.
 The CLI and wire method names are unchanged.
 
+## Membership rights and local consent
+
+[Device rights](../src/Device/device_rights.erl) handles requests, grants,
+revocation, declines and bans in the selected membership. The invitation
+boundary and promise model are unchanged. Swarm retains the serialized
+membership state, saved rights, wish and answer records, and return logic.
+A relay validates the existing wire vocabulary independently of which
+rights it can use. An unsupported wish gets no automatic ruling.
+
+[Device consent](../src/Device/device_consent.erl) provides local policies,
+answers, automation, presets and history commands across memberships.
+The existing settings owner still serializes changes, publishes tokens and
+waits for resource users to acknowledge revocation. Bare Swarm keeps its
+inspection checks without loading Device or Audio.
+
+[Audio policy](../src/Audio/io/ba_audio_policy.erl) extends the resource
+definitions with on-air requests, broadcast revocation, playback control,
+speaker, microphone, DSP and calibration. Both the default application and
+silent shared CLI use it. A plain Device starts with grant and ban rights
+when creating a swarm. An Audio creator also starts with on_air. An audio
+right does not grant recording consent. Microphone publication still does
+not require on_air. The stream host checks publication independently.
+
 ## Next extraction
 
-Separate membership rights and local consent from audio resource policy.
-Preserve the invitation boundary, return behaviour and permission revocation.
+Compose Audio as a Device application. Move the remaining response-time
+and silence rules out of Swarm, keeping wire topics, signed messages and
+native media handling stable.

@@ -111,10 +111,10 @@ volume_followed(Result,#{round := Round,from := From,volume := V,tries := Tries,
     case Result of
         _ when Result=:=set;Result=:=no_knob;Late ->
             swarm_config_request:report(From,{<<"volume">>,V},case Result of set -> done;no_knob -> no_volume_control;_ -> failed end),
-            swarm_device_config:volume_request(none),
+            ba_audio_policy:volume_request(none),
             maps:remove(volume_request,S);
         _ ->
-            [swarm_device_config:volume_request(#{from => From,volume => V}) || Result=:=not_yet,Tries>0],
+            [ba_audio_policy:volume_request(#{from => From,volume => V}) || Result=:=not_yet,Tries>0],
             erlang:send_after(2000,self(),{follow_volume,Round}),
             S#{volume_request := R#{tries := Tries+1}}
     end.

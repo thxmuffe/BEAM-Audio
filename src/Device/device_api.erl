@@ -41,7 +41,7 @@ commands() -> lists:append([Table || {_,Table} <- tables()]).
 
 tables() -> tables(swarm_settings:component(device_apis)).
 tables(Providers) ->
-    [{swarm_device_api,swarm_device_api:commands()} | [{Module,Module:commands()} || Module <- Providers]].
+    [{Module,Module:commands()} || Module <- [swarm_device_api,device_rights,device_consent|Providers]].
 
 %% The commands a caller may send, as their wire names: the app window its
 %% own; the native host those and its own; the CLI every one.

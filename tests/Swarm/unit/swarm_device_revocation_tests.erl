@@ -10,14 +10,14 @@ barrier_and_generation_test() -> fixture(fun() ->
     try
         Token=gen_server:call(A,token),
         ok=swarm_device_config:change(#{speaker => false},#{}),
-        ?assertEqual(false,swarm_device_permission:allowed(playback)),
+        ?assertEqual(false,ba_audio_policy:allowed(playback)),
         receive {stopped,A,false} -> ok after 100 -> error(no_first_ack) end,
         receive {stopped,B,false} -> ok after 100 -> error(no_second_ack) end,
         ok=swarm_device_config:change(#{speaker => true},#{}),
-        ?assertNot(swarm_device_permission:valid(playback,Token)),
+        ?assertNot(ba_audio_policy:valid(playback,Token)),
         ?assertEqual(stale,gen_server:call(A,write)),
         {ok,Fresh}=swarm_device_config:token(speaker),
-        ?assert(swarm_device_permission:valid(playback,Fresh))
+        ?assert(ba_audio_policy:valid(playback,Fresh))
     after gen_server:stop(A),gen_server:stop(B) end
 end).
 
@@ -27,7 +27,7 @@ acknowledgement_waits_for_executor_test() -> fixture(fun() ->
     try
         spawn(fun() -> Parent ! {off_result,swarm_device_config:change(#{speaker => false},#{})} end),
         receive {stopped,A,false} -> ok after 1000 -> error(no_stop_request) end,
-        ?assertNot(swarm_device_permission:allowed(playback)),
+        ?assertNot(ba_audio_policy:allowed(playback)),
         receive {off_result,_} -> error(acknowledged_too_early) after 0 -> ok end,
         A ! continue,
         receive {off_result,ok} -> ok after 1000 -> error(no_completion) end
@@ -39,7 +39,7 @@ failed_ack_blocks_regrant_test() -> fixture(fun() ->
     {ok,A}=gen_server:start(?MODULE,{self(),fail},[]),
     try
         ?assertEqual({error,revocation_incomplete},swarm_device_config:change(#{speaker => false},#{})),
-        ?assertNot(swarm_device_permission:allowed(playback)),
+        ?assertNot(ba_audio_policy:allowed(playback)),
         ?assertEqual([speaker],maps:get(revocation_pending,swarm_device_config:snapshot())),
         ?assertEqual({error,revocation_incomplete},swarm_device_config:change(#{speaker => true},#{})),
         ok=gen_server:call(A,{mode,ok}),
@@ -62,18 +62,18 @@ registry_loss_denies_existing_handles_test() -> fixture(fun() ->
     ok=swarm_device_config:change(#{speaker => true},#{}),
     {ok,T}=swarm_device_config:token(speaker),
     gen_server:stop(swarm_permission_pg),{ok,_}=pg:start_link(swarm_permission_pg),
-    ?assertNot(swarm_device_permission:valid(playback,T)),
-    ?assertNot(swarm_device_permission:allowed(playback)),
+    ?assertNot(ba_audio_policy:valid(playback,T)),
+    ?assertNot(ba_audio_policy:allowed(playback)),
     ?assertEqual({error,permission_registry_lost},swarm_device_config:change(#{speaker => false},#{}))
 end).
 
 init({Parent,Mode}) ->
-    {ok,Token}=swarm_device_permission:enter(playback),{ok,#{parent => Parent,mode => Mode,token => Token}}.
+    {ok,Token}=ba_audio_policy:enter(playback),{ok,#{parent => Parent,mode => Mode,token => Token}}.
 handle_call(token,_,S) -> {reply,maps:get(token,S),S};
-handle_call(write,_,S) -> {reply,case swarm_device_permission:valid(playback,maps:get(token,S)) of true -> written;false -> stale end,S};
+handle_call(write,_,S) -> {reply,case ba_audio_policy:valid(playback,maps:get(token,S)) of true -> written;false -> stale end,S};
 handle_call({mode,Mode},_,S) -> {reply,ok,S#{mode := Mode}};
 handle_call({revoke_permissions,_},_,S) ->
-    maps:get(parent,S) ! {stopped,self(),swarm_device_permission:allowed(playback)},
+    maps:get(parent,S) ! {stopped,self(),ba_audio_policy:allowed(playback)},
     {reply,case maps:get(mode,S) of hold -> receive continue -> ok end;ok -> ok;fail -> {error,native_stop_unconfirmed} end,S}.
 handle_cast(_,S) -> {noreply,S}.
 handle_info(_,S) -> {noreply,S}.

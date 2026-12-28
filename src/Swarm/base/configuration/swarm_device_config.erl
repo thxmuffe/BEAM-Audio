@@ -2,21 +2,14 @@
 %% configuration. One serialized owner records changes from every supported client.
 -module(swarm_device_config).
 -behaviour(gen_server).
--export([calibration_role/0,start_link/0,consent/0,snapshot/0,published/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,take_control/2,auto_accept/2,auto_grant/2,preset/2,request/2,request_async/2,volume_request/1,answer/3,request_action/3,answer_action/3]).
-%% Device resources the Session may ask to use, and requests from other Devices
-%% that this Device answers. Each has a policy: always, ask (default) or no.
-%% PROTECTED uses still carry a consent flag; the others are recorded choices only.
--define(PROTECTED,[speaker,microphone,calibrate_microphone,calibrate_speaker,dsp,inspect]).
-%% config_requests: a host asks every Device to change its settings (ba_config_request).
--define(USES,[location,playback_control,config_requests]).
-%% Requests for rights: on_air, and the rights to give rights and ban (grant,
-%% ban): rights_requests.
--define(GRANTS,[on_air_requests,rights_requests]).
-%% The live resources the speaker and mic buttons act on (owner 2026-11-30):
-%% Always follows the Session by itself; once the person presses the button,
-%% the choice is Ask and stays theirs, whatever the consent is now.
--define(LIVE,[speaker,microphone]).
+-export([resources/0,network_resources/0,start_link/0,consent/0,snapshot/0,published/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,take_control/2,auto_accept/2,auto_grant/2,preset/2,request/2,request_async/2,notice/1,answer/3,request_action/3,answer_action/3]).
+%% Only the settings owner interprets the selected resource definitions.
+-define(PROTECTED,maps:get(protected,resources())).
+-define(USES,maps:get(uses,resources())).
+-define(GRANTS,lists:usort(maps:values(maps:get(rights,resources())))).
+-define(LIVE,maps:get(live,resources())).
 -define(ANSWERS,?USES++?GRANTS).
+-define(FLAGS,maps:get(extra,resources())++?PROTECTED).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -define(LIMIT,100).
 start_link() -> swarm_device_scope:start_link(?MODULE).
@@ -33,21 +26,24 @@ copy() ->
 change(Patch,Options) -> call({edit,Patch,Options}).
 undo(Options) -> call({undo,Options}).
 redo(Options) -> call({redo,Options}).
-%% An explicit No applies even under automatic approval. A muted live
-%% microphone (Ask) is distinct from refusing it for the whole round.
-calibration_role() ->
-    case published() of
-        #{policies := #{calibrate_speaker := no}} -> skip;
-        #{policies := #{calibrate_microphone := no}} -> skip;
-        #{policies := #{microphone := no}} -> speaker;
-        #{policies := _} -> measure;
-        _ -> skip
+%% Standalone Swarm can inspect and manage membership without Audio.
+network_resources() ->
+    #{protected => [inspect],uses => [config_requests],
+      rights => #{<<"grant">> => rights_requests,<<"ban">> => rights_requests},
+      live => [],required => [],extra => [],groups => #{},preserve => [],reset => #{},revoked => #{}}.
+
+resources() ->
+    case swarm_settings:component(resource_policy) of
+        ?MODULE -> network_resources();
+        Module -> Module:resources()
     end.
+
 policy(Key) -> maps:get(Key,maps:get(effective,copy(),#{}),ask).
 policy(Key,Value,Options) -> call({policy,Key,Value,Options}).
-%% The person pressed the speaker or mic button: they control it now (Ask),
+%% The person took control of a live resource (Ask),
 %% and turning it on is their consent.
-take_control(Key,On) when (Key=:=speaker orelse Key=:=microphone),is_boolean(On) ->
+take_control(Key,On) when is_boolean(On) ->
+    true=lists:member(Key,?LIVE),
     call({take_control,Key,On}).
 auto_accept(Enabled,Options) -> call({auto_accept,Enabled,Options}).
 auto_grant(Enabled,Options) -> call({auto_grant,Enabled,Options}).
@@ -57,9 +53,8 @@ auto_grant(Enabled,Options) -> call({auto_grant,Enabled,Options}).
 %% until the policy changes. Never blocks the caller.
 request(Key,From) -> call({request,Key,From}).
 request_async(Key,From) -> cast({request,Key,From}).
-%% A calibration's volume this Device has not reached yet (#{from,volume}, or
-%% none), shown with the requests: the user can turn the knob.
-volume_request(Request) -> cast({volume_request,Request}).
+%% One outstanding local notice, shown alongside pending approvals.
+notice(Request) -> cast({notice,Request}).
 request_action(Key,From,Action) -> call({request_action,Key,From,Action}).
 %% Approving one request approves its Device for this kind until the choice
 %% changes or the app restarts: ask once per Device, not per track.
@@ -90,7 +85,7 @@ init(Device) ->
     ok=swarm_device_scope:enter(Device,?MODULE),
     swarm_device_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     _=swarm_published_state:open(swarm_configuration_state),
-    %% The Device starts from its settings: every grant, ON AIR and the standing
+    %% The Device starts from its settings: every grant and the standing
     %% choices. Only a first start begins with everything off. Undo history lives
     %% only while the Device runs.
     Gates0=read_gates(swarm_settings:get(automation,#{})),
@@ -110,7 +105,7 @@ init(Device) ->
             {Gates0#{preset => Preset,auto_accept => maps:get(auto_accept,V),auto_grant => maps:get(auto_grant,V),choices => maps:get(choices,V)},preset_patch(V)};
         _ -> {Gates0,#{}}
     end,
-    Default=maps:merge(maps:from_keys([broadcast|?PROTECTED],false),Fresh),
+    Default=maps:merge(maps:from_keys(?FLAGS,false),Fresh),
     Saved=swarm_settings:get(consent,undefined),
     Consent0=case valid_config(Saved) of true -> Saved;false -> Default end,
     %% Inspect is normally on; Strict asks. Preserve an explicit saved
@@ -127,7 +122,7 @@ init(Device) ->
     end,
     ok=swarm_settings:put(consent,Consent),
     S=#{format => 1,revision => 0,cursor => 0,seen => [],
-        states => [#{label => <<"Initial audio settings">>,config => Consent,time_ms => erlang:system_time(millisecond)}]},
+        states => [#{label => <<"Initial Device settings">>,config => Consent,time_ms => erlang:system_time(millisecond)}]},
     ok=validate(S),
     Restored=S#{choices => Choices,auto_accept => maps:get(auto_accept,Gates,false),auto_grant => maps:get(auto_grant,Gates,false),preset => maps:get(preset,Gates,advanced)},
     Kept=maps:merge(Restored,maps:with([kept],Gates)),
@@ -152,7 +147,7 @@ read_values(Saved) ->
         no_control -> (maps:merge(Base,preset_values(friendly)))#{preset => friendly};
         %% A saved Strict follows what Strict means now; any other choice made it advanced.
         strict -> (maps:merge(Base,preset_values(strict)))#{preset => strict,
-            choices => maps:merge(maps:with([playback_control],Choices),maps:get(choices,preset_values(strict)))};
+            choices => maps:merge(maps:with(maps:get(preserve,resources()),Choices),maps:get(choices,preset_values(strict)))};
         P -> case lists:member(P,?PRESETS) of true -> Base#{preset => P};false -> Base end
     end.
 %% Written to the settings after every change to a standing choice.
@@ -164,8 +159,8 @@ validate(#{format := 1,revision := R,cursor := C,seen := Seen,states := States})
     [begin true=valid_config(Config),true=is_binary(Label),true=is_integer(T) end || #{config := Config,label := Label,time_ms := T} <- States],
     true=lists:all(fun(E) -> is_map(E) andalso maps:is_key(config,E) andalso maps:is_key(label,E) andalso maps:is_key(time_ms,E) end,States),ok.
 valid_config(C) when is_map(C) ->
-    lists:all(fun(K) -> maps:is_key(K,C) end,[broadcast,microphone,speaker]) andalso
-    lists:all(fun(K) -> lists:member(K,[broadcast|?PROTECTED]) end,maps:keys(C)) andalso lists:all(fun is_boolean/1,maps:values(C));
+    lists:all(fun(K) -> maps:is_key(K,C) end,maps:get(required,resources())) andalso
+    lists:all(fun(K) -> lists:member(K,?FLAGS) end,maps:keys(C)) andalso lists:all(fun is_boolean/1,maps:values(C));
 valid_config(_) -> false.
 current(#{states := States,cursor := C}) -> maps:get(config,lists:nth(C+1,States)).
 public(#{states := States,cursor := C,revision := R}=S) ->
@@ -175,7 +170,7 @@ public(#{states := States,cursor := C,revision := R}=S) ->
       cursor => C,entries => [E#{selected => I=:=C} || {I,E} <- lists:zip(lists:seq(0,length(States)-1),States)],
       requests => [#{key => K,from => F} || {K,Fs} <- lists:sort(maps:to_list(maps:get(requests,S,#{}))),not maps:get(K,current(S),false),F <- Fs]
         ++ [public_action(Action) || Action <- maps:values(live_actions(S))]
-        ++ [V#{key => calibration_volume} || #{volume_request := #{}=V} <- [S]]}.
+        ++ [V || #{notice := #{}=V} <- [S]]}.
 
 public_action(#{direction := Direction}=Action) when is_atom(Direction) ->
     (maps:with([key,id,from],Action))#{direction => atom_to_binary(Direction)};
@@ -278,7 +273,7 @@ on_call({preset,Name,Options},From,S) ->
         false -> {reply,{error,invalid_configuration},S};
         true ->
             V=preset_values(Name),
-            Choices=maps:merge(maps:with([playback_control],maps:get(choices,S,#{})),maps:get(choices,V)),
+            Choices=maps:merge(maps:with(maps:get(preserve,resources()),maps:get(choices,S,#{})),maps:get(choices,V)),
             Kept=case maps:get(keep,Options,false) of true -> S#{kept => settings(S)};false -> S end,
             apply_values(V#{preset => Name,choices => Choices},maps:remove(keep,Options),From,Kept)
     end;
@@ -291,7 +286,7 @@ on_call({take_control,Key,On},From,S) ->
         false -> changed(),{reply,ok,Taken}
     end;
 on_call({policy,Key,Value,Options},From,S) ->
-    Keys=case Key of calibration -> [calibrate_microphone,calibrate_speaker];_ -> [Key] end,
+    Keys=maps:get(Key,maps:get(groups,resources()),[Key]),
     case {lists:member(Value,[always,ask,no]),lists:all(fun(K) -> lists:member(K,?PROTECTED) end,Keys),lists:member(Key,?ANSWERS)} of
         {true,true,_} ->
             Patch=maps:from_keys(Keys,auto(S) orelse Value=:=always),
@@ -373,10 +368,10 @@ apply_command({edit,Patch,_},S) when is_map(Patch) ->
     case New=:=Old of
         true -> unchanged;
         false ->
-            Changed=[K || K <- [broadcast|?PROTECTED],maps:get(K,Old,false)=/=maps:get(K,New,false)],
+            Changed=[K || K <- ?FLAGS,maps:get(K,Old,false)=/=maps:get(K,New,false)],
             Label=case Changed of
                 [K] -> <<(case maps:get(K,New) of true -> <<"Enable ">>;false -> <<"Disable ">> end)/binary,(atom_to_binary(K))/binary>>;
-                _ -> <<"Change audio capabilities">>
+                _ -> <<"Change Device capabilities">>
             end,
             Entry=#{label => Label,config => New,time_ms => erlang:system_time(millisecond)},
             States=lists:sublist(maps:get(states,S),maps:get(cursor,S)+1)++[Entry],
@@ -415,7 +410,6 @@ request_allowed(Key,S) ->
     end.
 
 %% Approval policy is evaluated here for both rights and resource requests.
-%% Playback control requires its own standing choice.
 effective_policy(Key,S) ->
     Override=case lists:member(Key,?GRANTS) of
         true -> maps:get(auto_grant,S,false);
@@ -449,8 +443,9 @@ pending_request(Key,From,S) ->
 %% One change: grants first go through the same stop barrier as any other.
 apply_values(#{choices := Choices}=V,Options,From,S) ->
     Patch=preset_patch(V),
-    %% Approving the microphone never opens it, even if its button was left on.
-    _=[swarm_settings:put(mic_live,false) || not maps:get(microphone,current(S),false)],
+    %% Granting access must not implicitly start a previously disabled resource.
+    _=[swarm_settings:put(Setting,false) || {Key,Setting} <- maps:to_list(maps:get(reset,resources())),
+                                          not maps:get(Key,current(S),false)],
     %% The barrier takes stops and grants as separate changes: stop first.
     Stops=maps:filter(fun(K,On) -> not On andalso maps:get(K,current(S),false) end,Patch),
     Step=case map_size(Stops) of
@@ -495,10 +490,10 @@ choose(Key,ask,S) -> save_gates(S#{choices => maps:remove(Key,maps:get(choices,S
 choose(Key,Value,S) -> save_gates(S#{choices => (maps:get(choices,S,#{}))#{Key => Value},preset => advanced}).
 handle_cast({request,Key,From},S) ->
     {reply,_,Next}=handle_call({request,Key,From},undefined,S),{noreply,Next};
-handle_cast({volume_request,Request},S) ->
-    case maps:get(volume_request,S,none) of
+handle_cast({notice,Request},S) ->
+    case maps:get(notice,S,none) of
         Request -> {noreply,S};
-        _ -> Next=S#{volume_request => Request},publish_view(Next),changed(),{noreply,Next}
+        _ -> Next=S#{notice => Request},publish_view(Next),changed(),{noreply,Next}
     end;
 handle_cast(_,S) -> {noreply,S}.
 handle_info(changed,S) -> swarm_published_state:notify_all(audio_changed),{noreply,S};

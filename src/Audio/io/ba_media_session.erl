@@ -36,7 +36,7 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Pe
         provider -> {ok,Kind}=gen_server:call(maps:get(source_pid,Args),{stream,kind},1000),Kind;
         receiver -> playback
     end,
-    case swarm_device_permission:enter(Permission) of
+    case ba_audio_policy:enter(Permission) of
         {ok,Token} ->
             Watch=[Owner|[P || P <- [maps:get(source_pid,Args,undefined)],is_pid(P)]],
             [monitor(process,P) || P <- Watch],
@@ -418,7 +418,7 @@ unwrap(<<Cipher:30/binary,Tag:16/binary>>,Secret,Attempt) ->
     end.
 
 %% ---- Helpers --------------------------------------------------------------------------
-live(S) -> swarm_device_permission:valid(maps:get(permission,S),maps:get(token,S)).
+live(S) -> ba_audio_policy:valid(maps:get(permission,S),maps:get(token,S)).
 %% The engine's own counters for this stream, as bounded integers for
 %% diagnostics, with the path ICE chose. The scheduling error covers the time
 %% since the previous read.

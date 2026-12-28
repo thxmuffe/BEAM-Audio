@@ -85,3 +85,21 @@ Use `device_api:commands/0` for the combined catalogue and
 their existing `commands/0` and `command/2` callbacks. The built-in
 `swarm_device_api` provider still handles network operations. A bare
 `swarm_device:start/1` handle cannot install application providers.
+
+## Rights and consent
+
+Use `device_rights` for membership actions and `device_consent` for local
+approval settings. The CLI and JSON method names are unchanged. Erlang
+callers of `device:invoke/4` should use the provider shown by
+`device:describe/1`. Bare Swarm handles no longer expose the Device rights,
+automation and history commands. Use `device:start/1` for those operations.
+
+```erlang
+device:invoke(Device, device_rights, request_privilege,
+              #{<<"session">> => Tab, <<"privilege">> => <<"grant">>}).
+device:invoke(Device, device_consent, policy,
+              #{<<"key">> => <<"inspect">>, <<"value">> => <<"ask">>}).
+```
+
+The first request applies to one membership. The second changes local
+inspection policy across the Device. See [resource policies](../../docs/DEVICE.md#membership-rights-and-local-consent).
