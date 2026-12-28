@@ -1,12 +1,15 @@
 %% The Device's settings: one plain-text file a person can read and edit
-%% (`device.config`, Erlang terms read with file:consult/1). Every change is
+%% (`user.device.config`, Erlang terms read with file:consult/1). Every change is
 %% written soon after it happens: changes within ?DELAY ms share one write, and a
 %% write replaces the file atomically, so after a crash the Device starts from
 %% the last saved settings.
 %%
 %% BA_DEFAULT_SETTINGS names a master file of the same form (the builds copy the
-%% repository's device.config) whose entries apply to every Device that has
+%% repository's system.device.config) whose entries apply to every Device that has
 %% not set them itself.
+%%
+%% Until 2026-12-28 both files were named device.config. A Device's own is moved to
+%% the new name when it starts.
 %%
 %% It is also the single read path for launch configuration: environment
 %% variables and ba_device application settings are read through env/1 and app/2,
@@ -15,7 +18,7 @@
 -module(ba_settings).
 -behaviour(gen_server).
 -export([component/1]).
--export([start_link/0,get/2,put/2,update/3,flush/0,configure/2,configured/3,rewrite/3,lookup/1,lookup_file/2]).
+-export([start_link/0,get/2,put/2,update/3,flush/0,saved_file/1,configure/2,configured/3,rewrite/3,lookup/1,lookup_file/2]).
 -export([env/1,env/2,app/1,app/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 -define(TABLE,?MODULE).
@@ -166,8 +169,14 @@ settings_path(Path) ->
     case Path of
         false -> undefined;
         "" -> undefined;
-        Dir -> filename:join(Dir,"device.config")
+        Dir -> filename:join(Dir,"user.device.config")
     end.
+%% The settings file in Dir of a Device that is not running: under its earlier
+%% name until a build that knows the new one starts it.
+saved_file(Dir) ->
+    New=filename:join(Dir,"user.device.config"),Old=earlier(New),
+    case not filelib:is_regular(New) andalso filelib:is_regular(Old) of true -> Old;false -> New end.
+earlier(Path) -> filename:join(filename:dirname(Path),"device.config").
 
 init(Device) ->
     ok=swarm_device_scope:enter(Device,?MODULE),
@@ -185,6 +194,7 @@ init(Device) ->
                 false -> ok
             end
     end,
+    move_earlier(path()),
     ets:insert(swarm_device_scope:table(?TABLE),read(path())),
     {ok,#{timer => undefined,revision => 0,saved => 0,writer => undefined,flush => []}}.
 
@@ -251,13 +261,26 @@ later(#{timer := undefined,writer := undefined,revision := Revision,saved := Sav
 later(S) -> S.
 
 %% The master settings file (a plain-text copy of the repository's
-%% src/Swarm/base/configuration/device.config). Never changed or renamed here.
+%% src/Swarm/base/configuration/system.device.config). Never changed or renamed here.
 defaults(false) -> [];
 defaults("") -> [];
 defaults(Path) ->
     case file:consult(Path) of
         {ok,Terms} -> [T || {K,_}=T <- Terms,is_atom(K)];
         {error,Reason} -> logger:error("Default settings file ~ts is unreadable (~p); ignored",[Path,Reason]),[]
+    end.
+
+%% Mac builds copied the whole master into the Device's file. Launch configuration
+%% still equal to the master is left out, so later masters reach the Device.
+move_earlier(undefined) -> ok;
+move_earlier(Path) ->
+    Old=earlier(Path),
+    case saved_file(filename:dirname(Path)) of
+        Old ->
+            Own=[T || {K,_}=T <- read(Old),not (lists:member(K,[runtime,environment]) andalso
+                                                ets:lookup(swarm_device_scope:table(?DEFAULTS),K)=:=[T])],
+            case filelib:is_regular(Old) andalso write(Path,Own) of ok -> _=file:delete(Old),ok;_ -> ok end;
+        _ -> ok
     end.
 
 read(undefined) -> [];

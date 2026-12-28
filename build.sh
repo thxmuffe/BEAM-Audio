@@ -12,7 +12,7 @@ state="$ROOT/scripts/build-state.py"
 cli_settings() {
   bash "$ROOT/src/Apps/webapp/build-ui.sh"
   mkdir -p "$ROOT/builds/Audio"
-  bash "$ROOT/scripts/device-settings.sh" "$ROOT/builds/Apps/CLI/device.config"
+  bash "$ROOT/scripts/device-settings.sh" "$ROOT/builds/Apps/CLI/system.device.config"
 }
 case "$PLATFORM" in
   MINGW*|MSYS*|CYGWIN*)
@@ -30,7 +30,7 @@ case "$PLATFORM" in
     (cd "$ROOT" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
     (cd "$ROOT/src/Apps/webapp" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
     mkdir -p "$ROOT/builds/Apps/webapp"
-    bash "$ROOT/scripts/device-settings.sh" "$ROOT/builds/Apps/webapp/device.config"
+    bash "$ROOT/scripts/device-settings.sh" "$ROOT/builds/Apps/webapp/system.device.config"
     bash "$ROOT/services/reception/build.sh"
     python "$ROOT/scripts/place-elixir-runtime.py"
     python "$ROOT/scripts/platforms/Windows/build-engine.py"

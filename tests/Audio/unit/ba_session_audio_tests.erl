@@ -24,7 +24,7 @@ partial_round_keeps_the_map_test() ->
      end || P <- [Next([<<"a">>,<<"b">>],[{<<"a">>,At},{<<"b">>,At}]),Next([<<"a">>],[{<<"a">>,At}])]].
 
 %% One round gives each output its delay; a switch applies the one that plays.
-output_switch_test() -> in_directory(fun(_) ->
+output_switch_test() -> in_directory(fun(Dir) ->
     A=binary:copy(<<"A">>,32),Self=binary:copy(<<"1">>,64),
     Pair=fun(N,Ch) -> #{slot => N,output_device => Self,output_channel => Ch,detected => true} end,
     Round=#{device => Self,measurement => #{round => A,clock_ms => 1.0,pairs => [Pair(1,1),Pair(2,2),Pair(4,3),Pair(5,4)],
@@ -53,6 +53,12 @@ output_switch_test() -> in_directory(fun(_) ->
             _=ba_session_audio:corrected(A,#{4 => 21.0},Round),
             ?assertEqual(20.0,Playing(<<"mac">>,<<"Mac">>)),
             ok=gen_server:stop(Delay),
+            %% Both delays are in the Device's own settings file, by Session and output.
+            ok=ba_settings:flush(),
+            {ok,Terms}=file:consult(filename:join(Dir,"user.device.config")),
+            ?assertMatch(#{A := #{output := <<"mac">>,outputs := #{<<"bt">> := #{ms := 200.0},<<"mac">> := #{ms := 20.0}}}},
+                         proplists:get_value(output_delays,Terms)),
+            ok=gen_server:stop(ba_settings),{ok,_}=ba_settings:start_link(),
             Again=delay(<<"tab1">>,A,Self),
             ?assertMatch(#{ms := 20.0},ba_session_alignment:settings()),
             ?assertEqual(200.0,Playing(<<"bt">>,<<"JBL">>)),
@@ -113,19 +119,29 @@ profile_test() -> in_directory(fun(Dir) ->
             ok=gen_server:stop(Delay),
             %% Builds until 2026-12-25 kept the delay among a round's results.
             ok=ba_session_scope:run(A,fun() ->
-                ba_device_store:save(session_audio,P#{alignment => 7.5,alignment_round => B}),
-                file:delete(filename:join([Dir,"sessions",A,"session_alignment.term"]))
+                ba_device_store:save(session_audio,P#{alignment => 7.5,alignment_round => B})
             end),
+            ok=ba_settings:put(output_delays,#{}),
             [begin
                  Again=delay(<<"tab2">>,A,Self),
                  ?assertMatch(#{alignment_ms := 7.5,round := B},ba_session_alignment:settings()),
                  ok=gen_server:stop(Again)
              end || _ <- [moved,saved_by_itself]],
             ?assertEqual(P,ba_session_audio:load(A,Self)),
-            %% Another identity does not take it over.
+            %% Another identity does not take over a file from then.
+            ok=ba_settings:put(output_delays,#{}),
             Other=delay(<<"tab2">>,A,Peer),
             ?assertMatch(#{alignment_ms := 0},ba_session_alignment:settings()),
-            ok=gen_server:stop(Other)
+            ok=gen_server:stop(Other),
+            %% Until 2026-12-28 the delays were in the Session's own file. They move once.
+            Saved=#{session => A,device => Self,output => <<"bt">>,outputs => #{<<"bt">> => #{name => <<"JBL">>,ms => 42.0,round => B}}},
+            ok=ba_session_scope:run(A,fun() -> ba_device_store:save(session_alignment,Saved) end),
+            [begin
+                 Again=delay(<<"tab2">>,A,Self),
+                 ?assertMatch(#{alignment_ms := 42.0,round := B},ba_session_alignment:settings()),
+                 ok=gen_server:stop(Again),
+                 ?assertMatch(#{A := #{outputs := #{<<"bt">> := #{ms := 42.0}}}},ba_settings:get(output_delays,#{}))
+             end || _ <- [moved,settings]]
         end),
         ?assertEqual(#{session => B,device => Self},ba_session_audio:load(B,Self)),
         ?assertEqual(#{session => A,device => Peer},ba_session_audio:load(A,Peer)),
@@ -155,7 +171,8 @@ profile_test() -> in_directory(fun(Dir) ->
             ba_device_store:forget_session(A)
         end),
         ?assertEqual(#{session => A,device => Self},ba_session_audio:load(A,Self)),
-        ?assertNot(filelib:is_file(filename:join([Dir,"sessions",A,"session_alignment.term"])))
+        ?assertNot(filelib:is_file(filename:join([Dir,"sessions",A,"session_alignment.term"]))),
+        ?assertEqual(#{},ba_settings:get(output_delays,none))
 end).
 
 in_directory(F) ->

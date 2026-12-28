@@ -24,7 +24,7 @@ def main():
         # read when each Device first starts; audio consent stays off.
         for name in ('test1', 'test2'):
             Path(cli.devices, name).mkdir(parents=True, exist_ok=True)
-            Path(cli.devices, name, 'device.config').write_text('{automation,#{choices => #{inspect => always}}}.\n')
+            Path(cli.devices, name, 'user.device.config').write_text('{automation,#{choices => #{inspect => always}}}.\n')
         cli.create('test1')
         session = run('get', 'session', '--devicename', 'test1', scalar=True)
         invitation = cli.invitation

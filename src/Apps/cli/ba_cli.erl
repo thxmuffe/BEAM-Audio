@@ -136,7 +136,7 @@ spec(Root) ->
         "set" => #{help => "Change a Device setting: running Device (saved too) and, with --mac, the Mac app's saved file.",
           arguments => [#{name => key,type => string},#{name => value,type => string},
             #{name => mac,long => "-mac",action => {store,true},default => false,
-              help => "Also edit the Mac app's device.config (quit the app first; a running app rewrites its file)."}],
+              help => "Also edit the Mac app's user.device.config (quit the app first; a running app rewrites its file)."}],
           handler => fun config_set/1}}},
       "statistics" => #{help => "Same as measure --counters. Accumulated packet losses, retries, recoveries and secondary-stream switches of every Device in the Session (JSON).",
           arguments => [ListScope,#{name => wait,long => "-wait",type => string,help => "Collection time (default 10s, maximum 120s)."}],
@@ -577,7 +577,7 @@ config_get(A) ->
     end.
 mac_config_path() ->
     Home=filename:join([os:getenv("HOME"),"Library","Application Support","beam-audio","devices"]),
-    filename:join(ba_cli_store:default_dir(Home),"device.config").
+    ba_settings:saved_file(ba_cli_store:default_dir(Home)).
 config_set(A) ->
     Key=unicode:characters_to_binary(maps:get(key,A)),
     Value=try json:decode(unicode:characters_to_binary(maps:get(value,A))) catch _:_ -> unicode:characters_to_binary(maps:get(value,A)) end,

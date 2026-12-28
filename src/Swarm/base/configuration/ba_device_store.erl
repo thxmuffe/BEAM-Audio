@@ -70,6 +70,8 @@ forget_session(Session) ->
              end || Name <- [session_audio,session_alignment]],ok;
         _ -> ok
     end,
+    Delays=ba_settings:get(output_delays,#{}),
+    [ba_settings:update(output_delays,fun(All) -> maps:remove(Session,All) end,#{}) || is_map_key(Session,Delays)],
     Saved=load(held_privileges,#{}),
     case maps:is_key(Session,Saved) of
         true -> ok=save(held_privileges,maps:remove(Session,Saved));

@@ -10,7 +10,7 @@ once, without a leader. Code, in [src/Audio/calibration](../../src/Audio/calibra
 | `ba_calibration_player` | what both kinds of round share: joining, opening the outputs, playing the sweeps |
 | `ba_calibration_records` | the record formats and who receives them |
 | `ba_calibration_results` | between rounds: results, solving, loudness, who was missed |
-| `ba_session_alignment` | the delay in force, saved by itself |
+| `ba_session_alignment` | the delay in force, saved in `user.device.config` (`output_delays`) |
 
 ## Session controller
 

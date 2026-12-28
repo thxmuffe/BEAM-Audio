@@ -15,7 +15,7 @@ archive = out/(name+'.tar.gz')
 revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
 (out/'commit.txt').write_text(revision+'\n')
 (out/'platform.txt').write_text(platform+'\n')
-(out/'device.config').write_text('%% Start without a saved Session.\n{open_sessions,[]}.\n')
+(out/'system.device.config').write_text('%% Start without a saved Session.\n{open_sessions,[]}.\n')
 with tarfile.open(archive, 'w:gz', dereference=True) as tar:
     def add(path, target=None):
         tar.add(root/path, arcname=target or path, filter=lambda entry:
@@ -26,7 +26,7 @@ with tarfile.open(archive, 'w:gz', dereference=True) as tar:
     if platform == 'common':
         for path in ['LICENSE','rebar.config','src/Apps/webapp/shared','src/Apps/styles','scripts/check-runtime-calls.escript','scripts/manual.escript']:
             add(path)
-        add('builds/packages/device.config','src/Swarm/base/configuration/device.config')
+        add('builds/packages/system.device.config','src/Swarm/base/configuration/system.device.config')
         for folder in ['builds/intermediates/control/default/lib','builds/Apps/webapp/default/lib']:
             for lib in sorted((root/folder).iterdir()):
                 for part in ['ebin','priv',*lib.glob('LICENSE*'),*lib.glob('NOTICE*')]:
@@ -35,7 +35,7 @@ with tarfile.open(archive, 'w:gz', dereference=True) as tar:
                         add(path.relative_to(root).as_posix())
         for path in ['scripts/cli','scripts/session-report','src/Apps/cli/beamaudio.escript','builds/Apps/webapp/assets']:
             add(path)
-        add('builds/packages/device.config','builds/Apps/CLI/device.config')
+        add('builds/packages/system.device.config','builds/Apps/CLI/system.device.config')
     elif platform in ('ios','android'):
         osname, target = ('iOS','device') if platform=='ios' else ('Android','arm64')
         prefix = 'builds/intermediates/'+osname+'/'

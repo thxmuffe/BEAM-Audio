@@ -35,7 +35,7 @@ device_startup_restores_participation_test() ->
             ba_sessions:request(#{<<"method">> => <<"snapshot">>}),
         ?assertNotEqual(Device,CleanDevice),
         ?assertNot(maps:get(speaker,ba_device_config:consent())),
-        ?assert(filelib:is_regular(filename:join(Dir,"device.config")))
+        ?assert(filelib:is_regular(filename:join(Dir,"user.device.config")))
     after
         application:stop(ba_device),
         [case V of false -> os:unsetenv(K);_ -> os:putenv(K,V) end || {K,V} <- Env],

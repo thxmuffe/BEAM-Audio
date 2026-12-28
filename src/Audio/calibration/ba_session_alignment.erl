@@ -1,12 +1,13 @@
 %% The delay in force in one Session: how much earlier this Device plays there,
-%% beside the hardware's own correction. It is kept with the Session's
-%% invitation ID, because a tab ID can change on rejoin. What a calibration
+%% beside the hardware's own correction. It is kept in the Device's settings
+%% (output_delays in user.device.config) by the Session's invitation ID,
+%% because a tab ID can change on rejoin. What a calibration
 %% round measured is not its concern: anything that knows the delay sets it.
 %%
 %% Each output has its own: a Bluetooth speaker plays later than the built-in
 %% one. The engine tells which output plays, and its delay applies at once. The
 %% delays belong to the Session because a round measures them against its median
-%% Device. An output without one plays with what the OS reports.
+%% Device: in a Session with other Devices they would be wrong. An output without one plays with what the OS reports.
 -module(ba_session_alignment).
 -behaviour(gen_server).
 -export([start_link/0,set/2,output/2,ms/0,settings/0]).
@@ -68,6 +69,12 @@ change(S,S) -> S;
 change(Next,_) -> _=save(Next),activate(Next),Next.
 
 load(Session,Self) ->
+    case ba_settings:get(output_delays,#{}) of
+        #{Session := #{output := Now,outputs := Outputs}} -> #{session => Session,device => Self,output => Now,outputs => Outputs};
+        _ -> S=earlier(Session,Self),[save(S) || #{outputs := Outputs} <- [S],map_size(Outputs)>0],S
+    end.
+%% Until 2026-12-28 each Session had its own file.
+earlier(Session,Self) ->
     Empty=#{session => Session,device => Self,output => unknown,outputs => #{}},
     One=fun(Ms,Round) -> Empty#{outputs := #{unknown => #{name => <<>>,ms => Ms,round => Round}}} end,
     case swarm_saved_sessions:load_profile(Session,session_alignment) of
@@ -77,10 +84,7 @@ load(Session,Self) ->
         _ ->
             true=lists:all(fun is_atom/1,?OLD_ATOMS),
             case swarm_saved_sessions:load_profile(Session,session_audio) of
-                #{session := Session,device := Self,alignment := Ms}=Old ->
-                    Moved=One(Ms,old_round(Old)),
-                    _=save(Moved),
-                    Moved;
+                #{session := Session,device := Self,alignment := Ms}=Old -> One(Ms,old_round(Old));
                 _ -> Empty
             end
     end.
@@ -89,7 +93,11 @@ old_round(#{alignment_round := Id}) -> Id;
 old_round(#{measurement := #{round := Id}}) -> Id;
 old_round(_) -> null.
 
-save(#{session := Session}=S) -> swarm_saved_sessions:save_profile(Session,session_alignment,S);
+save(#{session := Session}=S) ->
+    case swarm_saved_sessions:forgotten(Session) of
+        true -> ok;
+        false -> _=ba_settings:update(output_delays,fun(All) -> All#{Session => maps:with([output,outputs],S)} end,#{}),ok
+    end;
 save(_) -> ok.
 
 activate(#{output := Now,outputs := Outputs}) ->

@@ -67,7 +67,7 @@ def main():
         fake = cli.home / "mac"
         fake.mkdir()
         done = cli.attempt("config", "set", "debug", "true", "--mac", "--devicename", "no-such", env={"HOME": str(fake)})
-        written = fake / "Library/Application Support/beam-audio/devices/AVOIN/device.config"
+        written = fake / "Library/Application Support/beam-audio/devices/AVOIN/user.device.config"
         assert done.returncode == 0 and "{debug,true}." in written.read_text(), (done.stdout, done.stderr)
         # beamaudio measure --counters (alias: statistics) reports every Device of the Session with its totals.
         stats = run("measure", "--counters", "--devicename", "measured", "--wait", "5s")

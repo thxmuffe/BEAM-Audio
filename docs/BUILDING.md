@@ -25,7 +25,7 @@ supply implementations through the application environment, including
 
 | Location | Part | Responsibility |
 | --- | --- | --- |
-| `src/Swarm/base/` | base | Settings and configuration (`configuration/`, with the master `device.config`), encoding and signing helpers (`protocol/`), Session scope, published state, incident records (`ba_trace`) |
+| `src/Swarm/base/` | base | Settings and configuration (`configuration/`, with the master `system.device.config`), encoding and signing helpers (`protocol/`), Session scope, published state, incident records (`ba_trace`) |
 | `src/Swarm/time/` | time | SNTP, UTC mapping and scoped clock supervision |
 | `src/Swarm/network/` | network | Local IP, network changes, direct ICE paths and Reception transport |
 | `src/Swarm/session/` | session | Joining, neighbour selection, chat, gossip, requests and privileges. `swarm_network_events` handles transport events and exclusion checks. `ba_session_operations` owns name resolution, validation and rename. |

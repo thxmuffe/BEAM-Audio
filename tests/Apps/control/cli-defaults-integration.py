@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A CLI Device starts from the repository's master device.config.
+"""A CLI Device starts from the repository's master system.device.config.
 
 Generates the settings as the builds do, with a made-up saved Session as the local
 settings, starts a real CLI Device with no saved state, and checks it took both. A
@@ -31,10 +31,10 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True, prefix='ba-cli-defa
         run('new', 'device')
         snapshot = run('call', 'device', '--request', '{"method":"snapshot"}')
         assert SESSION in snapshot['contacts']['sessions'], \
-            'the Device did not take the generated settings (is device.config valid Erlang terms?)'
+            'the Device did not take the generated settings (is system.device.config valid Erlang terms?)'
         assert 'beamaudio://' in snapshot['contacts']['sessions'][SESSION]['link']
         assert snapshot['configuration']['auto_accept'] is True, 'automation from the master not applied'
-        print('CLI defaults passed: a new CLI Device took automation from the master device.config and the saved Session from local settings.')
+        print('CLI defaults passed: a new CLI Device took automation from the master system.device.config and the saved Session from local settings.')
     finally:
         subprocess.run([str(CLI), 'stop', 'device', '--devicename', 'defaults', '--timeout', '2s'],
                        env=env, capture_output=True, timeout=25)

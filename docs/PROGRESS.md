@@ -5540,3 +5540,13 @@ read, and up to 1,370 processes waited for `code_server`. Both ways now call
 `--devicename`. The help has Session and Calibrate sections. Earlier spellings still work.
 Checked with the CLI unit tests and `cli-session-integration`, which leaves Sessions by ID, by
 link and all at once.
+
+## Two settings files (2026-12-28)
+
+An app's defaults are `system.device.config`. A Device's own settings are `user.device.config` in
+its state folder; a Device moves its earlier `device.config` there when it starts. Output delays
+moved from a file per Session to `output_delays` in it, still by Session and output, because a
+delay is relative to the Devices measured with it. Building the Mac app no longer replaces the
+Device's saved settings: the app carries the defaults, as on the other platforms.
+AVOIN and BEAM Audio need builds from the same day, because the name of the defaults changed.
+App packages were not built with this change.

@@ -359,14 +359,14 @@ beamaudio statistics [--devicename NAME] [--all] [--wait 20s]
 
 `config get KEY` prints the value in force on the Device (`null` when nothing
 sets it; with `--mac`, the value saved in the Mac app's file). `config set KEY VALUE` changes one setting of the selected Device (default
-`AVOIN`) and saves it to that Device's `device.config`. `debug` is a plain
+`AVOIN`) and saves it to that Device's `user.device.config`. `debug` is a plain
 setting and applies at once. Every other KEY goes into the `{runtime,#{}}` map
 and applies when the Device next starts (the reply says `restart_required`).
 VALUE is `true`/`false`, a number or a string. Key names are not checked against
 a list, so a typo creates an unused key. Names without an existing Erlang
 atom are stored as binaries. Existing atom keys still work.
 `--mac` also edits the Mac app's
-`~/Library/Application Support/beam-audio/devices/AVOIN/device.config`;
+`~/Library/Application Support/beam-audio/devices/AVOIN/user.device.config`;
 quit the app first, because a running app keeps its settings in memory and
 rewrites the file.
 
@@ -496,7 +496,7 @@ own Devices and closes fixtures afterwards.
 
 ## System-level recovery configuration and trace chat
 
-Edit the runtime map in the master or this Device's `device.config`:
+Edit the runtime map in the master or this Device's `user.device.config`:
 
 ```erlang
 {runtime,#{'secondary-switch-fraction' => 0.2}}.
@@ -555,7 +555,7 @@ require separate device measurements.
 A Device checks for audio problems every 15 seconds while its `debug` setting is
 on (default off, so large Sessions carry no diagnostic traffic). The chat's
 **Show debug messages** switch is that setting, saved in the Device's
-`device.config`; CLI Devices use `beamaudio call device --request
+`user.device.config`; CLI Devices use `beamaudio call device --request
 '{"method":"debug","enabled":true}'` (without `enabled` it reports the value).
 Healthy intervals produce no chat or neighbour report. Normal clock slews,
 successful starts and recovery confirmations alone stay local. New audio
@@ -1506,7 +1506,7 @@ small revision/consent/history summary; `history` includes entries.
 
 ## Settings file
 
-The repository's master settings, `src/Swarm/base/configuration/device.config`,
+The repository's master settings, `src/Swarm/base/configuration/system.device.config`,
 are a plain-text file you edit. They are public, so keep Session links and other
 personal defaults in `device.local.config` beside it: Git ignores that file, and
 `scripts/device-settings.sh` adds it after the master, where a later entry wins.
@@ -1517,16 +1517,18 @@ to each lab VM. A Device uses a master value for whatever it has not set itself
 and never writes it into its own file below.
 
 Every Device (CLI, web, Mac, iOS, Windows) keeps its settings in one plain-text
-file, `device.config` in its state directory, owned by `ba_settings`. It holds
+file, `user.device.config` in its state directory, owned by `ba_settings`. It holds
 Erlang terms (`file:consult/1`) and may be edited by hand while the Device is
 stopped. Every change is written within 200 ms and atomically (temporary file,
 then rename), so after a crash the Device starts from the last saved settings. An
-unreadable file is kept as `device.config.broken` and the Device starts from
-defaults. Every configuration read goes through `ba_settings`: the file may
+unreadable file is kept as `user.device.config.broken` and the Device starts from
+defaults. Until 2026-12-28 the file was named `device.config`: a Device moves it to the new
+name when it starts. An older build does not read the new name. Every configuration read goes through `ba_settings`: the file may
 override environment variables (`{environment,#{"BA_..." => "..."}}`) and ba_device
 application settings (`{runtime,#{key => value}}`). Secrets never go in it: the
-identity seed stays in its own private file. Hardware failure is separate
-observed state. Shared Offset, Session memory, ephemeral
+identity seed stays in its own private file. `output_delays` holds what each output
+corrects by, per Session, from calibration. Installing or rebuilding an app keeps this
+file. Hardware failure is separate observed state. Shared Offset, Session memory, ephemeral
 exclusions and Session membership are not in Device audio history. Saved intent
 cannot revive a Session, bypass OS permissions or restore packet/clock state.
 

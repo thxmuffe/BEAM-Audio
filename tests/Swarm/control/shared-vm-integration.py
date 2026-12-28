@@ -10,7 +10,7 @@ def main():
         for name in ("creator", "peer"):
             directory = cli.devices / name
             directory.mkdir()
-            (directory / "device.config").write_text("{automation,#{choices => #{inspect => always}}}.\n")
+            (directory / "user.device.config").write_text("{automation,#{choices => #{inspect => always}}}.\n")
         cli.create("creator")
         cli.join("peer")
         a, b = [cli.api(name, "snapshot") for name in ("creator", "peer")]

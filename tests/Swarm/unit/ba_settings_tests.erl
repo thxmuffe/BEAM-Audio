@@ -5,12 +5,39 @@
 saved_as_text_and_restored_test() -> fixture(fun(Dir) ->
     ok=ba_settings:put(automation,#{auto_accept => true}),ok=ba_settings:put(name,<<"Living room">>),
     %% Observe the automatic write without forcing it with flush/0.
-    ?assert(ba_test_wait:until(fun() -> filelib:is_regular(filename:join(Dir,"device.config")) end)),
-    {ok,Terms}=file:consult(filename:join(Dir,"device.config")),
+    ?assert(ba_test_wait:until(fun() -> filelib:is_regular(filename:join(Dir,"user.device.config")) end)),
+    {ok,Terms}=file:consult(filename:join(Dir,"user.device.config")),
     ?assertEqual(#{auto_accept => true},proplists:get_value(automation,Terms)),
     restart(),
     ?assertEqual(<<"Living room">>,ba_settings:get(name,undefined)),
     ?assertEqual(43,ba_settings:update(count,fun(N) -> N+1 end,42))
+end).
+
+%% The file's name until 2026-12-28. Nothing the person set is lost; a copy of the
+%% master's launch configuration is, so that later masters count.
+earlier_name_moves_test() -> fixture(fun(Dir) ->
+    New=filename:join(Dir,"user.device.config"),Old=filename:join(Dir,"device.config"),Master=filename:join(Dir,"master.config"),
+    Start=fun(Text) ->
+        gen_server:stop(ba_settings),_=file:delete(New),ok=file:write_file(Old,Text),
+        ?assertEqual(Old,ba_settings:saved_file(Dir)),
+        {ok,_}=ba_settings:start_link(),
+        ?assertEqual(New,ba_settings:saved_file(Dir)),?assertNot(filelib:is_regular(Old)),
+        {ok,Terms}=file:consult(New),lists:sort(Terms)
+    end,
+    ok=file:write_file(Master,<<"{runtime,#{neighbour_target => 7}}.\n{muted,false}.\n">>),
+    os:putenv("BA_DEFAULT_SETTINGS",Master),
+    try
+        ?assertEqual([{muted,false},{name,<<"Kitchen">>}],
+            Start(<<"{runtime,#{neighbour_target => 7}}.\n{muted,false}.\n{name,<<\"Kitchen\">>}.\n">>)),
+        ?assertEqual(7,ba_settings:app(neighbour_target,0)),
+        ?assertEqual([{runtime,#{neighbour_target => 5}}],Start(<<"{runtime,#{neighbour_target => 5}}.\n">>)),
+        %% The new name wins over a file an older build wrote later.
+        ok=file:write_file(Old,<<"{name,<<\"Older\">>}.\n">>),restart(),
+        ?assertEqual(undefined,ba_settings:get(name,undefined)),?assert(filelib:is_regular(Old)),
+        %% A broken file is kept aside under its own name.
+        gen_server:stop(ba_settings),ok=file:delete(New),ok=file:write_file(Old,<<"{broken">>),{ok,_}=ba_settings:start_link(),
+        ?assert(filelib:is_regular(Old++".broken"))
+    after os:unsetenv("BA_DEFAULT_SETTINGS"),restart() end
 end).
 
 %% A crash loses at most the last ?DELAY ms; an orderly stop loses nothing.
@@ -21,7 +48,7 @@ end).
 
 %% A file the person broke is kept aside; the Device starts from defaults.
 unreadable_file_is_kept_aside_test() -> fixture(fun(Dir) ->
-    Path=filename:join(Dir,"device.config"),
+    Path=filename:join(Dir,"user.device.config"),
     gen_server:stop(ba_settings),ok=file:write_file(Path,<<"{broken">>),{ok,_}=ba_settings:start_link(),
     ?assertEqual(undefined,ba_settings:get(on_air,undefined)),
     ?assert(filelib:is_regular(Path++".broken"))
@@ -49,7 +76,7 @@ master_defaults_test() -> fixture(fun(Dir) ->
         ?assertEqual({ok,7},{ok,ba_settings:app(neighbour_target,0)}),
         ok=ba_settings:put(theme,light),ok=ba_settings:flush(),
         ?assertEqual(light,ba_settings:get(theme,undefined)),
-        {ok,Terms}=file:consult(filename:join(Dir,"device.config")),
+        {ok,Terms}=file:consult(filename:join(Dir,"user.device.config")),
         ?assertEqual(undefined,proplists:get_value(runtime,Terms)),
         ?assertEqual(light,proplists:get_value(theme,Terms)),
         ok=file:write_file(Master,<<"{broken">>),restart(),

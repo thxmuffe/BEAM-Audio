@@ -15,7 +15,7 @@ boot() ->
         {ok,_}=application:ensure_all_started(crypto),
         Seed=ba_cli_store:identity(Dir),os:putenv("BA_IDENTITY_SEED",binary_to_list(Seed)),os:putenv("BA_STATE_DIR",Dir),
         os:putenv("BA_APP_PID",os:getpid()),
-        %% The master settings the CLI build copied (src/Swarm/base/configuration/device.config).
+        %% The master settings the CLI build copied (src/Swarm/base/configuration/system.device.config).
         defaults(Root),
         os:putenv("BA_DEVICE_NAME",case maps:get(<<"observer">>,C,false) of
             true -> ba_device_label:os_name();false -> case maps:is_key(<<"web">>,C) of
@@ -59,7 +59,7 @@ boot() ->
         ba_cli_store:remove(filename:join(Dir,"running.json")),init:stop(1)
     end.
 defaults(Root) ->
-    Master=filename:join([Root,"builds","Apps","CLI","device.config"]),
+    Master=filename:join([Root,"builds","Apps","CLI","system.device.config"]),
     case {os:getenv("BA_DEFAULT_SETTINGS"),filelib:is_regular(Master)} of
         {false,true} -> os:putenv("BA_DEFAULT_SETTINGS",Master);
         _ -> ok

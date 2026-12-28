@@ -6,5 +6,5 @@ set -euo pipefail
 CONFIG=$(cd "$(dirname "$0")/../src/Swarm/base/configuration" && pwd)
 LOCAL=${2:-$CONFIG/device.local.config}
 mkdir -p "$(dirname "$1")"
-cat "$CONFIG/device.config" > "$1"
+cat "$CONFIG/system.device.config" > "$1"
 if [ -f "$LOCAL" ]; then cat "$LOCAL" >> "$1"; fi

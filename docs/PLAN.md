@@ -131,11 +131,12 @@ acknowledgement and capture confirmation separately.
 Owner's request, 2026-12-28. AVOIN decides; BEAM Audio plays, records and measures.
 
 1. **Done.** Command cleanup.
-2. Two settings files: `system.device.config` (read at startup) and `user.device.config`, which
-   holds each output's delay and survives a reinstall. Delays are relative to the Devices measured
-   together, so a new round must keep the earlier reference.
+2. **Done.** Two settings files: `system.device.config` (an app's defaults) and
+   `user.device.config`, which holds each output's delay and survives a reinstall.
 3. `speaker` and `microphone` lists with volume, level, measured and applied offset, and location.
-4. `measure output_sync`, `measure clock_sync` and `apply`. Apply only output delays: clocks
+4. `measure output_sync`, `measure clock_sync` and `apply`. A delay is relative to the Devices
+   measured together, so it is kept per Session. One delay per output for every Session needs a
+   shared reference: members must say what they already apply. Apply only output delays: clocks
    already sync continuously. `calibrate` measures and applies.
 5. A new sound: a 1 s rising run of solfeggio notes joined by glides, the same for every Device,
    starting 300 ms apart. Then measuring while music plays, which a round now replaces.
