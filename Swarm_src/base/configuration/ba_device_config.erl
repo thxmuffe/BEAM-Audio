@@ -19,18 +19,20 @@
 -define(ANSWERS,?USES++?GRANTS).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -define(LIMIT,100).
-start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
-consent() -> gen_server:call(?MODULE,consent).
-snapshot() -> gen_server:call(?MODULE,snapshot).
+start_link() -> swarm_device_scope:start_link(?MODULE).
+call(Request) -> gen_server:call(swarm_device_scope:ref(?MODULE),Request).
+cast(Request) -> gen_server:cast(swarm_device_scope:ref(?MODULE),Request).
+consent() -> call(consent).
+snapshot() -> call(snapshot).
 published() -> maps:get(configuration,copy(),#{}).
 copy() ->
     case ba_published_state:read_shared(ba_configuration_state) of
         {ok,#{value := Published}} -> Published;
         unknown -> #{}
     end.
-change(Patch,Options) -> gen_server:call(?MODULE,{edit,Patch,Options}).
-undo(Options) -> gen_server:call(?MODULE,{undo,Options}).
-redo(Options) -> gen_server:call(?MODULE,{redo,Options}).
+change(Patch,Options) -> call({edit,Patch,Options}).
+undo(Options) -> call({undo,Options}).
+redo(Options) -> call({redo,Options}).
 %% An explicit No applies even under automatic approval. A muted live
 %% microphone (Ask) is distinct from refusing it for the whole round.
 calibration_role() ->
@@ -42,30 +44,30 @@ calibration_role() ->
         _ -> skip
     end.
 policy(Key) -> maps:get(Key,maps:get(effective,copy(),#{}),ask).
-policy(Key,Value,Options) -> gen_server:call(?MODULE,{policy,Key,Value,Options}).
+policy(Key,Value,Options) -> call({policy,Key,Value,Options}).
 %% The person pressed the speaker or mic button: they control it now (Ask),
 %% and turning it on is their consent.
 take_control(Key,On) when (Key=:=speaker orelse Key=:=microphone),is_boolean(On) ->
-    gen_server:call(?MODULE,{take_control,Key,On}).
-auto_accept(Enabled,Options) -> gen_server:call(?MODULE,{auto_accept,Enabled,Options}).
-auto_grant(Enabled,Options) -> gen_server:call(?MODULE,{auto_grant,Enabled,Options}).
+    call({take_control,Key,On}).
+auto_accept(Enabled,Options) -> call({auto_accept,Enabled,Options}).
+auto_grant(Enabled,Options) -> call({auto_grant,Enabled,Options}).
 %% Something needs a protected use that is off. Always/allowed: ok. No: refused.
 %% Ask: one pending request per requester (a Device ID, or <<"local">>) that this
 %% Device's user answers in Requests; a declined requester is not asked again
 %% until the policy changes. Never blocks the caller.
-request(Key,From) -> gen_server:call(?MODULE,{request,Key,From}).
-request_async(Key,From) -> gen_server:cast(?MODULE,{request,Key,From}).
+request(Key,From) -> call({request,Key,From}).
+request_async(Key,From) -> cast({request,Key,From}).
 %% A calibration's volume this Device has not reached yet (#{from,volume}, or
 %% none), shown with the requests: the user can turn the knob.
-volume_request(Request) -> gen_server:cast(?MODULE,{volume_request,Request}).
-request_action(Key,From,Action) -> gen_server:call(?MODULE,{request_action,Key,From,Action}).
+volume_request(Request) -> cast({volume_request,Request}).
+request_action(Key,From,Action) -> call({request_action,Key,From,Action}).
 %% Approving one request approves its Device for this kind until the choice
 %% changes or the app restarts: ask once per Device, not per track.
-answer_action(Key,Id,Allow) -> gen_server:call(?MODULE,{answer_action,Key,Id,Allow}).
+answer_action(Key,Id,Allow) -> call({answer_action,Key,Id,Allow}).
 %% The user's answer: Allow turns the use on (a normal, recorded change).
-answer(Key,Allow,Options) -> gen_server:call(?MODULE,{answer,Key,Allow,Options}).
+answer(Key,Allow,Options) -> call({answer,Key,Allow,Options}).
 %% A named bundle of the settings below; only `advanced` leaves them for the person to set.
-preset(Name,Options) -> gen_server:call(?MODULE,{preset,Name,Options}).
+preset(Name,Options) -> call({preset,Name,Options}).
 -define(PRESETS,[friendly,strict,advanced]).
 %% What each preset sets: the two top switches and the choices (anything not named asks).
 %% Friendly approves everything and trusts everyone (owner 2026-12-22).
@@ -78,13 +80,15 @@ preset_values(strict) -> #{auto_accept => false,auto_grant => false,choices => #
 preset_patch(#{auto_accept := Auto,choices := Choices}) ->
     maps:from_list([{K,Auto orelse maps:get(K,Choices,ask)=:=always} || K <- ?PROTECTED]).
 %% Read-only, fail-closed view for hot execution paths. Only this owner writes it.
+registry() -> swarm_device_scope:registry(ba_permission_pg).
 allowed(Key) ->
-    try ets:lookup(?MODULE,permissions) of
-        [{permissions,C,_,Registry}] -> Registry=/=undefined andalso Registry=:=whereis(ba_permission_pg) andalso maps:get(Key,C,false)=:=true;
+    try ets:lookup(swarm_device_scope:table(?MODULE),permissions) of
+        [{permissions,C,_,Registry}] -> Registry=/=undefined andalso Registry=:=registry() andalso maps:get(Key,C,false)=:=true;
         _ -> false
     catch error:badarg -> false end.
-init([]) ->
-    ets:new(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
+init(Device) ->
+    ok=swarm_device_scope:enter(Device,?MODULE),
+    swarm_device_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     _=ba_published_state:open(ba_configuration_state),
     %% The Device starts from its settings: every grant, ON AIR and the standing
     %% choices. Only a first start begins with everything off. Undo history lives
@@ -128,7 +132,7 @@ init([]) ->
     Restored=S#{choices => Choices,auto_accept => maps:get(auto_accept,Gates,false),auto_grant => maps:get(auto_grant,Gates,false),preset => maps:get(preset,Gates,advanced)},
     Kept=maps:merge(Restored,maps:with([kept],Gates)),
     _=save_gates(Kept),
-    publish(Kept),publish_view(Kept),changed(),{ok,Kept#{permission_registry => whereis(ba_permission_pg)}}.
+    publish(Kept),publish_view(Kept),changed(),{ok,Kept#{permission_registry => registry()}}.
 %% Only well-formed choices are read back; anything else is dropped.
 read_gates(Saved) when is_map(Saved) ->
     Gates=read_values(Saved),
@@ -313,7 +317,7 @@ on_call(Command,_,S) ->
           error:function_clause -> {reply,{error,invalid_configuration},S}
     end.
 commit(Old,Next) ->
-    case maps:get(permission_registry,Old,whereis(ba_permission_pg))=:=whereis(ba_permission_pg) of
+    case maps:get(permission_registry,Old,registry())=:=registry() of
         true -> commit_registered(Old,Next);false -> {reply,{error,permission_registry_lost},Old}
     end.
 commit_registered(Old,Next) ->
@@ -387,16 +391,16 @@ history_edit(Old,New) -> case history_allowed(current(Old),current(New)) of true
 persist(S) -> try ba_settings:put(consent,current(S)) of ok -> ok;_ -> {error,configuration_save_failed}
               catch _:_ -> {error,configuration_save_failed} end.
 token(Key) ->
-    try ets:lookup(?MODULE,permissions) of
-        [{permissions,C,T,Registry}] -> case Registry=/=undefined andalso Registry=:=whereis(ba_permission_pg) andalso maps:get(Key,C,false) of true -> {ok,maps:get(Key,T)};false -> {error,consent_required} end;
+    try ets:lookup(swarm_device_scope:table(?MODULE),permissions) of
+        [{permissions,C,T,Registry}] -> case Registry=/=undefined andalso Registry=:=registry() andalso maps:get(Key,C,false) of true -> {ok,maps:get(Key,T)};false -> {error,consent_required} end;
         _ -> {error,consent_required}
     catch error:badarg -> {error,consent_required} end.
 publish(S) ->
-    C=current(S),{Previous,Tokens}=case ets:lookup(?MODULE,permissions) of
+    C=current(S),{Previous,Tokens}=case ets:lookup(swarm_device_scope:table(?MODULE),permissions) of
         [{permissions,PC,PT,_}] -> {PC,PT};[] -> {#{},#{}} end,
     T=maps:map(fun(K,V) -> case maps:get(K,Previous,undefined)=:=V of
         true -> maps:get(K,Tokens,make_ref());false -> make_ref() end end,C),
-    ets:insert(?MODULE,{permissions,C,T,whereis(ba_permission_pg)}),ok.
+    ets:insert(swarm_device_scope:table(?MODULE),{permissions,C,T,registry()}),ok.
 %% Told after this call: its new view is published by then, so whoever reacts
 %% (the audio Worker) never reads the old consent.
 changed() -> self() ! changed,ok.
@@ -505,7 +509,7 @@ format_status(Status) -> maps:map(fun(state,S) -> maps:with([revision,cursor],S)
 %% to stop, and wait a bounded time for each.
 revoke(Keys,Previous) ->
     try
-        Pids=lists:usort(Previous++lists:append([pg:get_local_members(ba_permission_pg,K) || K <- Keys])),
+        Pids=lists:usort(Previous++lists:append([swarm_device_scope:members(ba_permission_pg,K) || K <- Keys])),
         Requests=[{P,gen_server:send_request(P,{revoke_permissions,Keys})} || P <- Pids],
         Deadline=erlang:monotonic_time(millisecond)+4000,
         Results=[{P,gen_server:wait_response(R,max(0,Deadline-erlang:monotonic_time(millisecond)))} || {P,R} <- Requests],

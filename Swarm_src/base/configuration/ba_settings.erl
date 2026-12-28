@@ -11,7 +11,7 @@
 %% It is also the single read path for launch configuration: environment
 %% variables and ba_device application settings are read through env/1 and app/2,
 %% and the file may override either ({environment,#{}} and {runtime,#{}}).
-%% Secrets never pass through here.
+%% Identity seeds never enter the settings file.
 -module(ba_settings).
 -behaviour(gen_server).
 -export([component/1]).
@@ -21,31 +21,31 @@
 -define(TABLE,?MODULE).
 -define(DEFAULTS,ba_settings_defaults).
 -define(DELAY,200).
-%% Read from the process environment only; never from or into the file.
+%% Only from the launcher or Device context, never the settings file.
 -define(SECRETS,["BA_IDENTITY_SEED"]).
 
-start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
+start_link() -> swarm_device_scope:start_link(?MODULE).
 
 %% A Device's own settings win; the master defaults (BA_DEFAULT_SETTINGS) fill in
 %% what it has not set. Defaults are never written into the Device's file.
 get(Key,Default) ->
-    try ets:lookup(?TABLE,Key) of
+    try ets:lookup(swarm_device_scope:table(?TABLE),Key) of
         [{_,V}] -> V;
-        [] -> try ets:lookup(?DEFAULTS,Key) of [{_,V}] -> V;[] -> Default catch error:badarg -> Default end
+        [] -> try ets:lookup(swarm_device_scope:table(?DEFAULTS),Key) of [{_,V}] -> V;[] -> Default catch error:badarg -> Default end
     catch error:badarg -> Default end.
 %% Without a running settings owner (unit tests of single processes) a change
 %% stays in the caller and is not saved.
-put(Key,Value) -> case whereis(?MODULE) of undefined -> ok;_ -> gen_server:call(?MODULE,{put,Key,Value}) end.
+put(Key,Value) -> case swarm_device_scope:where(?MODULE) of undefined -> ok;Pid -> gen_server:call(Pid,{put,Key,Value}) end.
 %% Atomic read-modify-write for values shared by several writers.
 update(Key,Fun,Default) ->
-    case whereis(?MODULE) of undefined -> Fun(Default);_ -> gen_server:call(?MODULE,{update,Key,Fun,Default}) end.
+    case swarm_device_scope:where(?MODULE) of undefined -> Fun(Default);Pid -> gen_server:call(Pid,{update,Key,Fun,Default}) end.
 %% `beamaudio config set`: one named setting from outside the Device.
 %% `debug` is a plain setting; every other name goes into the {runtime,#{}} map.
 %% Values are booleans, numbers or strings. Runtime keys are read when the
 %% Device (or its engine) starts, so they need a restart; `debug` is live.
 configure(Name,Value) ->
     case checked(Name,Value) of
-        {ok,Key,V} -> gen_server:call(?MODULE,{configure,Key,V});
+        {ok,Key,V} -> gen_server:call(swarm_device_scope:ref(?MODULE),{configure,Key,V});
         Error -> Error
     end.
 %% The value now in force ({ok,V}, or {ok,null} when nothing sets it), for `config get`.
@@ -113,11 +113,16 @@ checked(Name,Value) ->
         Error -> Error
     end.
 %% Write now (for tests and orderly shutdown).
-flush() -> gen_server:call(?MODULE,flush).
+flush() -> gen_server:call(swarm_device_scope:ref(?MODULE),flush).
 
 %% An environment variable, unless the file overrides it. Same return values as os:getenv/1,2.
 env(Name) -> env(Name,false).
 env(Name,Default) ->
+    case swarm_device_scope:environment(Name) of
+        {ok,Value} -> Value;
+        undefined -> configured_env(Name,Default)
+    end.
+configured_env(Name,Default) ->
     case lists:member(Name,?SECRETS) of
         true -> os:getenv(Name,Default);
         false ->
@@ -147,28 +152,34 @@ component(Key) ->
 
 %% Device-wide, beside identity and other private state; none when the runtime is ephemeral.
 path() ->
-    case os:getenv("BA_STATE_DIR") of
+    case swarm_device_scope:environment("BA_STATE_DIR") of
+        undefined -> settings_path(os:getenv("BA_STATE_DIR"));
+        {ok,Dir} -> settings_path(Dir)
+    end.
+settings_path(Path) ->
+    case Path of
         false -> undefined;
         "" -> undefined;
         Dir -> filename:join(Dir,"device.config")
     end.
 
-init([]) ->
+init(Device) ->
+    ok=swarm_device_scope:enter(Device,?MODULE),
     process_flag(trap_exit,true),
-    ets:new(?TABLE,[named_table,protected,set,{read_concurrency,true}]),
-    ets:new(?DEFAULTS,[named_table,protected,set,{read_concurrency,true}]),
-    ets:insert(?DEFAULTS,defaults(os:getenv("BA_DEFAULT_SETTINGS"))),
+    swarm_device_scope:new_table(?TABLE,[named_table,protected,set,{read_concurrency,true}]),
+    swarm_device_scope:new_table(?DEFAULTS,[named_table,protected,set,{read_concurrency,true}]),
+    ets:insert(swarm_device_scope:table(?DEFAULTS),defaults(os:getenv("BA_DEFAULT_SETTINGS"))),
     %% Headless releases override the shared master, never saved Device settings.
     case code:priv_dir(ba_device) of
         {error,bad_name} -> ok;
         Dir ->
             Profile=filename:join(Dir,"release.config"),
             case filelib:is_regular(Profile) of
-                true -> ets:insert(?DEFAULTS,defaults(Profile));
+                true -> ets:insert(swarm_device_scope:table(?DEFAULTS),defaults(Profile));
                 false -> ok
             end
     end,
-    ets:insert(?TABLE,read(path())),
+    ets:insert(swarm_device_scope:table(?TABLE),read(path())),
     {ok,#{timer => undefined,revision => 0,saved => 0,writer => undefined,flush => []}}.
 
 handle_call({put,Key,Value},_,S) -> {reply,ok,put_value(Key,Value,S)};
@@ -177,7 +188,7 @@ handle_call({update,Key,Fun,Default},_,S) ->
 handle_call({configure,Key,V},_,S) ->
     {Scope,New}=case Key of
         debug -> {plain,V};
-        _ -> {runtime,case ets:lookup(?TABLE,runtime) of [{_,M}] when is_map(M) -> M#{(runtime_key(Key,M)) => V};_ -> #{Key => V} end}
+        _ -> {runtime,case ets:lookup(swarm_device_scope:table(?TABLE),runtime) of [{_,M}] when is_map(M) -> M#{(runtime_key(Key,M)) => V};_ -> #{Key => V} end}
     end,
     Stored=case Scope of plain -> debug;runtime -> runtime end,
     {reply,{ok,#{key => Key,value => V,scope => Scope,restart_required => Scope=:=runtime}},put_value(Stored,New,S)};
@@ -204,13 +215,13 @@ terminate(_,S) ->
             end;
         undefined -> maps:get(saved,S)
     end,
-    [write(path(),ets:tab2list(?TABLE)) || maps:get(revision,S)>Written],ok.
+    [write(path(),ets:tab2list(swarm_device_scope:table(?TABLE))) || maps:get(revision,S)>Written],ok.
 
 cancel_write(#{timer := undefined}=S) -> S;
 cancel_write(#{timer := Timer}=S) ->
     _=erlang:cancel_timer(Timer),S#{timer := undefined}.
 start_write(#{writer := undefined,revision := Revision}=S) ->
-    Path=path(),Terms=ets:tab2list(?TABLE),
+    Path=path(),Terms=ets:tab2list(swarm_device_scope:table(?TABLE)),
     {_,Ref}=spawn_opt(fun() -> exit({written,write(Path,Terms)}) end,[link,monitor]),
     S#{writer := {Ref,Revision}};
 start_write(S) -> S.
@@ -219,8 +230,8 @@ start_write(S) -> S.
 %% the value is visible so the audio Worker cannot miss that last change.
 put_value(Key,Value,S) ->
     Old=get(Key,undefined),
-    Modified=ets:lookup(?TABLE,Key)=/=[{Key,Value}],
-    ets:insert(?TABLE,{Key,Value}),
+    Modified=ets:lookup(swarm_device_scope:table(?TABLE),Key)=/=[{Key,Value}],
+    ets:insert(swarm_device_scope:table(?TABLE),{Key,Value}),
     [ba_published_state:notify(ba_settings_view) || Value=/=Old,
         lists:member(Key,[mic_live,muted,saved_sessions])],
     case (Key=:=mic_live orelse Key=:=muted) andalso Value=/=Old of

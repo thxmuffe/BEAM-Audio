@@ -45,6 +45,7 @@ graph(Scope,Reason,Details) ->
     catch _:_ -> ok end.
 process_scope(Pid) when is_pid(Pid) ->
     case process_info(Pid,{dictionary,ba_session_scope}) of
+        {_,no_session} -> undefined;
         {_,Scope} -> Scope;
         _ -> undefined
     end;

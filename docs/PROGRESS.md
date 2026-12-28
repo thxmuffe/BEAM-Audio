@@ -1,5 +1,21 @@
 # Current implementation and validation
 
+## Multiple local Devices
+
+Implemented [Device handles](../Swarm_src/README.md#local-device-handles)
+and an optional supervisor for extra Devices. The scope helper resolves
+workers, ETS and pg membership. The default app retains its existing names.
+Additional Devices share a pg service with separate group keys. Failure of
+that shared service stops its dependent Devices. Restart them explicitly.
+
+The isolated Swarm build ran two Devices without Audio. Tests covered
+different identities, settings and consent, token isolation, notifications,
+worker restart, scoped spawn, stopping one Device, restoring saved state,
+and fresh ephemeral identity. Existing focused tests passed, including
+the local graph tests rerun with interface access. After consolidating
+worker initialization, all 37 focused checks passed. No live Devices,
+network join, hardware, packaging or scale measurements.
+
 ## Isolated Swarm check
 
 Compiled 105 Swarm runtime modules with `erlc -Werror` into a temporary

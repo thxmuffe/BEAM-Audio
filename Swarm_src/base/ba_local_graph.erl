@@ -6,12 +6,12 @@
 -export([start_link/0,open/1,publish/3,read/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
-start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
-open(Key) -> gen_server:call(?MODULE,{open,{ba_session_scope:current(),Key}}).
+start_link() -> swarm_device_scope:start_link(?MODULE).
+open(Key) -> gen_server:call(swarm_device_scope:ref(?MODULE),{open,{ba_session_scope:current(),Key}}).
 publish(Key,Value,Comparable) ->
-    gen_server:call(?MODULE,{publish,{ba_session_scope:current(),Key},Value,Comparable}).
+    gen_server:call(swarm_device_scope:ref(?MODULE),{publish,{ba_session_scope:current(),Key},Value,Comparable}).
 read(Key) ->
-    try ets:lookup(?MODULE,Key) of
+    try ets:lookup(swarm_device_scope:table(?MODULE),Key) of
         [{Key,Owner,Revision,At,Value,_}] ->
             case is_process_alive(Owner) of
                 true -> {ok,#{revision => Revision,observed_at_ms => At,value => Value}};
@@ -19,21 +19,22 @@ read(Key) ->
             end;
         [] -> unknown
     catch error:badarg -> unknown end.
-init([]) ->
-    ets:new(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
+init(Device) ->
+    ok=swarm_device_scope:enter(Device,?MODULE),
+    swarm_device_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     {ok,#{}}.
 handle_call({open,Key},{Owner,_},Owners) ->
     Next=claim(Owner,Key,Owners),
-    ets:delete(?MODULE,Key),
+    ets:delete(swarm_device_scope:table(?MODULE),Key),
     {reply,ok,Next};
 handle_call({publish,Key,Value,Comparable},{Owner,_},Owners) ->
     case owns(Key,Owner,Owners) of
         true ->
-            {Revision,Changed}=case ets:lookup(?MODULE,Key) of
+            {Revision,Changed}=case ets:lookup(swarm_device_scope:table(?MODULE),Key) of
                 [{Key,Owner,Rev,_,_,Comparable}] -> {Rev,false};
                 _ -> {erlang:unique_integer([monotonic,positive]),true}
             end,
-            ets:insert(?MODULE,{Key,Owner,Revision,erlang:monotonic_time(millisecond),Value,Comparable}),
+            ets:insert(swarm_device_scope:table(?MODULE),{Key,Owner,Revision,erlang:monotonic_time(millisecond),Value,Comparable}),
             {reply,{Revision,Changed},Owners};
         false -> {reply,ignored,Owners}
     end.
@@ -41,7 +42,7 @@ handle_cast(_,S) -> {noreply,S}.
 handle_info({'DOWN',Ref,process,Owner,_},S) ->
     case maps:take(Owner,S) of
         {#{ref := Ref,keys := Keys},Next} ->
-            [ets:delete(?MODULE,Key) || Key <- Keys],
+            [ets:delete(swarm_device_scope:table(?MODULE),Key) || Key <- Keys],
             [ba_session_scope:run(Scope,fun() -> ba_published_state:notify(Key) end) || {Scope,Key} <- Keys],
             {noreply,Next};
         _ -> {noreply,S}

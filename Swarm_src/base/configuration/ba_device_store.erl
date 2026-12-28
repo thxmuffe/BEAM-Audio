@@ -1,6 +1,8 @@
 %% Small local checkpoints, owned by the worker writing each record.
-%% The identity key pair is in ba_authentication; nothing secret is stored here.
+%% A persistent Device keeps its identity seed in a separate owner-only file.
 -module(ba_device_store).
+-include_lib("kernel/include/file.hrl").
+-export([private_dir/1,identity/1]).
 -export([load/2, save/2,forget_session/1,write_json/2,replace_json/2]).
 
 load(Name, Default) ->
@@ -106,3 +108,23 @@ replace_json(Path,Map) ->
         ok -> case file:rename(Tmp,Path) of ok -> ok;E -> _=file:delete(Tmp),E end;
         E -> _=file:delete(Tmp),E
     end.
+
+%% POSIX mode bits are the owner-only check on Unix. On Windows the per-user
+%% profile directory's ACL protects these files; OTP reports only read-only there.
+posix() -> element(1,os:type())=:=unix.
+private_dir(D) ->
+    ok=filelib:ensure_dir(filename:join(D,"placeholder")),
+    case file:read_link_info(D) of
+        {ok,#file_info{type=directory}} -> case posix() of true -> ok=file:change_mode(D,8#700);false -> ok end;
+        _ -> error(unsafe_state_directory)
+    end.
+identity(D) ->
+    File=filename:join(D,"identity.seed"),
+    case file:open(File,[write,binary,exclusive]) of
+        {ok,F} -> ok=file:change_mode(File,8#600),Seed=crypto:strong_rand_bytes(32),ok=file:write(F,Seed),ok=file:close(F);
+        {error,eexist} -> ok;
+        {error,R} -> error({identity_file,R})
+    end,
+    {ok,#file_info{type=regular,mode=Mode}}=file:read_link_info(File),
+    true=not posix() orelse Mode band 8#077=:=0,
+    {ok,<<Seed0:32/binary>>}=file:read_file(File),binary:encode_hex(Seed0).

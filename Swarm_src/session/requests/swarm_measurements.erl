@@ -48,13 +48,13 @@ action(_,_,_) -> {error,<<"Use measurement action start, stop, status, read or r
 
 ensure() ->
     %% Device scope, not a Session child: results survive Session close and stop.
-    case supervisor:start_child(ba_device_sup,#{id => ?MODULE,start => {?MODULE,start_link,[]},restart => temporary}) of
+    case supervisor:start_child(swarm_device_scope:ref(ba_device_sup),#{id => ?MODULE,start => {?MODULE,start_link,[]},restart => temporary}) of
         {ok,P} -> {ok,P};
         {error,{already_started,P}} -> {ok,P};
         Error -> Error
     end.
 call(Request) ->
-    case whereis(?MODULE) of
+    case swarm_device_scope:where(?MODULE) of
         undefined when Request=:=status;Request=:=stop -> {ok,#{state => not_started,runs => []}};
         undefined -> {error,<<"No measurements have been started on this Device.">>};
         P -> gen_server:call(P,Request)
@@ -62,9 +62,9 @@ call(Request) ->
 %% A cheap no-op while disabled. Record metadata/results, never media payloads.
 enabled() -> active()/=none.
 active() ->
-    case whereis(?MODULE) of
+    case swarm_device_scope:where(?MODULE) of
         undefined -> none;
-        _ -> try ets:lookup(?MODULE,active) of [{active,P,Run}] -> {P,Run};[] -> none catch error:badarg -> none end
+        _ -> try ets:lookup(swarm_device_scope:table(?MODULE),active) of [{active,P,Run}] -> {P,Run};[] -> none catch error:badarg -> none end
     end.
 record(Name,Value) when is_binary(Name) ->
     case active() of
@@ -73,10 +73,11 @@ record(Name,Value) when is_binary(Name) ->
     end.
 stamp() -> {erlang:system_time(microsecond),erlang:monotonic_time(microsecond),ba_session_scope:current()}.
 
-start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
-init([]) ->
+start_link() -> swarm_device_scope:start_link(?MODULE).
+init(Device) ->
+    ok=swarm_device_scope:enter(Device,?MODULE),
     process_flag(trap_exit,true),
-    ets:new(?MODULE,[named_table,protected,ordered_set,{read_concurrency,true}]),
+    swarm_device_scope:new_table(?MODULE,[named_table,protected,ordered_set,{read_concurrency,true}]),
     {ok,#{runs => #{},active => none,latest => none}}.
 handle_call({start,Scope,I,{_,Sources}=Sampled},_,#{active := none,runs := Runs}=S) ->
     case ba_device_permission:enter(inspect) of
@@ -89,7 +90,7 @@ handle_call({start,Scope,I,{_,Sources}=Sampled},_,#{active := none,runs := Runs}
             end),
             Meta=#{id => Run,state => recording,session => wire_scope(Scope),interval_ms => I,sources => Sources,
                    started_at_us => Started,stopped_at_us => null,records => 0},
-            ets:insert(?MODULE,{active,self(),Run}),
+            ets:insert(swarm_device_scope:table(?MODULE),{active,self(),Run}),
             {reply,{ok,Meta},S#{active := #{id => Run,pid => Pid,ref => Ref},latest := Run,runs := Runs#{Run => Meta}}};
         Error -> {reply,Error,S}
     end;
@@ -104,7 +105,7 @@ handle_call({read,Requested,After,Limit},_,#{runs := Runs,latest := Last}=S) ->
     Reply=case maps:find(Run,Runs) of
         error -> {error,<<"Measurement run not found.">>};
         {ok,Meta} ->
-            Rows=rows(ets:next(?MODULE,{Run,After}),Run,Limit+1,[]),
+            Rows=rows(ets:next(swarm_device_scope:table(?MODULE),{Run,After}),Run,Limit+1,[]),
             Page=lists:sublist(Rows,Limit),
             Next=case Page of [] -> After;_ -> maps:get(sequence,lists:last(Page)) end,
             {ok,#{run => Meta,records => Page,next => Next,eof => length(Rows)=<Limit}}
@@ -126,12 +127,12 @@ handle_info(_,S) -> {noreply,S}.
 append(Run,Name,Value,{UTC,Mono,Scope},#{runs := Runs}=S) ->
     Meta=maps:get(Run,Runs),N=maps:get(records,Meta)+1,
     Row=#{sequence => N,name => Name,value => Value,at_us => UTC,monotonic_us => Mono,session => wire_scope(Scope)},
-    ets:insert(?MODULE,{{Run,N},Row}),
+    ets:insert(swarm_device_scope:table(?MODULE),{{Run,N},Row}),
     {Row,S#{runs := Runs#{Run := Meta#{records := N}}}}.
 rows('$end_of_table',_,_,Acc) -> lists:reverse(Acc);
 rows(_,_,0,Acc) -> lists:reverse(Acc);
 rows({Run,_}=Key,Run,N,Acc) ->
-    [{_,Row}]=ets:lookup(?MODULE,Key),rows(ets:next(?MODULE,Key),Run,N-1,[Row|Acc]);
+    [{_,Row}]=ets:lookup(swarm_device_scope:table(?MODULE),Key),rows(ets:next(swarm_device_scope:table(?MODULE),Key),Run,N-1,[Row|Acc]);
 rows(_,_,_,Acc) -> lists:reverse(Acc).
 status(#{active := Active,runs := Runs,latest := Last}) ->
     #{state => case Active of none -> stopped;_ -> recording end,latest => wire_scope(Last),
@@ -141,11 +142,11 @@ wire_scope(none) -> null;
 wire_scope(Scope) -> Scope.
 stop(_,#{active := none}=S) -> S;
 stop(State,#{active := #{pid := P,ref := Ref}}=S) ->
-    ets:delete(?MODULE,active),
+    ets:delete(swarm_device_scope:table(?MODULE),active),
     exit(P,shutdown),receive {'DOWN',Ref,process,P,_} -> ok end,
     finish(State,S).
 finish(State,#{active := #{id := Run},runs := Runs}=S) ->
-    ets:delete(?MODULE,active),
+    ets:delete(swarm_device_scope:table(?MODULE),active),
     Meta=maps:get(Run,Runs),
     S#{active := none,runs := Runs#{Run := Meta#{state := State,stopped_at_us := erlang:system_time(microsecond)}}}.
 sample_loop(Owner,Run,I,{Source,Sources}=Sampled,Token,Due) ->

@@ -6,19 +6,20 @@
 -define(LIMIT,10000).
 -define(PAGE,48).
 
-start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
+start_link() -> swarm_device_scope:start_link(?MODULE).
 now_ms() -> erlang:monotonic_time(millisecond).
 stamp() -> {now_ms(),erlang:system_time(millisecond)}.
 
 started(Kind) ->
-    gen_server:cast(?MODULE,{start,ba_session_scope:current(),self(),Kind,ba_neighbours:target(),stamp()}).
+    gen_server:cast(swarm_device_scope:ref(?MODULE),{start,ba_session_scope:current(),self(),Kind,ba_neighbours:target(),stamp()}).
 changed(Session,Count) ->
-    gen_server:cast(?MODULE,{count,Session,Count,stamp()}).
+    gen_server:cast(swarm_device_scope:ref(?MODULE),{count,Session,Count,stamp()}).
 ended(Reason) ->
-    gen_server:cast(?MODULE,{stop,ba_session_scope:current(),self(),Reason,stamp()}).
+    gen_server:cast(swarm_device_scope:ref(?MODULE),{stop,ba_session_scope:current(),self(),Reason,stamp()}).
 
-init([]) ->
-    ets:new(?MODULE,[named_table,protected,set]),
+init(Device) ->
+    ok=swarm_device_scope:enter(Device,?MODULE),
+    swarm_device_scope:new_table(?MODULE,[named_table,protected,set]),
     {ok,#{events => ets:new(events,[ordered_set,private]),seq => 0,active => #{},
           id => ba_hex:random(8)}}.
 
@@ -61,7 +62,7 @@ record(Session,#{row := Row,start := Start}=A,Kind,{Now,At},#{events := T,seq :=
                <<"elapsed_ms">> => Now-Start,<<"seq">> => Seq+1},
     ets:insert(T,{Seq+1,Session,Event}),
     ets:delete(T,Seq+1-?LIMIT),
-    ets:insert(?MODULE,{Session,Event}),
+    ets:insert(swarm_device_scope:table(?MODULE),{Session,Event}),
     S#{seq := Seq+1,active := Active#{Session => A}}.
 
 finish(Session,Reason,Time,#{active := Active}=S) ->
@@ -71,14 +72,14 @@ finish(Session,Reason,Time,#{active := Active}=S) ->
             demonitor(Ref,[flush]),
             Row=maps:get(row,A),
             Next=record(Session,A#{row := Row#{<<"count">> := 0}},Reason,Time,S),
-            ets:delete(?MODULE,Session),
+            ets:delete(swarm_device_scope:table(?MODULE),Session),
             Next#{active := maps:remove(Session,Active)}
     end.
 
 %% Reuse the graph's bounded list of timestamped measurements. No full history
 %% in a graph report, and no new top-level fields for older graph readers.
 measurements() ->
-    try ets:lookup(?MODULE,ba_session_scope:current()) of
+    try ets:lookup(swarm_device_scope:table(?MODULE),ba_session_scope:current()) of
         [{_,R}] ->
             Start=maps:get(<<"started_ms">>,R),
             maps:from_list([{Name,[#{<<"at_ms">> => At,<<"value">> => V}]} ||
@@ -94,7 +95,7 @@ measurements() ->
 
 page(Scope,Before) -> page(Scope,Before,0,undefined).
 page(Scope,Before,After,Expected) ->
-    try gen_server:call(?MODULE,{page,Scope,Before,After,Expected},2000)
+    try gen_server:call(swarm_device_scope:ref(?MODULE),{page,Scope,Before,After,Expected},2000)
     catch exit:_ -> {error,unavailable} end.
 
 handle_call({page,Scope,Before,After,Expected},_,#{events := T,seq := Seq,id := Id}=S) ->

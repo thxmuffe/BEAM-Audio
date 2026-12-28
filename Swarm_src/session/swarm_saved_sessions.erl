@@ -12,17 +12,17 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 %% The Device took part in this Session now (a Session without a saved link is not kept).
 %% Name is undefined until the Session has told it (an invitation carries none).
-touch(Session,Name) -> gen_server:cast(?MODULE,{touch,Session,Name}).
-start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
-list() -> gen_server:call(?MODULE,list).
+touch(Session,Name) -> gen_server:cast(swarm_device_scope:ref(?MODULE),{touch,Session,Name}).
+start_link() -> swarm_device_scope:start_link(?MODULE).
+list() -> gen_server:call(swarm_device_scope:ref(?MODULE),list).
 %% What the UI shows. fresh: this Device has never known a Session, so its app
 %% may start the first one; a person who forgot them all does not get a new one.
 view() -> view(ba_settings:get(saved_sessions,#{})).
 view(S) ->
     Sessions=maps:get(sessions,S,#{}),
     #{sessions => Sessions,fresh => map_size(Sessions)=:=0 andalso map_size(maps:get(forgotten_sessions,S,#{}))=:=0}.
-link(Link) -> gen_server:cast(?MODULE,{link,Link}).
-forget_session(Session) -> gen_server:call(?MODULE,{forget_session,Session}).
+link(Link) -> gen_server:cast(swarm_device_scope:ref(?MODULE),{link,Link}).
+forget_session(Session) -> gen_server:call(swarm_device_scope:ref(?MODULE),{forget_session,Session}).
 %% Keep only the ID of a forgotten Session, so background updates and
 %% saved return records cannot recreate it. An explicit link remembers it again.
 forgotten(Session) -> forgotten(Session,ba_settings:get(saved_sessions,#{})).
@@ -42,7 +42,8 @@ save_profile(Session,Name,Data) ->
                 {error,<<"Cannot save Session placement.">>}
             end
     end.
-init([]) ->
+init(Device) ->
+    ok=swarm_device_scope:enter(Device,?MODULE),
     S=prune(maps:merge(#{sessions => #{}},ba_settings:get(saved_sessions,#{}))),
     ok=ba_settings:put(saved_sessions,S),{ok,S}.
 handle_call(list,_,S) -> {reply,maps:with([sessions],S),S};

@@ -11,8 +11,8 @@ Every whole-swarm question now goes through it.
 The core is split into `Audio_src/` and `Swarm_src/` ([layout](BUILDING.md#where-things-live)).
 [Swarm has no static calls to Audio](#removing-swarm-dependencies-on-audio).
 The combined application still supplies its workers, gossip owners and
-providers. The isolated build and local checks passed. Next, design the
-Swarm handle for independent Devices in one BEAM VM.
+providers. [Multiple local Devices](#multiple-devices-in-one-beam-vm) now run
+their Device services independently. Next, scope Session trees by Device.
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.
@@ -28,7 +28,9 @@ Session IDs, rights, return behaviour, CLI contracts and native media paths.
 2. **Introduce the Swarm API and hide return routing.** Implement the smallest group values first, a peer and the whole swarm. Move one existing caller behind the contract without changing delivery. Today the first incoming hop is stored with a request. Keep that short-lived mechanism as the baseline. Compare it with a bidirectional stream to a known endpoint and, separately, a routed query implementation such as Zenoh. A direct stream still needs discovery and cannot by itself collect multiple replies. Measure state per outstanding request, bytes, expiry cleanup and success after link loss. Never retry a non-idempotent action blindly.
 3. **Isolate connectivity and negotiate one role.** Move join, leave, discovery and link recovery behind a swarm handle. Keep tab management, audio consent and playback lifecycle in BEAM Audio. Separate link lifecycle from neighbour policy. Specify bootstrap, versions, refusal and older-peer behaviour with [CDDL](protocols/neighbour.cddl) and examples. Exercise an optional capability on one link before forwarding it. Compare Iroh with ExICE only at this boundary. Keep existing wire identity and rights.
 
-   **Many Devices in one BEAM.** Design the swarm handle so that one BEAM can start it more than once, each with its own identity, settings and Reception connection; today these are shared. This is a way to run the normal build in large tests, not a separate build. Measured on a Mac, a Device in its own BEAM takes about 70 MB, of which roughly 5 to 10 MB is the Device, so 1,000 silent Devices might need 10 to 15 GB instead of about 70 (an estimate). Go in steps: two silent Devices that stay separate; about 50 in one BEAM compared with 50 normal Devices; then many such BEAMs on Azure, mixed with normal Devices. Devices in one BEAM share a clock and crash together, so audio, clock and crash tests keep one BEAM per Device.
+   [Multiple Devices in one VM](#multiple-devices-in-one-beam-vm) use the
+   same worker code regardless of placement.
+
 4. **Improve neighbour and route selection.** Use bounded exploration and accumulated path measurements beyond one hop. Prefer stable improvements and independent backup paths. Preserve outside contacts for partition recovery. Use HyParView and Plumtree as references. Move generic signing, publication and repair behind Swarm while leaving audio topic meanings with BEAM Audio. Migrate one gossip operation and one stream provider search independently. Compare with current first-available selection under the same conditions.
 5. **Prove group operations.** Add neighbour and protocol selectors, group algebra and immutable snapshots. Use explicit area assignments first. Run the silent cinema case with indirect members, a missing speaker, duplicated replies and a changing route. Support mixed versions explicitly. Only then extend calibration planning and execution.
 6. **Add spatial selection and visualization.** Start with a local 2D floor plan, explicit speaker assignments and position uncertainty. Evaluate Voronoi cells for coverage previews and Delaunay edges for nearby candidates. Expose points, polygons and edges in the same coordinate frame to the UI. Draw measured connectivity and actual stream routes separately. Keep manual assignments authoritative. Geometry alone cannot determine acoustic coverage or link quality.
@@ -39,6 +41,28 @@ At every step, compare behaviour against the existing implementation. Keep the
 wire unchanged until a separately reviewed protocol revision is necessary.
 Library comparisons, spatial features and infrastructure work are independent
 of packaging. They need not delay extraction. See the [evaluation criteria](PROTOCOL-ARCHITECTURE.md#how-to-decide-whether-to-reuse-a-library).
+
+## Multiple Devices in one BEAM VM
+
+The host decides placement. Device code should work the same alone and
+alongside other Devices. Keep the existing default Device for app and CLI
+callers. [Local API and limits](../Swarm_src/README.md#local-device-handles).
+
+1. **Done.** Introduce Device handles and scoped execution.
+2. **Done.** Isolate identity, settings and optional persistent storage.
+3. **Done for Device services.** Scope worker registrations, ETS, publications
+   and permissions. Keep the VM monitor and OS configuration outside these workers.
+4. **Next.** Scope Session trees, names, tables, connected peers and cleanup by
+   Device. Carry both scopes into asynchronous work. Verify identical Session
+   IDs can coexist and closing one Device leaves the other intact.
+5. Scope Reception connections, TURN credentials and relay demand by Device.
+   Verify ICE and STUN behaviour with a shared host address.
+6. Have two silent Devices join the same swarm and test requests, departure
+   and recovery through normal network paths.
+7. Add CLI control of multiple Devices.
+8. Measure only after the above works. Compare 50 Devices in one VM with
+   separate VMs before testing larger Azure deployments. Keep hardware and
+   independent clock tests on separate hosts.
 
 ## Removing Swarm dependencies on Audio
 

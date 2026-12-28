@@ -19,14 +19,14 @@ notify(Key) -> notify(Key,undefined).
 notify(Key,Revision) ->
     Scope=ba_session_scope:current(),
     [Pid ! {published_state,Scope,Key,Revision} ||
-        Pid <- pg:get_local_members(?MODULE,{Scope,Key})],ok.
+        Pid <- swarm_device_scope:members(?MODULE,{Scope,Key})],ok.
 
 %% For a process outside any Session scope (Device settings): tell the
 %% subscribers to Key in every scope.
 notify_all(Key) ->
-    Groups=try pg:which_groups(?MODULE) catch error:badarg -> [] end,
+    Groups=try swarm_device_scope:groups(?MODULE) catch error:badarg -> [] end,
     [Pid ! {published_state,Scope,Key,undefined} ||
-        {Scope,K} <- Groups,K=:=Key,Pid <- pg:get_local_members(?MODULE,{Scope,K})],ok.
+        {Scope,K} <- Groups,K=:=Key,Pid <- swarm_device_scope:members(?MODULE,{Scope,K})],ok.
 
 read(Key) -> ba_local_graph:read({ba_session_scope:current(),Key}).
 %% The value at Path inside a section; Default when the section or any step is absent.
@@ -54,12 +54,8 @@ read(Key,RefreshOwner) ->
 %% Join before reading so a publication during subscription is either in the
 %% returned copy or in the caller's mailbox. Revisions identify duplicates.
 subscribe(Key) ->
-    Group={ba_session_scope:current(),Key},
-    case lists:member(self(),pg:get_local_members(?MODULE,Group)) of
-        true -> ok;
-        false -> ok=pg:join(?MODULE,Group,self())
-    end,
+    ok=swarm_device_scope:join(?MODULE,{ba_session_scope:current(),Key}),
     read(Key).
 
 unsubscribe(Key) ->
-    _=pg:leave(?MODULE,{ba_session_scope:current(),Key},self()),ok.
+    _=swarm_device_scope:leave(?MODULE,{ba_session_scope:current(),Key}),ok.

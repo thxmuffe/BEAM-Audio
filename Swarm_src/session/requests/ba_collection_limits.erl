@@ -5,20 +5,22 @@
 -export([start_link/0,run/2,status/0,wait_ms/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
-start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
+start_link() -> swarm_device_scope:start_link(?MODULE).
 wait_ms() -> 5000.
 limit(history) -> 3;
 limit(collection) -> 2.
 run(Kind,Fun) ->
-    Admission=try gen_server:call(?MODULE,{acquire,{ba_session_scope:current(),Kind}},infinity)
+    Admission=try gen_server:call(swarm_device_scope:ref(?MODULE),{acquire,{ba_session_scope:current(),Kind}},infinity)
               catch exit:_ -> {error,unavailable} end,
     case Admission of
-        {ok,Ref} -> try Fun() after gen_server:cast(?MODULE,{release,Ref}) end;
+        {ok,Ref} -> try Fun() after gen_server:cast(swarm_device_scope:ref(?MODULE),{release,Ref}) end;
         Error -> Error
     end.
 status() ->
-    try gen_server:call(?MODULE,status) catch exit:_ -> #{available => false} end.
-init([]) -> {ok,#{active => #{},waiting => [],rejected => 0}}.
+    try gen_server:call(swarm_device_scope:ref(?MODULE),status) catch exit:_ -> #{available => false} end.
+init(Device) ->
+    ok=swarm_device_scope:enter(Device,?MODULE),
+    {ok,#{active => #{},waiting => [],rejected => 0}}.
 
 handle_call(status,_,#{active := A,waiting := W,rejected := R}=S) ->
     {reply,#{active => map_size(A),waiting => length(W),rejected => R,

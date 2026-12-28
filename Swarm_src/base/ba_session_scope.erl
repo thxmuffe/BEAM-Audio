@@ -1,5 +1,5 @@
 %% Session processes use OTP names keyed by node, local tab and role.
-%% Device services use ordinary local names and never go through this module.
+%% Spawn helpers preserve the Device as well as the current Session.
 -module(ba_session_scope).
 -export([init/0,name/2,all/1,scopes/1,enter/1,current/0,run/2,ref/1,registration/1,whereis/1,
          new_table/2,table/1,state_directory/1,set_env/2,unset_env/1,get_env/1,get_env/2,
@@ -14,6 +14,7 @@ scopes(Role) -> [Scope || {ba_session,Node,Scope,R} <- global:registered_names()
 enter(Scope) -> put(ba_session_scope,Scope),ets:insert(?TABLE,{{process,self()},Scope}),ok.
 current() ->
     case get(ba_session_scope) of
+        no_session -> undefined;
         undefined ->
             Ancestors=case get('$ancestors') of L when is_list(L) -> L;_ -> [] end,
             find(Ancestors);
@@ -27,6 +28,8 @@ find([P|Rest]) ->
     catch error:badarg -> find(Rest) end.
 ancestor(Name) when is_atom(Name) -> erlang:whereis(Name);
 ancestor(Pid) -> Pid.
+%% Explicitly clearing the Session must also suppress ancestor lookup.
+run(undefined,F) -> run(no_session,F);
 run(Scope,F) -> Old=get(ba_session_scope),put(ba_session_scope,Scope),
     try F() after put(ba_session_scope,Old) end.
 %% Standalone workers without a Session use their local name.
@@ -58,9 +61,12 @@ unset_env(Key) -> case current() of undefined -> application:unset_env(ba_device
 get_env(Key) -> case current() of undefined -> ba_settings:app(Key);Scope ->
     case ets:lookup(?TABLE,{env,Scope,Key}) of [{_,V}] -> {ok,V};[] -> ba_settings:app(Key) end end.
 get_env(Key,Default) -> case get_env(Key) of {ok,V} -> V;undefined -> Default end.
-spawn(F) -> Scope=current(),erlang:spawn(fun() -> run(Scope,F) end).
-spawn_monitor(F) -> Scope=current(),erlang:spawn_monitor(fun() -> run(Scope,F) end).
-spawn_link_monitor(F) -> Scope=current(),spawn_opt(fun() -> run(Scope,F) end,[link,monitor]).
+spawn(F) -> erlang:spawn(scoped(F)).
+spawn_monitor(F) -> erlang:spawn_monitor(scoped(F)).
+spawn_link_monitor(F) -> spawn_opt(scoped(F),[link,monitor]).
+scoped(F) ->
+    Device=swarm_device_scope:current(),Scope=current(),
+    fun() -> swarm_device_scope:run(Device,fun() -> run(Scope,F) end) end.
 clear(Scope) -> ets:match_delete(?TABLE,{{table,Scope,'_'},'_'}),
     ets:match_delete(?TABLE,{{env,Scope,'_'},'_'}),ets:match_delete(?TABLE,{{process,'_'},Scope}),ok.
 %% Only while the complete Session tree group is down. Identity and Device

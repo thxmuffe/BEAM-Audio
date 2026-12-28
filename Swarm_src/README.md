@@ -136,6 +136,36 @@ Read [design](../docs/DESIGN.md),
 [protocol details](../docs/PROTOCOLS.md),
 [audio and time](../docs/DESIGN.md) and [current limits](../docs/PROGRESS.md).
 
+## Local Device handles
+
+The host starts one optional supervisor for additional Devices. Each Device
+runs the same settings, local graph, permission, saved Session, join history
+and collection workers. The usual app and CLI keep their default Device.
+
+```erlang
+{ok, Host} = swarm_devices:start_link(),
+{ok, A} = swarm_device:start(#{name => <<"A">>}),
+{ok, B} = swarm_device:start(#{name => <<"B">>}),
+false = swarm_device:id(A) =:= swarm_device:id(B),
+ok = swarm_device:run(A, fun() -> ba_settings:put(marker, first) end),
+missing = swarm_device:run(B, fun() -> ba_settings:get(marker, missing) end),
+ok = swarm_device:stop(A),
+ok = swarm_device:stop(B),
+ok = gen_server:stop(Host).
+```
+
+Names are unique within the host. Without a `root`, a Device is temporary.
+Pass a dedicated directory as `root` to restore identity and settings by
+name. Each name gets a hex-encoded subdirectory. A handle identifies one
+running instance and expires on stop. Only use a storage root in one VM.
+
+`swarm_device:run/2` selects a Device in the calling process and restores
+the previous context on return or exception. Use the scoped spawn helpers
+in `ba_session_scope` to pass that context to a child. Ordinary Erlang
+`spawn` does not inherit it. Only use Device services with these handles for
+now. Session trees, Reception, hardware and CLI commands still belong to
+the default Device. All processes in this VM share its trust boundary.
+
 ## Parallel web Sessions
 
 Session means an invitation/gossip namespace, not an independent service.

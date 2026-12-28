@@ -1,11 +1,7 @@
 %% Local CLI process records, persistent identity and last monitor selection.
 -module(ba_cli_store).
--include_lib("kernel/include/file.hrl").
 -export([default_dir/1,identity/1,read/1,write/2,replace/2,remove/1,names/0,valid_name/1,reserve/3,
          remove_records/1,last_session/0,remember_session/1,monitor_snapshot_path/1,log_path/1]).
-%% POSIX mode bits are the owner-only check on Unix. On Windows the per-user
-%% profile directory's ACL protects these files; OTP reports only read-only there.
-posix() -> element(1,os:type())=:=unix.
 home() -> case ba_settings:env("BA_CLI_HOME") of false -> filename:join(filename:basedir(user_data,"beam-audio"),"devices");P -> filename:absname(P) end.
 %% Monitor selection is private CLI state, independent of any Device's consent.
 last_session() ->
@@ -17,7 +13,7 @@ last_session() ->
         Error -> Error
     end.
 remember_session(Link) ->
-    ok=private_dir(home()),replace(filename:join(home(),"monitor.json"),#{invitation => Link}).
+    ok=ba_device_store:private_dir(home()),replace(filename:join(home(),"monitor.json"),#{invitation => Link}).
 monitor_snapshot_path(N) -> filename:join(dir(N),"monitor-snapshot.json").
 log_path(N) -> filename:join(dir(N),"runtime.log").
 valid_name(N) -> re:run(N,"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$",[{capture,none}])=:=match.
@@ -28,22 +24,7 @@ default_dir(Home) ->
     case not filelib:is_dir(New) andalso filelib:is_dir(Old) of true -> Old;false -> New end.
 dir("AVOIN") -> default_dir(home());
 dir(N) -> case valid_name(N) of true -> filename:join(home(),N);false -> error(invalid_device_name) end.
-private_dir(D) ->
-    ok=filelib:ensure_dir(filename:join(D,"placeholder")),
-    case file:read_link_info(D) of
-        {ok,#file_info{type=directory}} -> case posix() of true -> ok=file:change_mode(D,8#700);false -> ok end;
-        _ -> error(unsafe_state_directory)
-    end.
-identity(D) ->
-    File=filename:join(D,"identity.seed"),
-    case file:open(File,[write,binary,exclusive]) of
-        {ok,F} -> ok=file:change_mode(File,8#600),Seed=crypto:strong_rand_bytes(32),ok=file:write(F,Seed),ok=file:close(F);
-        {error,eexist} -> ok;
-        {error,R} -> error({identity_file,R})
-    end,
-    {ok,#file_info{type=regular,mode=Mode}}=file:read_link_info(File),
-    true=not posix() orelse Mode band 8#077=:=0,
-    {ok,<<Seed0:32/binary>>}=file:read_file(File),binary:encode_hex(Seed0).
+identity(D) -> ba_device_store:identity(D).
 read(N) ->
     case file:read_file(filename:join(dir(N),"running.json")) of
         {ok,B} -> try {ok,json:decode(B)} catch _:_ -> {error,invalid_process_record} end;
@@ -71,7 +52,7 @@ reserve(Base,Next,Record) -> reserve(Base,Next,Record,1).
 reserve(_,_,_,N) when N>100 -> {error,no_free_instance};
 reserve(Base,Next,Record,N) ->
     Name=case N of 1 -> Base;_ -> lists:sublist(Base,40)++"-"++integer_to_list(N) end,
-    D=dir(Name),ok=private_dir(home()),ok=private_dir(D),
+    D=dir(Name),ok=ba_device_store:private_dir(home()),ok=ba_device_store:private_dir(D),
     Path=filename:join(D,"running.json"),
     case write(Path,Record#{name => list_to_binary(Name)}) of
         ok -> {ok,Name,D};

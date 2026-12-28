@@ -23,11 +23,9 @@ enter(broadcast) ->
     case allowed(broadcast) of true -> swarm_join:broadcast_token();false -> {error,consent_required} end;
 enter(Operation) ->
     try
-        Registry=whereis(ba_permission_pg),Group=key(Operation),
-        case get({permission_registry,Group})=:=Registry andalso Registry=/=undefined of
-            true -> ok;false -> pg:join(ba_permission_pg,Group,self()),put({permission_registry,Group},Registry)
-        end,
-        ba_device_config:token(Group)
+        Key=key(Operation),
+        ok=swarm_device_scope:join(ba_permission_pg,Key),
+        ba_device_config:token(Key)
     catch exit:_ -> {error,permission_registry_unavailable} end.
 valid(broadcast,Token) -> try allowed(broadcast) andalso swarm_join:broadcast_token()=:={ok,Token} catch exit:_ -> false end;
 valid(Operation,Token) -> ba_device_config:token(key(Operation))=:={ok,Token}.

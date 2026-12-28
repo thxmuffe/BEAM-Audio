@@ -8,7 +8,11 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 %% Api is the module whose request/1 answers a command inside a tab's scope.
 start_link(Api) -> gen_server:start_link({local,?MODULE},?MODULE,Api,[]).
-request(Command) -> gen_server:call(?MODULE,{request,Command},request_timeout(Command)).
+request(Command) ->
+    case swarm_device_scope:ref(?MODULE) of
+        undefined -> #{<<"error">> => <<"This Device has no Session supervisor.">>};
+        Server -> gen_server:call(Server,{request,Command},request_timeout(Command))
+    end.
 request_timeout(#{<<"method">> := <<"session_report">>}) -> 90000;
 request_timeout(#{<<"method">> := <<"analysis_result">>,<<"timeout_ms">> := Ms})
         when is_integer(Ms),Ms>0,Ms=<120000 -> max(30000,Ms+5000);
