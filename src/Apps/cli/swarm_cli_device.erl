@@ -161,7 +161,9 @@ connect(#{<<"socket">> := Path},Opts) when is_binary(Path) -> gen_tcp:connect({l
 connect(#{<<"port">> := Port},Opts) when is_integer(Port) -> gen_tcp:connect({127,0,0,1},Port,Opts,1000);
 connect(_,_) -> {error,endpoint_pending}.
 
-reply_size(#{<<"method">> := <<"session_devices">>}) -> ?MAX_LIST_REPLY;
+%% These carry a row for every Device in the Session.
+reply_size(#{<<"method">> := Method}) when Method=:=<<"session_devices">>;
+        Method=:=<<"session_connection_graph">>; Method=:=<<"session_graph_watch">> -> ?MAX_LIST_REPLY;
 reply_size(#{<<"method">> := <<"monitor">>,<<"t_max_ms">> := _}=R) when not is_map_key(<<"peer_limit">>,R) ->
     ?MAX_LIST_REPLY;
 reply_size(_) -> ?MAX_REPLY.

@@ -39,10 +39,14 @@ REGRESSION_TESTS = {
 }
 MEASUREMENT_TESTS = {
     'BEAM-Audio/tests/Swarm/control/gossip-load.py',
+    'BEAM-Audio/tests/Audio/control/audio-relays.py',
 }
-# Physical memory one load-test Device needs: a freshly booted VM is resident
-# at about 70 MB (measured 2026-12-01). A larger run swaps and times out.
-DEVICE_MEMORY = 70 * 2**20
+# Tests whose file names do not follow the patterns in catalog().
+NAMED_TESTS = {'smoke.py', 'naming-check.py', 'srtp-rejoin.py', 'clock-filter.py', 'engine-control.py',
+               'gossip-load.py', 'audio-relays.py', 'session_report_test.py', 'process-lifetime.py'}
+# Physical memory one load-test Device needs. They share a VM: 256 Devices were
+# resident at 1.8 GB (measured 2026-12-28). A larger run swaps and times out.
+DEVICE_MEMORY = 8 * 2**20
 
 
 def physical_memory():
@@ -151,14 +155,14 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
                     [node, str(p)], root, required=(Path(chrome),)))
             python = p.suffix == '.py' and (p.name.startswith('test_') or
                 (area.startswith('tests/') and (p.name.endswith(('-smoke.py', '-integration.py', '-e2e.py'))
-                 or p.name in {'smoke.py', 'naming-check.py', 'srtp-rejoin.py', 'clock-filter.py', 'gossip-load.py'})))
+                 or p.name in NAMED_TESTS)))
             if not python and not (area.startswith('tests/') and p.suffix == '.escript'):
                 continue
             command = [sys.executable, str(p)] if python else ['escript', str(p)]
             platform, required, modules = '', [], ()
             if area.startswith('tests/apple/'):
                 platform = 'darwin'
-            if p.name == 'srtp-rejoin.py':
+            if p.name in ('srtp-rejoin.py', 'engine-control.py'):
                 platform = 'darwin'
                 required.append(CORE/'builds/intermediates/engine-deps/macOS/lib/libsrtp2.a')
             if p.name.endswith(('session-calibration-integration.py', 'calibration-clock-integration.py')):
@@ -204,7 +208,7 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
             if area == 'tests/macOS/audio-engine-sync.escript':
                 variants.append(('routing', ['--routing']))
                 variants.append(('recording', ['--recording']))
-            if p.name == 'gossip-load.py':
+            if p.name in ('gossip-load.py', 'audio-relays.py'):
                 required.extend((CORE/'builds/intermediates/control/default/lib/ba_device/ebin',
                                  CORE/'builds/Swarm/Reception/default/lib/reception/ebin'))
             for name, args in variants:
@@ -367,14 +371,14 @@ def main():
         parser.error(f'AVOIN product checkout not found: {product}')
     prepare_tools(not args.list and args.scope != 'product')
     level_choice = 'all' if args.all else args.level
-    load_sizes = LOAD_DEVICES if level_choice in ('all', 'regression') else (args.regression_size,) if args.regression_size else ()
-    tests = catalog(product, load_sizes, args.scope)
-    level_filter = None if level_choice == 'all' or args.regression_size else level_choice
-    selected = [t for t in tests if (level_filter is None or t.level == level_filter) and (not args.match or args.match in t.name)]
+    tests = catalog(product, scope=args.scope)
+    in_level = lambda t: (level_choice in ('all', t.level)
+                          or t.name.endswith(f'session-load.py [{args.regression_size} Devices]'))
+    selected = [t for t in tests if in_level(t) and (not args.match or args.match in t.name)]
     if args.match:
         # Also match individual EUnit modules and Node test files by name, unless their whole suite already ran.
         for t in tests:
-            if t in selected or (level_filter is not None and t.level != level_filter):
+            if t in selected or not in_level(t):
                 continue
             if t.name.endswith('(EUnit)'):
                 modules = sorted(m.stem for m in unit_modules(t.cwd) if args.match in m.stem)
@@ -429,7 +433,7 @@ def main():
     level = (f'automatic and {args.regression_size}-Device regression' if args.regression_size
              else 'all (automatic, regression, measurement)' if level_choice == 'all'
              else level_choice)
-    expected_count = len([t for t in tests if level_filter is None or t.level == level_filter])
+    expected_count = len([t for t in tests if in_level(t)])
     print(f'ALL registered {level} tests passed.' if len(selected)==expected_count and exit_code(results)==0
           else f'{counts["FAILED"]} FAILED (listed above).' if counts['FAILED']
           else 'Incomplete or limited to a subset; nothing failed.')

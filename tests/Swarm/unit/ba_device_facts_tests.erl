@@ -9,7 +9,7 @@ caps() ->
 
 a_read_answer_becomes_the_devices_facts_test() ->
     Peer=swarm:peer(swarm:current(),<<"A">>),Ref=make_ref(),
-    Pending=#{facts => #{},asked => #{<<"A">> => {0,Ref}}},
+    Pending=#{facts => #{},asked => #{<<"A">> => {0,Ref}},wanted => #{}},
     {noreply,Pending}=ba_device_facts:handle_info({swarm,make_ref(),{reply,Peer,caps()}},Pending),
     {noreply,S}=ba_device_facts:handle_info({swarm,Ref,{reply,Peer,caps()}},Pending),
     {noreply,S}=ba_device_facts:handle_info({swarm,Ref,{reply,Peer,#{}}},S),
@@ -26,7 +26,22 @@ a_failed_read_leaves_no_facts_test() ->
     ?assertEqual(#{},maps:get(facts,S)).
 
 facts_of_unwanted_devices_are_dropped_test() ->
-    S=#{facts => #{<<"A">> => #{<<"name">> => <<"A">>},<<"B">> => #{<<"name">> => <<"B">>}},asked => #{}},
+    Now=erlang:monotonic_time(millisecond),
+    S=#{facts => #{<<"A">> => #{<<"name">> => <<"A">>},<<"B">> => #{<<"name">> => <<"B">>}},asked => #{},
+        wanted => #{<<"B">> => Now-61000}},
     {reply,Facts,Next}=ba_device_facts:handle_call({get,[<<"A">>]},undefined,S),
     ?assertEqual([<<"A">>],maps:keys(Facts)),
     ?assertEqual([<<"A">>],maps:keys(maps:get(facts,Next))).
+
+%% The graph and the Device list want different Devices, in turn, every second.
+one_caller_does_not_make_anothers_devices_be_read_again_test() ->
+    Now=erlang:monotonic_time(millisecond),
+    Asked=#{<<"A">> => {Now,make_ref()},<<"B">> => {Now,make_ref()}},
+    Facts=#{<<"C">> => #{<<"name">> => <<"C">>}},
+    S=#{facts => Facts,asked => Asked,wanted => maps:from_keys([<<"A">>,<<"B">>,<<"C">>],Now)},
+    {reply,None,Next}=ba_device_facts:handle_call({get,[<<"A">>]},undefined,S),
+    ?assertEqual(#{},None),
+    ?assertMatch(#{facts := Facts,asked := Asked},Next),
+    {reply,Known,Last}=ba_device_facts:handle_call({get,[<<"A">>,<<"B">>,<<"C">>]},undefined,Next),
+    ?assertEqual(Facts,Known),
+    ?assertMatch(#{asked := Asked},Last).

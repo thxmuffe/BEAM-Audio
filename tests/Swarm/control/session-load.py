@@ -1,4 +1,4 @@
-"""The Session load regression, run through beamaudio only. Regression level (run-tests.py --all).
+"""The Session load regression, run through beamaudio only. Regression level (regress-test).
 
 A local Reception and time server, a fresh BA_CLI_HOME and this test's
 settings (session-load.config: the broadcast is the synth's tone), then:
@@ -186,6 +186,11 @@ def main():
     if home.exists():
         subprocess.run([BEAMAUDIO, "kill", "device", "--all", "--yes"], env=env, capture_output=True, check=True)
         stop_previous_services(home)
+        # An empty shared VM removes its record as it exits, within a few seconds.
+        for _ in range(100):
+            if not (home / "shared-vm.json").exists():
+                break
+            time.sleep(.1)
         shutil.rmtree(home)
     home.mkdir(parents=True, mode=0o700)
     with (home / "services.log").open("w") as log:

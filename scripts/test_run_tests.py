@@ -89,6 +89,14 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(all(t.name.startswith(runner.CORE.name+'/') for t in tests))
         self.assertFalse(any('/.claude/' in t.name for t in tests), 'agent worktree copies are not tests')
 
+    def test_every_runnable_test_script_belongs_to_a_level(self):
+        # Checks that play sound or need a person, and a tool that reads gossip-load's results.
+        manual = {'acoustic-tones.py', 'system-audio-recording.py', 'system-audio-route.py', 'gossip_latency.py'}
+        registered = {str(Path(a).resolve()) for t in runner.catalog(runner.CORE.parent/'AVOIN', scope='core') for a in t.command[1:]}
+        missing = [p.name for p in runner.files(runner.CORE/'tests')
+                   if p.suffix == '.py' and '__main__' in p.read_text(encoding='utf-8') and str(p.resolve()) not in registered]
+        self.assertEqual(manual, set(missing))
+
     def test_regression_level_is_session_load_at_three_sizes(self):
         tests = runner.catalog(runner.CORE.parent/'AVOIN', scope='core')
         regression = [t for t in tests if t.level == 'regression']

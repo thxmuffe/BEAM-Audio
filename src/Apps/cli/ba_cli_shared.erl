@@ -38,6 +38,7 @@ boot() ->
     ok=application:load(ba_device),
     {ok,Apps}=application:get_key(ba_device,applications),
     [{ok,_}=application:ensure_all_started(App) || App <- Apps],
+    ok=swarm_device_sup:configure_logger(),
     ok=ba_local_ip:configure(),
     {ok,_}=swarm_devices:start_link(),
     {ok,L}=gen_tcp:listen(0,[binary,{ip,{127,0,0,1}},{active,false},{packet,line},{packet_size,1024}]),

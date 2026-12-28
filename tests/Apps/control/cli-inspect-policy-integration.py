@@ -9,7 +9,7 @@ from cli_session import cli_session
 
 
 def main():
-    with cli_session("inspect-policy", beamvm="shared") as cli:
+    with cli_session("inspect-policy") as cli:
         call = cli.call
         cli.create('target')
         cli.join('asker')

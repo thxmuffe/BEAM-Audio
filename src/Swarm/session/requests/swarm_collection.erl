@@ -90,14 +90,8 @@ send_answer(To,_,Id,Value,Expires) ->
 split(Bin) when byte_size(Bin)=< ?GRAPH_BLOCK -> [Bin];
 split(<<Block:?GRAPH_BLOCK/binary,Rest/binary>>) -> [Block|split(Rest)].
 
-%% Device lists need no application capabilities. Use the same label as the
-%% current capability publisher, or the Device identity without a publisher.
-local_value(devices) ->
-    Instance=case ba_published_state:read(swarm_label_instance) of
-        {ok,#{value := Id}} -> Id;
-        unknown -> ba_authentication:device_id()
-    end,
-    #{<<"name">> => ba_device_label:local(Instance)};
+%% Device lists need no application capabilities.
+local_value(devices) -> #{<<"name">> => ba_device_label:own()};
 local_value(Kind) -> (reports()):answer(Kind).
 reports() -> ba_settings:component(session_reports).
 

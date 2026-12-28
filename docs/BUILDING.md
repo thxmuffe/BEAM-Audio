@@ -266,19 +266,26 @@ includes SASL for OTP release-handler support; there are no hot upgrades.
 
 ## Test levels
 
-There are two levels of tests, both registered in `scripts/run-tests.py`:
+`scripts/run-tests.py` registers every automated test of both repositories
+once, at one of three levels. These three commands together run them all:
 
-- **Automatic:** unit tests (EUnit, ExUnit, Swift, Node), smoke and
-  integration checks. `python3 scripts/run-tests.py` runs them.
-  The final summary counts the unit tests per suite.
-- **Regression:** Session load at 16, 100 and 1000 Devices
-  (`tests/Swarm/control/session-load.py`). `python3 scripts/run-tests.py --all`
-  runs both levels.
-  Use `python3 scripts/run-tests.py --regression-size 16` for the automatic
-  tests plus only the 16-Device regression. The parent AVOIN workspace's
-  VS Code task **Run Tests 16** runs that selection.
+- **`testall`:** unit tests (EUnit, ExUnit, Swift, Node), smoke, integration
+  and end-to-end checks. The final summary counts the unit tests per suite.
+- **`regress-test`:** Session load at 16, 100 and 1000 Devices, and the slow
+  multi-round tests in `REGRESSION_TESTS`. With numbers it runs one Session
+  load instead: `regress-test 128 40` is 128 Devices, 40 s a step.
+- **`measure-test`:** traffic and load measurements (`MEASUREMENT_TESTS`).
 
-When the owner says "run all tests", run `--all`, regression included. In
+`testall --all` runs the three levels in one go. `--regression-size 16` adds
+only the 16-Device load to the automatic tests, as the VS Code task
+**Run Tests 16** does. Add `list` to any of them to see its tests.
+
+Three checks stay manual, because they play sound or need a permission or a
+person: `tests/Audio/macOS/acoustic-tones.py`,
+`tests/Audio/macOS/system-audio-recording.py` and
+`tests/Audio/Windows/system-audio-route.py`.
+
+When the owner says "run all tests", run all three levels. In
 ordinary development, choose the tests the change needs. A load size this
 host cannot hold reports UNAVAILABLE, which never counts as passed.
 

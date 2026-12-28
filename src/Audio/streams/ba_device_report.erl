@@ -28,7 +28,8 @@ snapshot() ->
         authorized ->
             Fields=lists:foldl(fun(Key,Acc) -> maps:merge(Acc,changed_fields(Key)) end,#{},?SECTIONS),
             Report=maps:fold(fun(K,remove,Acc) -> maps:remove(K,Acc);(K,V,Acc) -> Acc#{K => V} end,empty(),Fields),
-            {ok,Report#{<<"at_us">> => changed_at_us(),<<"addresses">> => addresses(),<<"build">> => build()}};
+            %% With the name in it, nobody has to ask each Device for it.
+            {ok,Report#{<<"device_name">> => ba_device_label:own(),<<"at_us">> => changed_at_us(),<<"addresses">> => addresses(),<<"build">> => build()}};
         _ -> {error,no_authorized_membership}
     end.
 empty() ->
@@ -196,6 +197,7 @@ check(true,Value) -> Value.
 %% Every field of a report, once: what of it this build knows, checked.
 %% Match a value in the body: one that fits no clause would count as unknown.
 field(<<"at_us">>,At) -> check(counter(At) andalso At>0,At);
+field(<<"device_name">>,N) -> check(is_binary(N) andalso byte_size(N)>0 andalso byte_size(N)=<256 andalso is_list(unicode:characters_to_list(N)),N);
 field(<<"direct">>,Ids) -> ids(Ids);
 field(<<"neighbours">>,Ids) -> ids(Ids);
 field(<<"relayed">>,Ids) -> ids(Ids);

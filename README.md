@@ -59,7 +59,7 @@ The last command starts a Device and opens its WebApp in the browser. Stop it wi
 When opening the parent folder containing both repositories in VS Code, its
 `.vscode/settings.json` adds `BEAM-Audio/aliases` and `AVOIN/aliases` to the integrated terminal's
 PATH. Open a new terminal after changing these settings. Commands such as
-`build`, `beamaudio`, `deploy` and `regress-test` then work from any current
+`build`, `beamaudio`, `deploy`, `testall`, `regress-test` and `measure-test` then work from any current
 directory in that terminal. Windows uses Git Bash for these shell wrappers.
 
 With the workspace aliases on PATH, plain `build` and `testall` follow
@@ -68,7 +68,8 @@ AVOIN. Inside either checkout (including subdirectories) they select
 only that repository. Run the parent build first on a fresh checkout and
 after core changes. Product builds reuse the prepared core artifacts.
 `build ui` targets only WebApp assets and `build core` explicitly requests
-host prerequisites. Use `testall list` to preview the current selection.
+host prerequisites. `regress-test` runs the slow tests and `measure-test` the
+measurements; `testall` leaves both out. Add `list` to preview a selection.
 Tests are grouped by their source repository, including integration tests
 that still need artifacts from both builds.
 

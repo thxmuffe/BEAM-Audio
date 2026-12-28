@@ -1,9 +1,16 @@
 %% Display metadata only: never used for identity, routing or admission.
 -module(ba_device_label).
--export([local/1,format/3,name/0,os_name/0,display/1]).
+-export([own/0,local/1,format/3,name/0,os_name/0,display/1]).
 -ifdef(TEST).
 -export([family_type/1]).
 -endif.
+%% This Device's label: the one its capabilities give, or by its identity without a
+%% capability publisher (a Device without audio).
+own() ->
+    local(case ba_published_state:read(swarm_label_instance) of
+        {ok,#{value := Instance}} -> Instance;
+        unknown -> ba_authentication:device_id()
+    end).
 local(Instance) ->
     Name=display(name()),
     Label=case ba_settings:app(session_observer,false) of true -> <<"CLI ",Name/binary>>;false -> Name end,

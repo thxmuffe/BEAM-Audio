@@ -903,7 +903,7 @@ timing metadata and bounded results cross into Erlang.
      newest report per Device is a row in a table the owner alone writes (`rows/1` reads it without a
      call), and a sweep every 20 s drops the rows of a Watch whose lease lapsed.
    - **Reading.** `session_graph_watch` (`interval_ms`, `lease_ms` up to 120 s) is one call that renews
-     the Watch and returns the graph so far, own report included, names from `ba_device_facts`, so
+     the Watch and returns the graph so far, own report included. Names travel in the reports, so
      asking and reading are the same cheap call. `beamaudio monitor --output graph --watch` repeats it
      each second with a 10 s lease until every Device the Session knows has reported (exit 1 at
      `--wait`, default 30 s); `session-load.py` runs it after the join check.

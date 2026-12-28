@@ -113,6 +113,21 @@ Then read the logs and histories from the time you noted.
   that plays its own sound shows it in the speaker's state. ♪ in the Monitor
   means the Device may go on air, not that it plays.
 
+**A large Session that is busy without playing**
+- A shared VM at 200 % CPU has both its schedulers full (it starts with `+S 2:2`).
+- Read `gossip_kinds` in the graph's Device reports first. `relay.copies` counts
+  addressed reads passed on to neighbours. A read to a Device that is not a
+  neighbour goes through the whole Session, so one read per Device costs about
+  N² × 4 messages. In December 2026, 91 % of all messages at 128 Devices were such
+  reads, for the names in the graph. Put what everyone needs in the report instead.
+- Look at `code_server`'s message queue. Elixir's `inspect` asks it for a missing
+  module at every call, so debug logging in `ex_ice` makes the whole VM wait for one
+  process. The log level must be info (`swarm_device_sup:configure_logger/0`).
+- To sample a shared VM, load a module through `ERL_AFLAGS="-pa DIR -s MODULE start"`.
+- An answer cut off at the CLI's reply limit shows as `invalid_response`, with
+  nothing in the runtime log (`reply_size/1` in `swarm_cli_device`). The graph takes
+  about 9 KB a Device.
+
 **What looks like a fault but is not**
 - Calibration stops playback for its whole round. Every Device then shows
   `callbacks_stalled` and later missing frames, at the same moment. Look for

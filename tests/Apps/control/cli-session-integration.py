@@ -72,8 +72,9 @@ def main():
         # `new monitor` starts an independent audio-disabled CLI Device (named CLI).
         run('new', 'monitor', '--joinsession', monitor_invitation, '--wait', 'endpoint')
         run('wait', 'device', '--devicename', 'CLI', '--until', 'admitted', '--timeout', '20s')
-        listing = run('list', '--all', '--json')
-        assert len(listing) == 4, listing
+        # Admitted comes before the first neighbour, through which the others answer.
+        listing = cli.wait('CLI did not list all four Devices', 15,
+                           lambda: run('list', '--all', '--json'), lambda rows: len(rows) == 4)
         assert any(' | test1 | ' in row['name'] for row in listing), listing
         assert any(' | test2 | ' in row['name'] for row in listing), listing
         # --select asks the Session and keeps the Devices whose name matches.

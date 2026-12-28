@@ -5503,3 +5503,31 @@ are gone from the UI; the API and CLI still take `automatic`). The owner settled
 - Checks: 381 EUnit tests, dependency check, 67 web tests and the Chromium test pass. The
   automatic-calibration integration test now also checks Fast settling at 50 ms, Safe at 200 ms
   and a fixed 10 s reaching every listener's native engine (run with an engine rebuilt from source).
+
+## Test levels and large Sessions (2026-12-28)
+
+`testall`, `regress-test` and `measure-test` together run every registered test of both
+repositories ([levels](BUILDING.md#test-levels)). The ten slowest tests moved to `regress-test`.
+Four scripts that no command ran are registered now, and a unit test finds any new one.
+
+Only Swarm tests can share a VM: Devices there have no audio, consent or measurements. Ban, chat
+lines, shared VM and the Session load do. CLI, privilege and assistant tests need separate VMs.
+
+`regress-test 128 40` failed because the graph asked every Device for its name, each time through
+the whole Session, and two callers made each other's answers be dropped and asked again. The name
+now travels in the Device report as `device_name`, and `ba_device_facts` keeps answers for 60 s.
+Messages by the end of that run fell from about 150,000 to 37,000.
+The CLI's reply limit cut graphs off above about 220 Devices; it is now 16 MB for them.
+
+256 Devices failed now and then because the shared VM logged at debug level: it starts Devices
+without `swarm_device_sup:start/1`, which sets the level. Every ICE check formatted a line nobody
+read, and up to 1,370 processes waited for `code_server`. Both ways now call
+`swarm_device_sup:configure_logger/0`. Joining 256 Devices takes 23 s instead of 53 s.
+
+- Checks: 757 core and 44 AVOIN EUnit tests. The load passes at 128 Devices (40 s a step), 256
+  (60 s, three of three) and 512 (90 s, one run). The failure at 256 was seen once, so its absence
+  is likely, not proven.
+- Not solved: 1000 Devices. All join in 208 s, but after 180 s more only 496 had answered the
+  graph request, so `regress-test` fails there.
+  The CPU was not full then. A Device dropped up to 9,887 queued gossip messages and up to 10,658
+  expired (`gossip_scheduling`), so the queue's pace is the first suspect, untested.

@@ -1,13 +1,16 @@
 %% What this Device knows about the other Devices of the Session without being told:
 %% their name, whether they take playback requests and whether their audio has an
 %% error. Nothing here is gossiped: a Device is read once, when first wanted, through
-%% the public capabilities read (swarm), and the answer is kept while it is wanted.
-%% A read that fails is tried again after ?RETRY_MS.
+%% the public capabilities read (swarm), and the answer is kept until nobody has wanted
+%% it for ?KEEP_MS. A read that fails is tried again after ?RETRY_MS. Callers want
+%% different Devices: one never makes another's be read again, because a read of a Device
+%% that is no neighbour passes through the whole Session.
 -module(ba_device_facts).
 -behaviour(gen_server).
 -export([start_link/0,get/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(RETRY_MS,10000).
+-define(KEEP_MS,60000).
 -define(READ,#{<<"read">> => <<"capabilities">>,<<"metrics">> => false}).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
@@ -19,14 +22,16 @@ get(Devices) ->
         Pid -> try gen_server:call(Pid,{get,Devices},100) catch exit:_ -> #{} end
     end.
 
-init([]) -> {ok,#{facts => #{},asked => #{}}}.
+init([]) -> {ok,#{facts => #{},asked => #{},wanted => #{}}}.
 
-handle_call({get,Devices},_,#{facts := Facts,asked := Asked}=S) ->
+handle_call({get,Devices},_,#{facts := Facts,asked := Asked,wanted := Before}=S) ->
     Now=erlang:monotonic_time(millisecond),
+    Wanted=#{D => At || D := At <- maps:merge(Before,maps:from_keys(Devices,Now)),Now-At<?KEEP_MS},
+    Keep=maps:keys(Wanted),
     Due=[D || D <- Devices,not is_map_key(D,Facts),due(maps:get(D,Asked,undefined),Now)],
     New=maps:from_list([{D,{Now,ask(D)}} || D <- Due]),
-    Kept=maps:with(Devices,Facts),
-    {reply,Kept,S#{facts := Kept,asked := maps:merge(maps:with(Devices,Asked),New)}};
+    {reply,maps:with(Devices,Facts),S#{facts := maps:with(Keep,Facts),
+        asked := maps:merge(maps:with(Keep,Asked),New),wanted := Wanted}};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 handle_cast(_,S) -> {noreply,S}.

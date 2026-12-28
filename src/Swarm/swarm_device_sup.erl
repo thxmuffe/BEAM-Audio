@@ -1,6 +1,6 @@
 -module(swarm_device_sup).
 -behaviour(supervisor).
--export([start/1,start_link/0,start_link/3,init/1]).
+-export([start/1,configure_logger/0,start_link/0,start_link/3,init/1]).
 
 start(Reporter) ->
     case ba_local_ip:configure() of
@@ -9,14 +9,7 @@ start(Reporter) ->
     end.
 
 start_device(Reporter) ->
-    %% ex_ice starts Elixir's logger, which adds primary filters that translate
-    %% OTP reports and drop supervisor reports; the core's crash notices are
-    %% built from those reports, so Erlang's logger keeps its own configuration.
-    [logger:remove_primary_filter(F) || F <- [logger_translator,logger_process_level]],
-    %% It also leaves the primary level at debug, whatever its `level` setting
-    %% said: ex_ice then formats a large debug line for every failed check, up
-    %% to 100 a second while a network is gone (Mac log, 2026-11-29). Info.
-    ok=logger:set_primary_config(level,info),
+    ok=configure_logger(),
     %% Configure the platform before restoring participation.
     swarm_device_state:configure(),
     %% The application supplies the periodic summary.
@@ -26,6 +19,17 @@ start_device(Reporter) ->
         {ok,_}=Started -> Started;
         Error -> ba_trace:reset(),Error
     end.
+
+%% For every VM that starts ex_ice, before its first Device.
+configure_logger() ->
+    %% ex_ice starts Elixir's logger, which adds primary filters that translate
+    %% OTP reports and drop supervisor reports; the core's crash notices are
+    %% built from those reports, so Erlang's logger keeps its own configuration.
+    [logger:remove_primary_filter(F) || F <- [logger_translator,logger_process_level]],
+    %% It also leaves the primary level at debug, whatever its `level` setting
+    %% said: ex_ice then formats a large debug line for every failed check, up
+    %% to 100 a second while a network is gone (Mac log, 2026-11-29). Info.
+    logger:set_primary_config(level,info).
 
 start_link() -> supervisor:start_link({local, ba_device_sup}, ?MODULE, []).
 

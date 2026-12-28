@@ -2,11 +2,10 @@
 %% only a scheduling hint: queued incoming frames still pass every wire check.
 -module(swarm_gossip_work).
 -export([cast/1,diagnostic/1,payload/1,put/3,tick/2,take/1,schedule/1,stats/1]).
-%% What the owner can process (16 every ?TICK_MS) before report work is ?REPORT_AGE_MS old.
-%% A graph of 100+ Devices arrives in bursts; a lost packet loses a report.
+%% How much of each kind may wait. The owner takes 16 every ?TICK_MS: at 4, a graph of
+%% 1000 Devices arrived faster than it was read, and a lost packet loses a report.
 -define(LIMIT,1600).
 -define(AGE_MS,2000).
--define(REPORT_AGE_MS,5000).
 -define(TICK_MS,5).
 
 cast({make,_,Topic,Value}) -> topic(Topic,Value);
@@ -61,8 +60,7 @@ take(#{bulk := #{turn := Turn}=B}=S) ->
         {empty,_} -> empty;
         {{value,{At,Stamp,Work}},Rest} ->
             Next=B#{Kind := Rest,turn := case Kind of report -> repair;repair -> report end},
-            MaxAge=case Kind of report -> ?REPORT_AGE_MS;repair -> ?AGE_MS end,
-            case erlang:monotonic_time(millisecond)-At>MaxAge orelse Stamp=/=stamp(S) of
+            case erlang:monotonic_time(millisecond)-At>?AGE_MS orelse Stamp=/=stamp(S) of
                 true -> {drop,track(S#{bulk := Next#{expired := maps:get(expired,Next)+1}})};
                 false -> {work,Work,track(S#{bulk := Next#{processed := maps:get(processed,Next)+1}})}
             end

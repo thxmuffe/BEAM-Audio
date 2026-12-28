@@ -83,7 +83,7 @@ complete(#{<<"coverage">> := #{<<"complete">> := Done}}) -> Done.
 %% Renew the short lease each second so Devices stop soon after the watch ends.
 watch(Name,Expect,Deadline) ->
     Graph=ba_cli_graph:coverage(maps:get(<<"result">>,swarm_cli:request(Name,
-        #{<<"method">> => <<"session_graph_watch">>,<<"interval_ms">> => 5000,<<"lease_ms">> => 30000})),Expect),
+        #{<<"method">> => <<"session_graph_watch">>,<<"interval_ms">> => 5000,<<"lease_ms">> => 10000})),Expect),
     Whole=complete(Graph),
     case Whole orelse erlang:monotonic_time(millisecond)>=Deadline of
         true -> swarm_cli:emit(Graph),Whole orelse halt(1),ok;

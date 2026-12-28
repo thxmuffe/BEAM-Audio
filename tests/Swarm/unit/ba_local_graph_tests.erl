@@ -43,8 +43,10 @@ snapshot_is_ready_without_owner_calls_and_removed_on_owner_death_test() ->
             receive stop -> ok end
         end),
         receive ready -> ok after 1000 -> error(no_snapshot) end,
+        label(),
         {ok,First}=ba_device_report:snapshot(),
         ?assertMatch(#{<<"session">> := Session,<<"neighbours">> := [Peer]},First),
+        ?assertEqual(ba_device_label:local(<<"label">>),maps:get(<<"device_name">>,First)),
         %% Reading the ready graph neither samples nor asks its publisher.
         ?assertEqual({ok,First},ba_device_report:snapshot()),
         ?assertEqual({messages,[]},process_info(Owner,messages)),
@@ -65,6 +67,7 @@ changed_section_updates_only_its_fields_test() -> with_graph(fun(_) ->
     ok=ba_published_state:publish(ba_membership_state,#{status => Status}),
     ok=ba_published_state:open(swarm_direct_path_state),
     ok=ba_published_state:publish(swarm_direct_path_state,#{Peer => #{state => connected,neighbour => true}}),
+    label(),
     {ok,First}=ba_device_report:snapshot(),
     ?assertEqual([Peer],maps:get(<<"direct">>,First)),
     ok=ba_published_state:open(ba_clock_graph_state),
@@ -87,6 +90,11 @@ await_removed(Graph,N) ->
         {error,no_authorized_membership} -> ok;
         _ -> receive after 10 -> await_removed(Graph,N-1) end
     end.
+%% What ba_session_device_handler publishes; a report is named after it.
+label() ->
+    ok=ba_published_state:open(swarm_label_instance),
+    ok=ba_published_state:publish(swarm_label_instance,<<"label">>).
+
 with_graph(F) ->
     {ok,Graph}=ba_local_graph:start_link(),
     try F(Graph) after gen_server:stop(Graph) end.

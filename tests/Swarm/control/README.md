@@ -53,7 +53,7 @@ Neither model selects actual media streams or measures delay.
 
 Use **smoke** for short checks that a build starts and an essential flow works.
 The longer scenarios below are integration checks, named for what they test.
-The repository runner includes both by default; the Session load test is the regression level (`--all`).
+`testall` runs both, except the slowest integration checks, which `regress-test` runs with the Session load test.
 
 ## Session load (regression level)
 
@@ -169,7 +169,7 @@ speakers. For playback failures compare the saved playing graph, resource log an
 [CLI measurements](../../../src/Apps/cli/README.md). See the [current plan](../../../docs/PLAN.md#now).
 
 The repository runner registers this test at 16, 100 and 1000 Devices as the
-regression level: `python3 scripts/run-tests.py --all`. A size whose Devices
+regression level: `regress-test`. A size whose Devices
 need more physical memory than the host has reports UNAVAILABLE.
 
 ## Erlang probe checks

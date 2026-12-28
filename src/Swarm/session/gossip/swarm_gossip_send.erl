@@ -41,7 +41,7 @@ forward_read(From,To,Packet,#{peers := Peers}=S) ->
         ok -> ok;
         {error,_} ->
             Wire=seal(relay(To,Packet),S),
-            [send_datagram(P,Wire) || P <- Peers,P=/=From,P=/=To,swarm_direct_path:connected(P)]
+            relay_copies(Wire,[P || P <- Peers,P=/=From,P=/=To,swarm_direct_path:connected(P)])
     end.
 
 %% Only a verified ID mismatch on a live request permits legacy fallback.
@@ -89,6 +89,12 @@ send_copies(Kind,Action,#{topic := Topic,packet := Packet},Peers,S) ->
     swarm_gossip_heard:measure_gossip(Action,atom_to_binary(Kind),Topic,Packet,length(Peers)),
     [send_datagram(Peer,Sealed) || Peer <- Peers],ok.
 
+%% Copies of one addressed message, counted with the other kinds: a read of a Device
+%% that is no neighbour passes through the whole Session.
+relay_copies(Wire,Peers) ->
+    swarm_gossip_heard:kind_count(<<"relay">>,<<"copies">>,length(Peers),byte_size(Wire)*length(Peers)),
+    [send_datagram(P,Wire) || P <- Peers].
+
 %% Requests, media signalling and answers retain their addressed path.
 control(Packet) -> frame(control,Packet).
 -type frame_kind() :: river | control | introduce | neighbour | swarm_gossip_river:repair_kind().
@@ -125,7 +131,7 @@ send_target(To,Payload,#{peers := Peers}=S) ->
                 true -> send_reception(To,Payload,S);
                 false ->
                     Wrapped=seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(To)},<<"message">> => Payload},S),
-                    case [send_datagram(P,Wrapped) || P <- Relays] of
+                    case relay_copies(Wrapped,Relays) of
                         [{error,too_large}|_] -> send_reception(To,Payload,S);
                         _ -> ok
                     end

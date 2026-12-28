@@ -14,7 +14,7 @@
 -define(LEASE_MS,60000).
 -define(TICK_MS,1000).
 -define(ASKERS,4).
--define(WITHIN_MS,5000).
+-define(WITHIN_MS,2000).
 
 start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
 

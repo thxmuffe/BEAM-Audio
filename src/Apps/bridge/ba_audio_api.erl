@@ -90,7 +90,7 @@ command(session_connection_graph_so_far,_) -> ba_connection_map:partial();
 command(session_graph_watch,#{<<"interval_ms">> := Interval,<<"lease_ms">> := Lease})
         when is_integer(Interval),Interval>0,is_integer(Lease),Lease>0,Lease=<120000 ->
     case ba_connection_map:watched(Interval,Lease) of
-        {ok,#{devices := Devices}=Graph} -> {ok,Graph#{names := named(maps:keys(Devices))}};
+        {ok,#{devices := Devices}=Graph} -> {ok,Graph#{names := named(Devices)}};
         Error -> Error
     end;
 command(audio_diagnostics,#{<<"options">> := Options}=R) ->
@@ -183,12 +183,12 @@ command(_,_) -> {error,<<"Unsupported request.">>}.
 
 %% ---- Helpers
 
-%% Device names for a graph: this Device's own, and what it already knows of the others.
+%% Device names for a graph: each report carries its own. Only an older Device, whose
+%% report has none, is asked: asking everybody floods a large Session.
 named(Devices) ->
-    Self=ba_authentication:device_id(),
-    Own=maps:get(<<"device_name">>,ba_session_device_handler:capabilities(false)),
-    Facts=ba_device_facts:get(Devices--[Self]),
-    maps:merge(#{Self => Own},maps:map(fun(_,#{<<"name">> := Name}) -> Name end,Facts)).
+    Names=#{Id => Name || Id := #{<<"device_name">> := Name} <- Devices},
+    Facts=ba_device_facts:get(maps:keys(Devices)--maps:keys(Names)),
+    maps:merge(Names,#{Id => Name || Id := #{<<"name">> := Name} <- Facts}).
 
 submit_audio_control(#{<<"control">> := Control,<<"enabled">> := Desired},Id)
         when is_boolean(Desired),is_binary(Id),byte_size(Id)>0,byte_size(Id)=<128 ->
