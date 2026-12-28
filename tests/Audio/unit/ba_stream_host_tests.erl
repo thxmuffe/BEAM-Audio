@@ -349,3 +349,10 @@ prefer_another_provider_after_setup_timeout_test() ->
     ?assertEqual([c,d,b],ba_stream_routing:prioritize(sub,[b,c,d],S)),
     ?assertEqual([b],ba_stream_routing:prioritize(sub,[b],S)),
     ?assertEqual([b,c],ba_stream_routing:prioritize(other,[b,c],S)).
+
+off_air_drops_only_that_publishers_listening_test() ->
+    Sub=fun(Peer) -> #{intent => #{device => Peer,source_key => <<"mic">>},media => self()} end,
+    S=#{subscriptions => #{a => Sub(<<"A">>)},standbys => #{},tails => #{{7,<<"x">>} => []}},
+    ?assertEqual(S,ba_stream_builder:silence(<<"B">>,<<"mic">>,S)),
+    ?assertEqual(#{},maps:get(tails,ba_stream_builder:silence(<<"A">>,<<"mic">>,S))),
+    ?assert(receive {'$gen_cast',drop} -> true after 0 -> false end).

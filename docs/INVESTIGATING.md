@@ -99,6 +99,11 @@ Then read the logs and histories from the time you noted.
 
 ## What earlier investigations taught
 
+**Audio after a network change**
+- `Native provider closed: replaced` in the sender's log means the listener began
+  a new attempt. An ordinary reconnect (ICE restart) keeps the attempt and logs
+  no close. The listener's own log says why the old attempt ended.
+
 **Reading the numbers**
 - The speaker level is read before the Device's volume knob. Output adds the
   knob, but no number tells how loud a room is. Only a microphone does.

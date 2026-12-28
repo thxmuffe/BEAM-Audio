@@ -128,3 +128,14 @@ network_change_offers_a_relay_at_once_test() ->
         ets:delete(swarm_turn,<<"test">>),ets:delete(swarm_turn_need,<<"PEER">>),
         [ets:delete(T) || T <- Owned]
     end.
+
+%% A lost connection leaves the received audio playing; the listener's stop does not.
+lost_attempt_keeps_its_speaker_test() ->
+    Engine=fake(self()),
+    S=#{role => receiver,owner => self(),engine => Engine,ssrc => 7,open => true,attempt => <<"A">>},
+    ok=ba_media_session:terminate({shutdown,ice_failed},S),
+    ?assertEqual([],commands()),
+    ?assert(receive {media_tail,7,<<"A">>} -> true after 0 -> false end),
+    {stop,normal,Dropped}=ba_media_session:handle_cast(drop,S),
+    ok=ba_media_session:terminate(normal,Dropped),
+    ?assertMatch([#{op := stop_speaker,ssrc := 7,owner := <<"A">>}],commands()).

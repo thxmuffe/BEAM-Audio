@@ -275,6 +275,8 @@ on_info({media_input,Pid,Ssrc,Conn,Peer},S) ->
         _ -> {noreply,S}
     end;
 on_info({media_input_closed,Pid},S) -> {noreply,ba_stream_routing:remove(Pid,S)};
+on_info({media_tail,Ssrc,Owner},S) -> {noreply,ba_stream_builder:keep_tail(Ssrc,Owner,S)};
+on_info({drop_tail,Tail},S) -> {noreply,ba_stream_builder:drop_tail(Tail,S)};
 on_info({ba_audio_engine,Engine,#{event := <<"duplicate_observations">>,observations := Rows}},#{feeds := _}=S) ->
     case Engine=:=ba_stream_payload:engine() of
         true -> {noreply,ba_stream_routing:observe(Rows,S)};
@@ -514,7 +516,11 @@ update_lapse({Peer,Key}=Ref,#{publications := Known,lapses := Lapses}=S) ->
         Ms -> S#{lapses := Lapses#{Ref => now_ms()+Ms}}
     end.
 
-remove_offer({Peer,Key}=Ref,#{offers := Offers}=S) ->
+%% A publisher that went off air is silent at once. A lapsed promise only means
+%% it cannot be heard from: what arrived still plays.
+remove_offer({Peer,Key}=Ref,#{publications := Known,lapses := Lapses}=S0) ->
+    Lost=maps:get(Ref,Lapses,undefined)=:=lapsed andalso maps:get(<<"offer">>,maps:get(Ref,Known,#{}),null)=/=null,
+    #{offers := Offers}=S=case Lost of true -> S0;false -> ba_stream_builder:silence(Peer,Key,S0) end,
     case maps:is_key(Ref,Offers) of
         true -> ba_stream_builder:contract_ended({subscribe,Peer,Key},S#{offers := maps:remove(Ref,Offers)});
         false -> S

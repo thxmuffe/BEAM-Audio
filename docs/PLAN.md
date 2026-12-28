@@ -33,7 +33,11 @@ native audio and OTP supervision order as the baseline.
    - **2b. Done.** Separate discovery from signalling. The path owner hands out
      and accepts setups without knowing that Reception carries them or supplies
      the relay servers.
-   - **2c. Phone test open (owner).** Fake-link and local restart tests pass.
+   - **2c. Phone test (owner, 2026-12-28).** The iPhone stayed in the Session over
+     mobile data, but playback cut although audio was buffered. Fixed: a lost
+     attempt's audio now plays out. Retest with rebuilt apps. Also open: the
+     Response time was over 5 s.
+     Earlier: Fake-link and local restart tests pass.
      Still to try: a phone moving between Wi-Fi and mobile.
 3. **Next. Protocol negotiation and groups.** Specify one optional protocol in
    CDDL, including refusal and older peers. Select neighbours by negotiated

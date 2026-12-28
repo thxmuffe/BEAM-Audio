@@ -21,9 +21,11 @@
          resend/1,withdraw/1,upstream/1,answered/4,opened/3,
          open_primary/3,open_path/4,start_playback/1,
          put_sub/3,closed/2,close_receiver/2,close_subscription/2,
-         disconnect_all/1,stop_all/1,kept/2,media_ready/0,network_changed/0,hold_output/1,
+         disconnect_all/1,stop_all/1,kept/2,media_ready/0,network_changed/0,hold_output/1,keep_tail/3,drop_tail/2,silence/3,
          backend_missing/1,missing_backend_reason/1,
          connection_of/2,signal/3,connection_info/3,playback/2,follow_pause/4,close_providers_of/3,contract_ended/2]).
+%% The longest Response time (10 s) and a margin.
+-define(TAIL_MS,11000).
 -define(RESEND_MS,1000).
 -define(PROVIDER_LIMIT,16).
 
@@ -352,6 +354,32 @@ stop_provider(Key,R,Reason,S) ->
     demonitor(maps:get(monitor,R),[flush]),stop_worker(maps:get(media,R)),
     S#{providers := maps:remove(Key,maps:get(providers,S))}.
 stop_worker(Pid) -> gen_server:cast(Pid,close).
+%% The listener's own stop: these receivers go silent now instead of playing out.
+drop(Rows) -> _=[gen_server:cast(P,drop) || #{media := P} <- Rows,is_pid(P)],ok.
+
+%% Peer took Key off air: this Device's listening to it stops now.
+silence(Peer,Key,#{subscriptions := Subs}=S) ->
+    case maps:filter(fun(_,#{intent := I}) -> maps:get(device,I)=:=Peer andalso maps:get(source_key,I)=:=Key end,Subs) of
+        Heard when map_size(Heard)>0 ->
+            drop(maps:values(Heard)++[R || {{Id,_},R} <- maps:to_list(maps:get(standbys,S,#{})),is_map_key(Id,Heard)]),
+            drop_tails(S);
+        _ -> S
+    end.
+
+%% Speakers whose attempt ended without the listener asking: the engine plays
+%% what it received, for at most the longest Response time, unless the next
+%% attempt has joined the buffer by then.
+keep_tail(Ssrc,Owner,S) ->
+    _=erlang:send_after(?TAIL_MS,self(),{drop_tail,{Ssrc,Owner}}),
+    S#{tails => (maps:get(tails,S,#{}))#{{Ssrc,Owner} => []}}.
+drop_tail({Ssrc,Owner}=Tail,S) ->
+    Tails=maps:get(tails,S,#{}),
+    case {maps:is_key(Tail,Tails),ba_stream_payload:engine()} of
+        {true,Engine} when is_pid(Engine) -> _=spawn(ba_speaker,stop,[Engine,Ssrc,Owner]),ok;
+        _ -> ok
+    end,
+    S#{tails => maps:remove(Tail,Tails)}.
+drop_tails(S) -> lists:foldl(fun drop_tail/2,S,maps:keys(maps:get(tails,S,#{}))).
 close_paths(Id,S) ->
     Paths=maps:get(standbys,S,#{}),
     [begin withdraw(R),close_receiver({path,Id,Peer},R) end || {{Sub,Peer},R} <- maps:to_list(Paths),Sub=:=Id],
@@ -360,12 +388,14 @@ close_paths(Id,S) ->
 close_subscription(Id,S) ->
     case maps:find(Id,maps:get(subscriptions,S)) of
         {ok,R} ->
-            Next=close_paths(Id,S),withdraw(R),_ = close_receiver(Id,R),
+            drop([R|[P || {{Sub,_},P} <- maps:to_list(maps:get(standbys,S,#{})),Sub=:=Id]]),
+            Next=close_paths(Id,drop_tails(S)),withdraw(R),_ = close_receiver(Id,R),
             Next#{subscriptions := maps:remove(Id,maps:get(subscriptions,Next))};
         error -> S
     end.
 disconnect_all(#{subscriptions := Items}=S) ->
-    Next=lists:foldl(fun close_paths/2,S,maps:keys(Items)),
+    drop(maps:values(Items)++maps:values(maps:get(standbys,S,#{}))),
+    Next=lists:foldl(fun close_paths/2,drop_tails(S),maps:keys(Items)),
     Subs=maps:map(fun close_receiver/2,Items),
     lists:foldl(fun({K,R},Acc) -> close_provider(K,R,link_closed,Acc) end,
         Next#{subscriptions := Subs},maps:to_list(maps:get(providers,Next))).
@@ -402,6 +432,8 @@ contract_ended({Direction,Peer,Key},S) ->
     end.
 %% The host is stopping: every worker closes.
 stop_all(S) ->
+    drop(maps:values(maps:get(subscriptions,S))++maps:values(maps:get(standbys,S,#{}))),
+    _=drop_tails(S),
     [stop_worker(P) || #{media := P} <- maps:values(maps:get(subscriptions,S)),is_pid(P)],
     [stop_worker(P) || #{media := P} <- maps:values(maps:get(standbys,S,#{})),is_pid(P)],
     [stop_worker(maps:get(media,R)) || R <- maps:values(maps:get(providers,S))],ok.

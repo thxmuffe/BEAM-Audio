@@ -17,6 +17,12 @@
 %% and playback continues from the same buffer. Make before break: the old
 %% connection keeps carrying the stream until the new one connects, then it
 %% closes (or sooner, if it fails). Two connections exist only for that moment.
+%%
+%% Received audio belongs to the engine's buffer, not to this attempt. A lost or
+%% replaced attempt leaves its speaker playing; the host (media_tail) keeps it
+%% until that audio has played out, and the next attempt on the same capture
+%% joins the same buffer. A drop (the listener stopped, or the publisher went
+%% off air) or a withdrawn permission silences it at once.
 -module(ba_media_session).
 -behaviour(gen_server).
 -export([start_link/1,route_conns/1]).
@@ -116,7 +122,7 @@ handle_call({stream,{add_peers,Pid,Routes}},{Pid,_},#{role := receiver,forward_p
         ok -> {reply,ok,Next};
         Error -> {reply,Error,S}
     end;
-handle_call({revoke_permissions,_},_,S) -> {stop,normal,ok,S};
+handle_call({revoke_permissions,_},_,S) -> {stop,normal,ok,S#{drop => true}};
 handle_call(_,_,S) -> {reply,{error,unsupported_engine_command},S}.
 
 %% Play or pause this stream's output; sent, not awaited (the engine may be slow).
@@ -167,6 +173,7 @@ on_cast({signal,#{<<"kind">> := <<"signal.stream">>,<<"ice">> := Remote}=P},#{ro
             {noreply,S}
     end;
 on_cast(close,S) -> {stop,normal,S};
+on_cast(drop,S) -> {stop,normal,S#{drop => true}};
 on_cast(_,S) -> {noreply,S}.
 
 on_info(heartbeat,S) ->
@@ -215,17 +222,23 @@ on_info(Message,#{speaker_request := {Request,Delay}}=S) ->
     end;
 on_info(_,S) -> {noreply,S}.
 
-terminate(_,#{engine := Engine}=S) ->
+terminate(Reason,#{engine := Engine}=S) ->
     case S of #{role := receiver,owner := Owner} -> Owner ! {media_input_closed,self()};_ -> ok end,
-    %% Drop buffered playback before waiting for transport teardown.
+    %% Before waiting for transport teardown: the listener's stop is immediate.
     case S of
         #{role := receiver,ssrc := Ssrc,open := Open} when Open;is_map_key(speaker_request,S) ->
-            ba_speaker:stop(Engine,Ssrc,maps:get(attempt,S));
+            end_speaker(Reason,Ssrc,S);
         _ -> ok
     end,
     [try ba_audio_engine:command(Engine,#{op => disconnect,conn => C},1000) catch exit:_ -> ok end || K <- [conn,old_conn],{ok,C} <- [maps:find(K,S)]],
     ok;
 terminate(_,_) -> ok.
+
+%% Stop now, or hand the speaker to the host to play out what it has.
+end_speaker(Reason,Ssrc,#{engine := Engine,attempt := Attempt}=S)
+        when Reason=:=permission_revoked;Reason=:={shutdown,owner_down};map_get(drop,S) ->
+    ba_speaker:stop(Engine,Ssrc,Attempt);
+end_speaker(_,Ssrc,#{attempt := Attempt,owner := Owner}) -> Owner ! {media_tail,Ssrc,Attempt},ok.
 
 format_status(Status) ->
     maps:map(fun(state,S) -> maps:with([role,open,ssrc,path],S);(log,_) -> [];(_,_) -> redacted end,Status).

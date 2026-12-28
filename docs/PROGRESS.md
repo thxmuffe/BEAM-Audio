@@ -5820,3 +5820,13 @@ their form instead of a `ba_` prefix, which also missed `swarm_` modules before.
 Checked in a copy: both unit suites, live Session, CLI, audio, calibration and automatic
 Response time tests, the AVOIN release, and that a rebuild over an old build leaves no old
 modules. Not tried: the built apps, or old and new builds in one Session.
+
+## Received audio outlives its connection (2026-12-28)
+
+A media attempt that ends without the listener asking (ICE failure, setup timeout,
+replacement, a lapsed publication) no longer stops its
+speaker. The host keeps it for at most 11 s while the engine plays what it holds, and
+a new attempt on the same capture joins the same buffer. A publisher going off air,
+the listener's own stop, suspend, leaving, and withdrawn permissions are still immediate.
+
+Checked: unit tests. Not tried: a phone, built apps or a real network switch.
