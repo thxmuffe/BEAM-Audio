@@ -52,8 +52,8 @@ fixture(Peer) ->
 failed_contacts_are_tried_last_and_expire_test() ->
     Now=1000,Failed=#{<<"A">> => Now+5,<<"C">> => Now},
     ?assertEqual([<<"B">>,<<"C">>,<<"D">>,<<"A">>],
-        swarm_neighbours:queue_order([<<"A">>,<<"B">>,<<"C">>,<<"D">>],Failed,Now)),
-    ?assertEqual([<<"A">>,<<"B">>],swarm_neighbours:queue_order([<<"A">>,<<"B">>],#{},Now)).
+        swarm_neighbour_policy:queue_order([<<"A">>,<<"B">>,<<"C">>,<<"D">>],Failed,Now)),
+    ?assertEqual([<<"A">>,<<"B">>],swarm_neighbour_policy:queue_order([<<"A">>,<<"B">>],#{},Now)).
 
 search_remembers_contacts_that_never_connected_test() ->
     Join= <<"search">>,Gone= <<"G">>,
@@ -68,23 +68,29 @@ search_remembers_contacts_that_never_connected_test() ->
     ?assertEqual(#{},maps:get(failed,Back)).
 
 initial_join_spreads_callbacks_test() ->
-    Start=#{queue => [a,b,c,d],tried => [],join => join,peers => #{}},
-    S=#{searched => false,target => 7,active => #{},startup => Start},
-    {[a,b,c],[d],Groups}=swarm_neighbours:initial_groups(S),
+    #{startup := Initial}=Base=swarm_neighbour_policy:start(join,0,(fixture(a))#{target := 7,active := #{}}),
+    Start=Initial#{queue := [a,b,c,d]},
+    S=Base#{startup := Start},
+    {[{a,2},{b,1},{c,1}],[d]}=swarm_neighbour_policy:initial_groups(0,S),
+    ?assertEqual(none,swarm_neighbour_policy:initial_groups(20000,S)),
+    Branches=[{a,{alpha,2}},{b,{beta,1}},{c,{gamma,1}}],
+    #{startup := #{groups := Groups}=Window}=swarm_neighbour_policy:split({Branches,[d]},0,S),
     #{a := {A,2},b := {B,1},c := {C,1}}=Groups,
-    ?assertEqual(3,length(lists:usort([A,B,C]))),
-    Split=Start#{groups => Groups,contact => {undefined,1000,split},
-                 peers := #{a => true,b => true,c => true,x => A,y => B}},
-    ?assert(swarm_neighbours:allows_callback(z,A,Split,999)),
-    ?assertNot(swarm_neighbours:allows_callback(z,B,Split,999)),
-    ?assert(swarm_neighbours:allows_callback(y,B,Split,999)),
-    ?assertNot(swarm_neighbours:allows_callback(c,A,Split,999)),
-    ?assertNot(swarm_neighbours:allows_callback(z,A,Split#{peers := #{x => A,y => A}},999)),
-    ?assert(swarm_neighbours:allows_callback(z,B,Split,1000)),
-    ?assertNot(swarm_neighbours:allows_callback(z,stale,Split,1000)),
-    ?assertEqual(none,swarm_neighbours:initial_groups(S#{searched := true})),
-    ?assertEqual(none,swarm_neighbours:initial_groups(S#{target := 4})),
-    ?assertEqual(none,swarm_neighbours:initial_groups(S#{startup := Start#{queue := [a,b]}})).
+
+    #{startup := Split}=swarm_neighbour_policy:candidate(y,B,900,
+        S#{startup := Window#{peers := #{a => true,b => true,c => true,x => A}}}),
+    ?assertEqual({undefined,1000,split},maps:get(contact,Split)),
+    ?assert(swarm_neighbour_policy:allows_callback(z,C,Split,999)),
+    ?assert(swarm_neighbour_policy:allows_callback(z,A,Split,999)),
+    ?assertNot(swarm_neighbour_policy:allows_callback(z,B,Split,999)),
+    ?assert(swarm_neighbour_policy:allows_callback(y,B,Split,999)),
+    ?assertNot(swarm_neighbour_policy:allows_callback(c,A,Split,999)),
+    ?assertNot(swarm_neighbour_policy:allows_callback(z,A,Split#{peers := #{x => A,y => A}},999)),
+    ?assert(swarm_neighbour_policy:allows_callback(z,B,Split,1000)),
+    ?assertNot(swarm_neighbour_policy:allows_callback(z,stale,Split,1000)),
+    ?assertEqual(none,swarm_neighbour_policy:initial_groups(0,S#{searched := true})),
+    ?assertEqual(none,swarm_neighbour_policy:initial_groups(0,S#{target := 4})),
+    ?assertEqual(none,swarm_neighbour_policy:initial_groups(0,S#{startup := Start#{queue := [a,b]}})).
 
 crossed_requests_share_capacity_test() ->
     S=(fixture(<<"A">>))#{startup := #{requested => #{<<"B">> => true},ready => []}},
@@ -107,3 +113,28 @@ repair_only_when_below_target_test() ->
     {One,offer}=swarm_neighbour_policy:path_down(<<"A">>,S),
     {Empty,search}=swarm_neighbour_policy:path_down(<<"B">>,One),
     ?assertEqual({Empty,offer},swarm_neighbour_policy:path_down(<<"B">>,Empty)).
+
+probe_deadlines_and_reuse_test() ->
+    Blocked=fun(P) -> P=:=blocked end,
+    Down=fun(_) -> false end,
+    S=swarm_neighbour_policy:start(join,0,(fixture(a))#{target := 3,primary := primary,
+        receptions := #{other => true,primary => true}}),
+    {Looking,{lookup,primary}}=swarm_neighbour_policy:advance(0,Blocked,Down,S),
+    ?assertEqual({Looking,wait},swarm_neighbour_policy:advance(1,Blocked,Down,Looking)),
+    #{startup := Start}=Looking,
+    Listed=swarm_neighbour_policy:contacts([a,blocked,b,b,c],10,Looking#{startup := Start#{lookup := undefined}}),
+    {Probing,{probe,b}}=swarm_neighbour_policy:advance(10,Blocked,Down,Listed),
+    {Collecting,{introduce,join}}=swarm_neighbour_policy:path_up(b,100,Probing),
+    Progress=swarm_neighbour_policy:candidate(d,join,500,Collecting),
+    ?assertEqual({Progress,wait},swarm_neighbour_policy:advance(1499,Blocked,Down,Progress)),
+    {Next,{probe,c}}=swarm_neighbour_policy:advance(1500,Blocked,Down,Progress),
+    {Again,{probe,b}}=swarm_neighbour_policy:advance(2500,Blocked,Down,Next),
+    ?assertEqual({Again,finish},swarm_neighbour_policy:advance(20000,Blocked,Down,Again)).
+
+retry_delay_test() ->
+    S=swarm_neighbour_policy:start(join,0,(fixture(a))#{target := 2,retry_ms := 40000}),
+    {#{retry_ms := 60000},{retry,40000}}=swarm_neighbour_policy:finish(20000,[],S),
+    #{startup := Start}=S,
+    Alone=S#{active := #{},startup := Start#{tried := [gone]}},
+    ?assertMatch({#{retry_ms := 40000},{retry,0}},swarm_neighbour_policy:finish(20000,[],Alone)),
+    ?assertMatch({_,stop},swarm_neighbour_policy:finish(20000,[],S#{target := 1})).

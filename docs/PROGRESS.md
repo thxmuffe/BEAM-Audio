@@ -1,5 +1,16 @@
 # Current implementation and validation
 
+## Neighbour policy, step 1b
+
+Moved candidate ordering, branch quotas, search progression, slot offers,
+failed-contact history and retry decisions into `swarm_neighbour_policy`.
+The Session supplies time, IDs and link observations and executes the actions.
+Wire formats, supervision and the current search algorithm remain in place.
+
+All 24 focused neighbour and join tests passed. The dependency check found
+no upward calls across 187 modules. No multi-Device regression or performance
+comparison was run. Full event replay is the next step.
+
 ## Neighbour policy, step 1a
 
 Extracted capacity checks, reservation release and the choice of repair

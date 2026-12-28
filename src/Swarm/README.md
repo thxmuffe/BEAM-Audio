@@ -26,10 +26,17 @@ native bridges. The local web service has its own rebar3 project.
 | `monitoring/` | Network inspection, counters, summaries and crash notices |
 | `api/` | Device command catalogue, dispatch and chat command interface |
 
-[Neighbour policy](session/swarm_neighbour_policy.erl) makes pure decisions
-about capacity, reservations and lost paths. [Neighbour management](session/swarm_neighbours.erl)
-checks exclusions and link availability and executes the decisions in the
-Session process. A lost probe advances the current search. Loss of an
+[Neighbour policy](session/swarm_neighbour_policy.erl) decides which
+contacts to try, when to advance a search, how to reserve slots and when
+to retry. It takes monotonic milliseconds and caller-supplied checks for
+exclusions and connectivity. [Neighbour management](session/swarm_neighbours.erl)
+generates search IDs, queries Reception, probes links, sends introductions,
+sets timers and publishes changes in the existing Session process.
+
+The first search at the default target can probe three roots together.
+Their callback quotas are 2, 1 and 1 for a fixed second. Progress extends
+individual probes only. The overall search deadline stays at 20 seconds.
+A lost probe advances the current search. Loss of an
 accepted neighbour below target starts repair if no search is running.
 The default target is seven, with room for incoming requests up to fourteen
 active and reserved slots combined.

@@ -4,35 +4,17 @@
 -export([default_target/0,target/0,initial/0,info/2,introduction/3,callback/4,neighbour/4,refresh/1,encounter/2,forget/2,
          discovery_status/1,search_status/1,known/1,contacts/1]).
 
--ifdef(TEST).
--export([queue_order/3,initial_groups/1,allows_callback/4]).
--endif.
-
--define(SEARCH_MS,20000).
-%% Initial branch quotas and subsequent individual probes share this window.
--define(CONTACT_MS,1000).
+-define(POLICY,swarm_neighbour_policy).
 -define(RETRY_REQUEST_MS,1000).
--define(CONTACTS,8).
-%% A Device below its target retries with bounded backoff; one with no
-%% neighbour searches again at once (one more Reception call) while there are
-%% other Devices.
--define(RETRY_MIN_MS,5000).
--define(RETRY_MAX_MS,60000).
-%% Devices this one has dealt with, most recent first.
 -define(ENCOUNTERED,64).
-%% A contact that did not connect during a search is tried last by the next
-%% searches for ten minutes, so that live contacts are not kept waiting behind
-%% Devices that have left. Reception can still name departed Devices.
--define(FAILED_MS,600000).
--define(FAILED_MAX,256).
 
 default_target() -> 7.
 
-target() -> min(?CONTACTS,max(1,swarm_settings:app(neighbour_target,default_target()))).
+target() -> ?POLICY:target(swarm_settings:app(neighbour_target,default_target())).
 
 initial() ->
     #{encountered => [],contacts => [],failed => #{},active => #{},present => [],receptions => #{},
-      startup => waiting,searched => false,retry_ms => ?RETRY_MIN_MS,retry => undefined,
+      startup => waiting,searched => false,retry_ms => ?POLICY:retry_min(),retry => undefined,
       target => target()}.
 
 %% The signed author is a Reception address in this Session. The response
@@ -44,10 +26,10 @@ introduction(Peer,Search,#{active := Active}=S) ->
 callback(Peer,Search,Value,#{startup := #{until := Until}=Start,active := Active}=S) ->
     Now=now_ms(),
     case Now<Until andalso not is_map_key(Peer,Active) andalso
-            allows_callback(Peer,Search,Start,Now) andalso not swarm_exclusions:blocked(Peer) of
+            ?POLICY:allows_callback(Peer,Search,Start,Now) andalso not swarm_exclusions:blocked(Peer) of
         true ->
             swarm_direct_path:setup(Peer,Value,reception),
-            Next=add_candidate(Peer,S,Start,Search),
+            Next=?POLICY:candidate(Peer,Search,now_ms(),S),
             case swarm_direct_path:connected(Peer) of true -> ready(Peer,Next); false -> Next end;
         false -> S
     end;
@@ -89,7 +71,7 @@ info({departed,Peer},S) ->
     swarm_direct_path:close(Peer),
     info({path_down,Peer},S);
 info({path_down,Peer},S) ->
-    {Released,Action}=swarm_neighbour_policy:path_down(Peer,S),
+    {Released,Action}=?POLICY:path_down(Peer,S),
     Next=refresh(Released),
     {noreply,case Action of
         advance -> advance(offer_neighbours(Next));
@@ -98,100 +80,38 @@ info({path_down,Peer},S) ->
     end};
 info(_,S) -> {noreply,S}.
 
-%% One admission ID per search. Initial introductions can have separate IDs.
-%% Progress extends sequential probes only. The initial split has a fixed deadline.
 search(S) ->
-    Join=swarm_hex:random(16),Now=now_ms(),
-    Start=#{join => Join,until => Now+?SEARCH_MS,contact => undefined,queue => [],
-            lookup => undefined,asked => [],tried => [],peers => #{},ready => [],requested => #{}},
+    Join=swarm_hex:random(16),
+    Next=?POLICY:start(Join,now_ms(),S),
     schedule_tick(Join),
-    advance(S#{startup := Start,retry := undefined}).
+    advance(Next).
 
 schedule_tick(Join) -> erlang:send_after(?RETRY_REQUEST_MS,self(),{search_tick,Join}).
 
-advance(#{startup := #{until := Until}=Start,active := Active,target := Target}=S) ->
-    Now=now_ms(),
-    case Now>=Until orelse map_size(Active)>=Target of
-        true -> finish_startup(S);
-        false -> next_contact(maps:get(contact,Start),Now,S)
-    end;
-advance(S) -> S.
-
-next_contact({_,Until,_},Now,S) when Now<Until -> S;
-next_contact({_,_,split},Now,#{startup := #{join := Join,queue := [],tried := Roots}=Start}=S) ->
-    %% No spare Reception contact. Ask one live root again without quotas.
-    case [P || P <- Roots,swarm_direct_path:connected(P)] of
-        [Peer|_] -> swarm_gossip:introduce(Peer,Join),
-                    S#{startup := Start#{contact := {Peer,Now+?CONTACT_MS,collecting}}};
-        [] -> select_contact(Now,S#{startup := Start#{contact := undefined}})
-    end;
-next_contact(_,Now,#{startup := Start}=S) ->
-    select_contact(Now,S#{startup := Start#{contact := undefined}}).
-
-%% When the search ends, close the attempts that never became neighbours or
-%% candidates. A contact may independently have become an accepted neighbour
-%% or sent a callback while we were probing it. Keep those paths.
-close_unused_probes(#{startup := #{tried := Tried,peers := Peers},active := Active}) ->
-    [swarm_direct_path:close(Peer) || Peer <- Tried,not is_map_key(Peer,Active),not is_map_key(Peer,Peers)],ok;
-close_unused_probes(_) -> ok.
-
-select_contact(Now,#{startup := #{queue := [Peer|Rest],tried := Tried}=Start,active := Active}=S) ->
-    Next=S#{startup := Start#{queue := Rest}},
-    case maps:is_key(Peer,Active) orelse swarm_exclusions:blocked(Peer) of
-        true -> select_contact(Now,Next);
-        false ->
-            Probing=Next#{startup := Start#{queue := Rest,tried := add_once(Peer,Tried),contact := {Peer,Now+?CONTACT_MS,probing}}},
-            probe(Peer,Probing)
-    end;
-%% One Reception call per search names up to eight contacts; the joining
-%% load is then carried by Devices, not Reception. Out of contacts, try the
-%% same ones again, one a second, until the target is reached.
-select_contact(_,#{startup := #{lookup := undefined,asked := []}}=S) -> lookup_contacts(S);
-select_contact(Now,#{startup := #{lookup := undefined,named := [_|_]=Named}=Start,active := Active}=S) ->
-    case [P || P <- Named,not is_map_key(P,Active),not swarm_exclusions:blocked(P)] of
-        [] -> S;
-        Again -> select_contact(Now,S#{startup := Start#{queue := Again}})
-    end;
-select_contact(_,S) -> S.
-
-lookup_contacts(#{startup := #{join := Join,asked := Asked}=Start,cap := Cap,
-                  primary := Primary,receptions := Receptions}=S) ->
-    URLs=[Primary|lists:delete(Primary,maps:keys(Receptions))],
-    case [U || U <- URLs,is_map_key(U,Receptions),not lists:member(U,Asked)] of
-        [URL|_] ->
+advance(S) ->
+    case ?POLICY:advance(now_ms(),fun swarm_exclusions:blocked/1,fun swarm_direct_path:connected/1,S) of
+        {Next,wait} -> Next;
+        {Next,finish} -> finish_startup(Next);
+        {Next,{probe,Peer}} -> probe(Peer,Next);
+        {Next,{introduce,Peer,Join}} -> swarm_gossip:introduce(Peer,Join),Next;
+        {#{startup := #{join := Join},cap := Cap}=Next,{lookup,URL}} ->
             Self=self(),
             swarm_session_scope:spawn(fun() -> Self ! {search_contacts,Join,URL,swarm_reception:lookup(URL,Cap)} end),
-            S#{startup := Start#{lookup := URL,asked := [URL|Asked]}};
-        [] -> S
+            Next
     end.
 
-contact_list({ok,Owners},#{id := Id,contacts := Contacts,active := Active,startup := #{tried := Tried}=Start}=S) ->
+contact_list({ok,Owners},#{id := Id}=S) ->
     Candidates=[P || P <- Owners,P=/=Id,swarm_hex:valid(P,64),not swarm_exclusions:blocked(P)],
-    Failed=maps:get(failed,S,#{}),Now=now_ms(),
-    Fresh=[P || P <- Candidates,not is_map_key(P,Active),not lists:member(P,Tried)],
-    Queue=queue_order(lists:uniq(Fresh),Failed,Now),
-    Next=S#{contacts := lists:sublist(Candidates++(Contacts--Candidates),?CONTACTS),
-            startup := Start#{queue := Queue,named => lists:sublist(Candidates,?CONTACTS)}},
-    start_contacts(swarm_session:publish(Next),Now);
-contact_list(_,S) -> advance(S).
-
-%% Only diversify the first join at the default target. Reserve one place
-%% per root and take the first 2, 1 and 1 distinct callbacks respectively.
-initial_groups(#{searched := false,target := 7,active := Active,
-                 startup := #{tried := [],queue := [A,B,C|Rest]}}) when map_size(Active)=:=0 ->
-    {[A,B,C],Rest,#{A => {swarm_hex:random(16),2},B => {swarm_hex:random(16),1},C => {swarm_hex:random(16),1}}};
-initial_groups(_) -> none.
-
-start_contacts(#{startup := #{until := Until}=Start}=S,Now) when Now<Until ->
-    case initial_groups(S) of
-        none -> advance(S);
-        {Roots,Rest,Groups} ->
-            Deadline=Now+?CONTACT_MS,
-            Split=Start#{queue := Rest,tried := Roots,groups => Groups,
-                         contact := {undefined,Deadline,split}},
-            lists:foldl(fun probe/2,S#{startup := Split},Roots)
+    Now=now_ms(),
+    Next=swarm_session:publish(?POLICY:contacts(Candidates,Now,S)),
+    case ?POLICY:initial_groups(Now,Next) of
+        {Roots,Rest} ->
+            Branches=[{P,{swarm_hex:random(16),Limit}} || {P,Limit} <- Roots],
+            Split=?POLICY:split({Branches,Rest},Now,Next),
+            lists:foldl(fun({Peer,_},Acc) -> probe(Peer,Acc) end,Split,Roots);
+        _ -> advance(Next)
     end;
-start_contacts(S,_) -> advance(S).
+contact_list(_,S) -> advance(S).
 
 probe(Peer,S) ->
     case swarm_direct_path:connected(Peer) of
@@ -201,64 +121,20 @@ probe(Peer,S) ->
             S
     end.
 
-%% After one ordinary contact interval any branch can fill vacancies.
-allows_callback(Peer,Search,#{join := Join,peers := Peers}=Start,Now) ->
-    Groups=maps:get(groups,Start,#{}),
-    case maps:get(contact,Start,undefined) of
-        {_,Deadline,split} when Now<Deadline ->
-            not is_map_key(Peer,Groups) andalso
-            lists:any(fun({Id,Limit}) ->
-                Id=:=Search andalso (is_map_key(Peer,Peers) orelse
-                    length([ok || Branch <- maps:values(Peers),Branch=:=Id])<Limit)
-            end,maps:values(Groups));
-        _ ->
-            (Search=:=Join orelse lists:keymember(Search,1,maps:values(Groups))) andalso
-                (is_map_key(Peer,Peers) orelse map_size(Peers)<?CONTACTS)
+path_up(Peer,S) ->
+    case ?POLICY:path_up(Peer,now_ms(),S) of
+        {Next,wait} -> Next;
+        {Next,finish} -> finish_startup(Next);
+        {Next,ready} -> ready(Peer,Next);
+        {Next,{introduce,Id}} -> swarm_gossip:introduce(Peer,Id),ready(Peer,Next)
     end.
 
-path_up(Peer,#{startup := #{join := Join,until := Until,contact := {Peer,_,probing}}=Start}=S) ->
-    Now=now_ms(),
-    case Now<Until of
-        true ->
-            swarm_gossip:introduce(Peer,Join),
-            ready(Peer,add_candidate(Peer,S,Start#{contact := {Peer,Now+?CONTACT_MS,collecting}}));
-        false -> finish_startup(S)
-    end;
-path_up(Peer,#{startup := #{peers := Peers}}=S) when is_map_key(Peer,Peers) ->
-    ready(Peer,S);
-path_up(Peer,#{startup := #{join := Join,until := Until,tried := Tried}=Start}=S) ->
-    case now_ms()<Until andalso lists:member(Peer,Tried) of
-        true ->
-            {Id,_}=maps:get(Peer,maps:get(groups,Start,#{}),{Join,0}),
-            swarm_gossip:introduce(Peer,Id),
-            ready(Peer,add_candidate(Peer,S,Start));
-        false -> S
-    end;
-path_up(_,S) -> S.
+ready(Peer,S) -> offer_neighbours(?POLICY:ready(Peer,S)).
 
-add_candidate(Peer,S,Start) -> add_candidate(Peer,S,Start,true).
-add_candidate(Peer,S,#{peers := Peers}=Start,_) when is_map_key(Peer,Peers) ->
-    S#{startup := Start};
-add_candidate(Peer,S,#{peers := Peers}=Start,Branch) ->
-    S#{startup := extend_contact(Start#{peers := Peers#{Peer => Branch}})}.
-
-extend_contact(#{contact := {Peer,_,collecting}}=Start) -> Start#{contact := {Peer,now_ms()+?CONTACT_MS,collecting}};
-extend_contact(Start) -> Start.
-
-ready(Peer,#{startup := #{ready := Ready}=Start}=S) ->
-    offer_neighbours(S#{startup := Start#{ready := add_once(Peer,Ready)}}).
-
-offer_neighbours(#{startup := #{join := Join,ready := Ready,requested := Requested,until := Until}=Start,
-                   target := Target,active := Active}=S) ->
-    Slots = Target-map_size(Active)-map_size(Requested),
-    case now_ms()<Until andalso Slots>0 of
-        true ->
-            Peers = lists:sublist([P || P <- Ready,not maps:is_key(P,Active),not maps:is_key(P,Requested),
-                                       swarm_direct_path:connected(P)],Slots),
-            [swarm_gossip:neighbour(P,Join,request) || P <- Peers],
-            S#{startup := Start#{ready := Ready--Peers,requested := maps:merge(Requested,maps:from_keys(Peers,true))}};
-        false -> S
-    end;
+offer_neighbours(#{startup := #{join := Join}}=S) ->
+    {Next,Peers}=?POLICY:offer(now_ms(),fun swarm_direct_path:connected/1,S),
+    [swarm_gossip:neighbour(P,Join,request) || P <- Peers],
+    Next;
 offer_neighbours(S) -> S.
 
 %% An outbound request reserves a slot until it is answered or the startup
@@ -277,12 +153,12 @@ neighbour(Peer,Join,Decision,#{startup := #{join := Join,requested := Requested,
         when is_map_key(Peer,Requested) ->
     case now_ms()<Until andalso Decision=:= accepted andalso swarm_direct_path:connected(Peer) of
         true -> accept_neighbour(Peer,S);
-        false -> offer_neighbours(swarm_neighbour_policy:release(Peer,S))
+        false -> offer_neighbours(?POLICY:release(Peer,S))
     end;
 neighbour(_,_,_,S) -> S.
 
 available(Peer,S) ->
-    not swarm_exclusions:blocked(Peer) andalso swarm_neighbour_policy:available(Peer,S).
+    not swarm_exclusions:blocked(Peer) andalso ?POLICY:available(Peer,S).
 
 accept_neighbour(Peer,#{active := Active,target := Target,session := Session}=S) ->
     case maps:is_key(Peer,Active) of
@@ -290,35 +166,26 @@ accept_neighbour(Peer,#{active := Active,target := Target,session := Session}=S)
         false ->
             swarm_direct_path:activate(Peer),
             swarm_sessions:remember_peer(Session,Peer),
-            Next = swarm_neighbour_policy:release(Peer,encounter(Peer,S#{active := Active#{Peer => true},retry_ms := ?RETRY_MIN_MS})),
-            Ready = refresh(progress(Next)),
+            Next = ?POLICY:release(Peer,encounter(Peer,S#{active := Active#{Peer => true},retry_ms := ?POLICY:retry_min()})),
+            Ready = refresh(?POLICY:progress(now_ms(),Next)),
             case map_size(Active)+1>=Target of
                 true -> finish_startup(Ready);
                 false -> offer_neighbours(Ready)
             end
     end.
 
-progress(#{startup := Start}=S) when is_map(Start) -> S#{startup := extend_contact(Start)};
-progress(S) -> S.
-
-finish_startup(#{startup := #{tried := Tried},active := Active,contacts := Contacts,target := Target,retry_ms := Delay}=S0) ->
-    close_unused_probes(S0),
-    S=remember_failed(S0),
-    Summary=#{contacts => length(Contacts),attempts => length(Tried),
-              connected_contacts => length([P || P <- Tried,swarm_direct_path:connected(P)]),
-              accepted => map_size(Active)},
-    Done=S#{startup := done,startup_result => Summary,searched := true},
-    case map_size(Active)<Target of
-        true when map_size(Active)=:=0,Tried=/=[] ->
-            %% Alone, though other Devices exist: search again at once.
+finish_startup(#{startup := #{tried := Tried}}=S) ->
+    [swarm_direct_path:close(P) || P <- ?POLICY:unused(S)],
+    Connected=[P || P <- Tried,swarm_direct_path:connected(P)],
+    case ?POLICY:finish(now_ms(),Connected,S) of
+        {Done,stop} -> Done;
+        {Done,{retry,Delay}} ->
             Ref=make_ref(),
-            self() ! {search_again,Ref},
-            Done#{retry := Ref};
-        true ->
-            Ref=make_ref(),
-            erlang:send_after(Delay,self(),{search_again,Ref}),
-            Done#{retry := Ref,retry_ms := min(?RETRY_MAX_MS,2*Delay)};
-        false -> Done
+            case Delay of
+                0 -> self() ! {search_again,Ref};
+                _ -> erlang:send_after(Delay,self(),{search_again,Ref})
+            end,
+            Done#{retry := Ref}
     end;
 finish_startup(S) -> S.
 
@@ -341,25 +208,6 @@ search_status(#{active := Active,target := Target,startup := Startup}=S) ->
             true -> backoff;false -> idle end}
     end.
 
-%% The contacts of this search that never became a neighbour or candidate.
-remember_failed(#{startup := #{tried := Tried,peers := Peers},active := Active}=S) ->
-    Now=now_ms(),
-    Old=maps:filter(fun(_,Until) -> Until>Now end,maps:get(failed,S,#{})),
-    New=lists:foldl(fun(Peer,Acc) -> Acc#{Peer => Now+?FAILED_MS} end,Old,
-        [Peer || Peer <- Tried,not is_map_key(Peer,Active),not is_map_key(Peer,Peers),not swarm_direct_path:connected(Peer)]),
-    S#{failed => case map_size(New)>?FAILED_MAX of
-        true -> maps:from_list(lists:sublist(lists:reverse(lists:keysort(2,maps:to_list(New))),?FAILED_MAX));
-        false -> New
-    end};
-remember_failed(S) -> S.
-
-%% Contacts that failed recently go last, in the order Reception named them.
-queue_order(Peers,Failed,Now) ->
-    {Bad,Good}=lists:partition(fun(P) -> maps:get(P,Failed,0)>Now end,Peers),
-    Good++Bad.
-
-add_once(Peer,Peers) ->
-    case lists:member(Peer,Peers) of true -> Peers;false -> Peers++[Peer] end.
 encounter(Peer,#{encountered := Seen}=S) ->
     S#{encountered := lists:sublist([Peer|lists:delete(Peer,Seen)],?ENCOUNTERED)}.
 

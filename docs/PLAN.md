@@ -21,10 +21,10 @@ native audio and OTP supervision order as the baseline.
    - **1a. Done.** Extract admission capacity, reservations and the
      choice of repair after path loss. Test crossed requests, restoration
      after replacement, lost probes and duplicate disconnects.
-   - **1b. Next.** Separate candidate selection and search progression from
+   - **1b. Done.** Separate candidate selection and search progression from
      Reception lookup, probes, introductions and retries. Preserve initial
      branch quotas, deadlines, failed-contact ordering and backoff.
-   - **1c.** Replay join, departure and recovery events against the existing
+   - **1c. Next.** Replay join, departure and recovery events against the existing
      policy without live sockets. Keep admission distinct from link health.
 2. **Link interface.** Separate discovery from signalling. Put ExICE behind
    connect, close, send, status and link events. Preserve the fast send path,
