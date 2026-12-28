@@ -126,6 +126,35 @@ AIR delay on the live checklist. If it persists, measure click, bridge
 acknowledgement and capture confirmation separately.
 
 
+## Idea: a background service and one audio server
+
+Owner's idea, 2026-12-28. Not started; recent changes are tested in deployment first.
+
+A background process of the OS hosts the BEAM Audio Device (or AVOIN). A second
+process runs the audio engine as an audio server. Both sleep when inactive. A
+computer then normally has one BEAM VM and one audio server, also with several
+Devices in a shared VM. The app window becomes a client of the service.
+
+Today each Device has its own engine process, which serves all its Sessions. In a
+shared VM Devices are silent and have no engine. Windows has a
+[host process](../src/Audio/native/audio_engine/adapters/Windows/process_host.cpp)
+that starts on demand and exits after 5 s without use. It only launches the engines,
+one per Device, so that capture can exclude them all. On iOS the engine runs
+inside the app.
+
+What it could give: audio for many Devices on one computer, one owner of the
+hardware and its timing, and [playback that survives an app update](old-stuff/2026-12-27/PLAN.md#os-audio-driver-and-shared-engine).
+
+To settle before building:
+- Isolation. One crash would silence every Device on the computer. Separate engines
+  were [chosen](DESIGN.md) so that one Device can be updated while another plays.
+- How the server keeps apart each Device's keys, streams, volume and capture.
+- Which service each OS allows, how it wakes, and who holds the microphone and
+  system audio permissions. iOS and Android may not allow a separate process.
+- How a new version of the app or service takes over running streams.
+
+A first step could be macOS: one engine process serving two Devices of a shared VM.
+
 ## Further core work
 
 Keep clock and presentation policy, calibration, stream selection and native

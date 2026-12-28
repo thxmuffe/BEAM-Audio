@@ -5527,7 +5527,8 @@ read, and up to 1,370 processes waited for `code_server`. Both ways now call
 - Checks: 757 core and 44 AVOIN EUnit tests. The load passes at 128 Devices (40 s a step), 256
   (60 s, three of three) and 512 (90 s, one run). The failure at 256 was seen once, so its absence
   is likely, not proven.
-- Not solved: 1000 Devices. All join in 208 s, but after 180 s more only 496 had answered the
-  graph request, so `regress-test` fails there.
-  The CPU was not full then. A Device dropped up to 9,887 queued gossip messages and up to 10,658
-  expired (`gossip_scheduling`), so the queue's pace is the first suspect, untested.
+- 1000 Devices pass every step at 180 s, two of two. They join in about 190 s. The gossip queue now
+  takes 16 messages every 5 ms instead of 4. At 4 the Monitor dropped 9,887 messages and 10,658
+  expired, and 496 of 1001 Devices reported.
+- Limits: these Devices are silent and share one VM on one Mac. Playing audio on many Devices and
+  real networks are not covered.
