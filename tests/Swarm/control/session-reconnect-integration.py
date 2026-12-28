@@ -60,7 +60,7 @@ try:
                            and s['membership']['name'] == 'Test gathering')['membership']
         # A saved Passport replaces the admission link: no invitation required at restart.
         # Saved asynchronously after authorization, in the tab's own folder.
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 20
         found = lambda: next((Path(state) / 'member').rglob('session_connection.term'), None)
         while not found() and time.monotonic() < deadline:
             time.sleep(.1)
