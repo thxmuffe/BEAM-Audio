@@ -132,7 +132,7 @@ validate(Call,Method,Params,Spec) ->
     Missing=[N || {N,_,required,_} <- Spec,not is_map_key(N,Params)],
     Read=fun(P) ->
         Request=with_id(Method,P#{<<"method">> => Method}),
-        reply(Method,ba_sessions:request(in_session(Call,Request)))
+        reply(Method,swarm_sessions:request(in_session(Call,Request)))
     end,
     case {Unknown,Missing} of
         {[],[]} when Method=:=<<"inspect">>,is_map_key(<<"log">>,Params) ->
@@ -147,7 +147,7 @@ in_session(#{<<"session">> := Session},R) when is_binary(Session) -> R#{<<"sessi
 in_session(_,R) -> R.
 
 %% audio_control replies are matched to their request by id.
-with_id(<<"audio_control">>,R) -> R#{<<"request_id">> => ba_hex:random(8)};
+with_id(<<"audio_control">>,R) -> R#{<<"request_id">> => swarm_hex:random(8)};
 with_id(_,R) -> R.
 
 %% The command's own result. Every reply also carries the whole snapshot,

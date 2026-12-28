@@ -21,13 +21,13 @@ extensions() ->
 
 %% A test owns this fresh directory. Leave the normal Device's files alone.
 start_clean(Directory) ->
-    case whereis(ba_device_sup) of
+    case whereis(swarm_device_sup) of
         undefined ->
             case file:make_dir(Directory) of
                 ok ->
                     ok=file:change_mode(Directory,8#700),
                     {ok,_}=application:ensure_all_started(crypto),
-                    Seed=binary_to_list(ba_hex:random(32)),
+                    Seed=binary_to_list(swarm_hex:random(32)),
                     true=os:putenv("BA_STATE_DIR",filename:absname(Directory)),
                     true=os:putenv("BA_IDENTITY_SEED",Seed),
                     start();
@@ -47,9 +47,9 @@ start(Options) ->
     end.
 
 apply_consent(Consent) when map_size(Consent)=:=0 -> ok;
-apply_consent(Consent) -> ba_device_config:change(Consent,#{}).
+apply_consent(Consent) -> swarm_device_config:change(Consent,#{}).
 
 start_session(undefined) -> #{};
 start_session(#{<<"method">> := Method}=Command)
         when Method=:= <<"create_session">>;Method=:= <<"join_session">> ->
-    ba_sessions:request(Command).
+    swarm_sessions:request(Command).

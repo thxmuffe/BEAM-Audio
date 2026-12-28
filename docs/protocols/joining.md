@@ -3,8 +3,8 @@
 How a Device with an invitation link becomes a member and finds its
 neighbours. Message layers and keys are in [PROTOCOLS.md](../PROTOCOLS.md).
 Code: [swarm_join](../../src/Swarm/session/swarm_join.erl),
-[ba_session](../../src/Swarm/session/ba_session.erl),
-[ba_neighbours](../../src/Swarm/session/ba_neighbours.erl),
+[swarm_session](../../src/Swarm/session/swarm_session.erl),
+[swarm_neighbours](../../src/Swarm/session/swarm_neighbours.erl),
 [swarm_direct_path](../../src/Swarm/network/swarm_direct_path.erl).
 
 ## What a Device needs
@@ -15,7 +15,7 @@ own join certificate, and every record it writes carries it.
 
 ## Steps
 
-1. **Start** (`ba_join`). The Device checks the link, derives the keys
+1. **Start** (`swarm_join`). The Device checks the link, derives the keys
    and becomes `authorized` in that Session. Nothing is sent yet.
 2. **Ask Reception for contacts.** One lookup per search names up to 8
    Devices that are in the mailbox now. Reception sees the mailbox, never

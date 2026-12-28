@@ -6,7 +6,7 @@
 -export([start_link/0,install/1,controller/0,request/1,event/1,results/3]).
 
 start_link() ->
-    [ba_gossip:promise(<<"calibrates">>,true) || ba_calibration_player:can_play()],
+    [swarm_gossip:promise(<<"calibrates">>,true) || ba_calibration_player:can_play()],
     case controller() of
         none -> ignore;
         Controller -> Controller:start_link()
@@ -18,11 +18,11 @@ controller() -> application:get_env(ba_device,calibration_controller,none).
 %% be open before the application starts, so they get their controller now.
 install(Module) ->
     ok=application:set_env(ba_device,calibration_controller,Module),
-    [_=supervisor:restart_child(Sup,?MODULE) || Sup <- ba_session_scope:all(ba_session_device_sup)],
+    [_=supervisor:restart_child(Sup,?MODULE) || Sup <- swarm_session_scope:all(ba_session_device_sup)],
     ok.
 
 request(Command) ->
-    case ba_session_scope:whereis(?MODULE) of
+    case swarm_session_scope:whereis(?MODULE) of
         undefined -> unavailable(Command);
         Pid -> gen_server:call(Pid,Command,8000)
     end.
@@ -32,7 +32,7 @@ unavailable(_) -> {error,<<"This build can play calibration sounds but cannot st
 
 event(Event) ->
     case Event of {record,_,_,Value} -> ba_calibration_player:hush(Value);_ -> ok end,
-    case ba_session_scope:whereis(?MODULE) of
+    case swarm_session_scope:whereis(?MODULE) of
         undefined -> playback(Event);
         Pid -> gen_server:cast(Pid,Event)
     end.
@@ -45,7 +45,7 @@ results(Round,Map,Offsets) ->
       applied => ba_session_alignment:settings()}.
 
 read_local() ->
-    Home=ba_settings:env("HOME",ba_settings:env("USERPROFILE","")),
+    Home=swarm_settings:env("HOME",swarm_settings:env("USERPROFILE","")),
     case file:read_file(filename:join([Home,".beamaudio","calibration.json"])) of
         {ok,B} -> try json:decode(B) catch _:_ -> null end;
         _ -> null

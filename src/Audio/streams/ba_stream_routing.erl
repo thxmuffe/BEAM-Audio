@@ -221,7 +221,7 @@ inputs({Origin,Key,Inc}=Publication,Ssrc,Inputs,S)
         when is_integer(Ssrc),Ssrc>=0,Ssrc=<16#ffffffff,is_map(Inputs),map_size(Inputs)=<32 ->
     Feeds=maps:get(feeds,S,#{}),
     Targets=[{Peer,Source} || {Peer,Source,_} <- maps:values(Inputs)],
-    Valid=ba_hex:valid(Origin,64) andalso ba_hex:valid(Inc,32) andalso valid_source_key(Key)
+    Valid=swarm_hex:valid(Origin,64) andalso swarm_hex:valid(Inc,32) andalso valid_source_key(Key)
         andalso (is_map_key(Publication,Feeds) orelse map_size(Feeds)<16)
         andalso length(lists:usort(Targets))=:=map_size(Inputs)
         andalso lists:all(fun valid_input/1,maps:to_list(Inputs)),
@@ -240,7 +240,7 @@ inputs({Origin,Key,Inc}=Publication,Ssrc,Inputs,S)
 inputs(_,_,_,_) -> error.
 
 valid_input({Conn,{Peer,Key,Attempt}}) when is_integer(Conn),Conn>0,Conn=<16#ffffffff ->
-    ba_hex:valid(Peer,64) andalso valid_source_key(Key) andalso ba_hex:valid(Attempt,32);
+    swarm_hex:valid(Peer,64) andalso valid_source_key(Key) andalso swarm_hex:valid(Attempt,32);
 valid_input(_) -> false.
 valid_source_key(Key) -> is_binary(Key) andalso byte_size(Key)>0 andalso byte_size(Key)=<161.
 
@@ -279,7 +279,7 @@ send_feed_actions(Actions,#{ssrc := Ssrc}) ->
 
 neighbours() ->
     case membership() of {ok,#{neighbours := Ns}} -> Ns;_ -> [] end.
-membership() -> try ba_session:current() catch exit:_ -> {error,unavailable} end.
+membership() -> try swarm_session:current() catch exit:_ -> {error,unavailable} end.
 now_ms() -> erlang:monotonic_time(millisecond).
 
 %% ---- Feeds: seek and feed through neighbours ---------------------------------
@@ -362,7 +362,7 @@ refresh_feed_paths(#{self_id := Self,subscriptions := Subs,sources := Sources}=S
     Old=maps:get(local_paths,S,#{}),
     Changed=[{Pub,Path} || {Pub,Path} <- maps:to_list(Current),maps:get(Pub,Old,[]) =/= Path],
     lists:foldl(fun({{_,Key,Inc}=Pub,Path},Acc) ->
-        [send_feed(Peer,Pub,ba_hex:random(16),Path) || {{Peer,K},#{listen := #{<<"incarnation">> := I}}} <-
+        [send_feed(Peer,Pub,swarm_hex:random(16),Path) || {{Peer,K},#{listen := #{<<"incarnation">> := I}}} <-
             maps:to_list(maps:get(providers,Acc,#{})),K=:=ba_stream_format:wire(Key,Inc),I=:=Inc],
         notify_seekers(Pub,Path,Acc)
     end,S#{local_paths => Current},Changed);
@@ -387,7 +387,7 @@ ensure_search({Origin,_,_}=Pub,Neighbours,S) ->
             Unsent=[P || P <- Pending,lists:member(P,Peers)]++((Peers--Pending)--maps:get(sent,R)),
             case {Unsent,Peers,maps:get(retry,R,Now)} of
                 {[],[_|_],At} when is_integer(NextAt),At=<Now ->
-                    Search=ba_hex:random(16),
+                    Search=swarm_hex:random(16),
                     Next=put_search(Pub,Search,0,Peers,S),
                     remember_search(Search,Next);
                 {[],[],_} ->
@@ -396,7 +396,7 @@ ensure_search({Origin,_,_}=Pub,Neighbours,S) ->
             end;
         _ when Peers=:=[] -> S;
         _ ->
-            Search=ba_hex:random(16),
+            Search=swarm_hex:random(16),
             put_search(Pub,Search,0,Peers,remember_search(Search,S))
     end.
 
@@ -418,7 +418,7 @@ send_due_seeks(#{searches := Searches,subscriptions := Subs}=S,Now) ->
                         ba_stream_history:event(seek,find_feed,#{peer => Peer,origin => Origin,incarnation => Inc,search => Search,
                             depth => Depth,max_depth => ?MAX_SEARCH_DEPTH,interval_ms => ?SEEK_INTERVAL_MS,
                             retry_ms => ?SEARCH_RETRY_MS}),
-                        ba_gossip:direct(Peer,<<"seek:",(ba_stream_format:wire(Key,Inc))/binary>>,ba_stream_format:seek(Origin,Inc,Search,Depth),
+                        swarm_gossip:direct(Peer,<<"seek:",(ba_stream_format:wire(Key,Inc))/binary>>,ba_stream_format:seek(Origin,Inc,Search,Depth),
                             {{Origin,Key,Inc},Ref}),
                         %% Pace from processing, so a busy gossip mailbox cannot release a burst.
                         maps:remove(retry,R#{pending := Rest,sent := [Peer|Sent],next := {awaiting,Ref}});
@@ -565,14 +565,14 @@ promote_alternate(Id,S) ->
 standby_down(Id,Peer,Reason,S) ->
     Paths=maps:get(standbys,S,#{}),
     Path=maps:get({Id,Peer},Paths,#{}),
-    ba_stream_history:path(standby_down,ba_diagnostics:reason(Reason),Path,#{peer => Peer}),
+    ba_stream_history:path(standby_down,swarm_diagnostics:reason(Reason),Path,#{peer => Peer}),
     Remaining=maps:remove({Id,Peer},Paths),
     retry_path(Id,Peer,after_exit(Id,Peer,Reason,S#{standbys => Remaining})).
 
 %% The playing connection's worker stopped: a standby takes over if there is
 %% one; otherwise the subscription waits to open again.
 connection_down(Id,R,Reason,S) ->
-    Failure = ba_diagnostics:reason(Reason),
+    Failure = swarm_diagnostics:reason(Reason),
     ba_stream_history:path(primary_down,Failure,R,#{}),
     Upstream=ba_stream_builder:upstream(R),
     Available=after_exit(Id,Upstream,Reason,S),
@@ -585,7 +585,7 @@ connection_down(Id,R,Reason,S) ->
         %% The stream stopped without the publisher closing it.
         _ ->
             ba_stream_builder:kept(R,false),
-            ba_stream_builder:put_sub(Id,Closed#{error => Failure},ba_diagnostics:count(Failure,Available))
+            ba_stream_builder:put_sub(Id,Closed#{error => Failure},swarm_diagnostics:count(Failure,Available))
     end.
 
 %% A standby opened: it becomes the playing connection if the subscription
@@ -641,7 +641,7 @@ restore_one(Id,#{subscriptions := Items}=S) ->
                 {ok,#{session := Session}} ->
                     case ba_stream_builder:backend_missing(D) of
                         true -> ba_stream_builder:put_sub(Id,R#{state := waiting_for_backend,error => ba_stream_builder:missing_backend_reason(D),retry_at := now_ms()+1000},S);
-                        false -> open(Id,R#{source => Key,incarnation => Inc,descriptor => D,source_paused => Paused,attempt => ba_hex:random(16)},S)
+                        false -> open(Id,R#{source => Key,incarnation => Inc,descriptor => D,source_paused => Paused,attempt => swarm_hex:random(16)},S)
                     end;
                 _ -> S
             end;
@@ -686,7 +686,7 @@ retry_path(Id,Peer,S) ->
             S#{path_retry => Retry#{{Id,Peer} => true}}
     end.
 clock_ready(S) ->
-    Module = ba_settings:app(audio_clock_adapter,ba_clock),
+    Module = swarm_settings:app(audio_clock_adapter,swarm_clock),
     try ba_subscription:clock_ready(Module:status(),maps:get(resume_after,S)) catch _:_ -> false end.
 alternate_path(Id,S) ->
     Paths=[{Peer,R} || {{Sub,Peer},R} <- maps:to_list(maps:get(standbys,S,#{})),Sub=:=Id],

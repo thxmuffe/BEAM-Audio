@@ -114,9 +114,9 @@ forwarding_routes_follow_each_provider_test() ->
 %% The listener's network changed: the new connection may use a relay at once,
 %% and the old one stays until the new one connects.
 network_change_offers_a_relay_at_once_test() ->
-    Owned=[T || T <- [ba_turn,ba_turn_need],ets:whereis(T)=:=undefined],
+    Owned=[T || T <- [swarm_turn,swarm_turn_need],ets:whereis(T)=:=undefined],
     [ets:new(T,[named_table,public,set]) || T <- Owned],
-    ok=ba_reception_sup:turn(<<"test">>,[#{host => <<"turn.invalid">>,port => 3478,username => <<"u">>,
+    ok=swarm_reception_sup:turn(<<"test">>,[#{host => <<"turn.invalid">>,port => 3478,username => <<"u">>,
         password => <<"p">>,expires => erlang:system_time(second)+600}]),
     try
         S=(provider())#{role := receiver,conn => 42,interfaces => [gone]},
@@ -125,6 +125,6 @@ network_change_offers_a_relay_at_once_test() ->
         [#{op := connect,conn := New,turn := Turn}]=[C || #{op := connect}=C <- commands()],
         ?assertEqual([[<<"turn.invalid">>,3478,<<"u">>,<<"p">>]],Turn)
     after
-        ets:delete(ba_turn,<<"test">>),ets:delete(ba_turn_need,<<"PEER">>),
+        ets:delete(swarm_turn,<<"test">>),ets:delete(swarm_turn_need,<<"PEER">>),
         [ets:delete(T) || T <- Owned]
     end.

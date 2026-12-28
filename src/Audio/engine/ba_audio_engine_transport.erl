@@ -9,12 +9,12 @@
 %% An extension advertises a short-lived endpoint in its private App Group.
 %% A stale file after a crash must not select a dead engine on the next launch.
 target() ->
-    App=case {ba_settings:env("BA_AUDIO_ENGINE_SOCKET"),ba_settings:env("BA_AUDIO_ENGINE_PORT")} of
+    App=case {swarm_settings:env("BA_AUDIO_ENGINE_SOCKET"),swarm_settings:env("BA_AUDIO_ENGINE_PORT")} of
         {false,false} -> program;
         {false,Text} -> {loopback,list_to_integer(Text)};
         {File,_} -> {local,File}
     end,
-    case ba_settings:env("BA_AUDIO_ENGINE_BROADCAST_ENDPOINT") of
+    case swarm_settings:env("BA_AUDIO_ENGINE_BROADCAST_ENDPOINT") of
         false -> App;
         Path ->
             case file:read_file(Path) of
@@ -40,7 +40,7 @@ connect(program,Opts) ->
         "engine-crash-"++os:getpid()++"-"++integer_to_list(erlang:unique_integer([positive]))++".txt"),
     ok=filelib:ensure_dir(Crash),
     Exe=maps:get(executable,Opts),
-    Output=maps:get(output,Opts,ba_settings:app(audio_output,device)),
+    Output=maps:get(output,Opts,swarm_settings:app(audio_output,device)),
     true=lists:member(Output,[device,null]),
     Args=["--crash-file",Crash,"--output",atom_to_list(Output)]++case os:type() of
         {win32,_} -> ["--parent-pid",os:getpid()];_ -> []
@@ -57,20 +57,20 @@ connect(program,Opts) ->
     PortOptions=[{packet,4},binary,exit_status,use_stdio,hide,{args,ProgramArgs}]++
         case os:type() of
             {win32,_} ->
-                Mode=case ba_settings:app(windows_system_capture) of
+                Mode=case swarm_settings:app(windows_system_capture) of
                     {ok,Configured} -> Configured;
-                    undefined -> ba_settings:env("BA_WINDOWS_SYSTEM_CAPTURE")
+                    undefined -> swarm_settings:env("BA_WINDOWS_SYSTEM_CAPTURE")
                 end,
                 windows_capture_environment(Mode);
             _ -> []
         end,
     {program,open_port({spawn_executable,Program},PortOptions),Crash};
-connect({loopback,Port},_) -> socket(Port,ba_settings:env("BA_AUDIO_ENGINE_CRASH_FILE"));
+connect({loopback,Port},_) -> socket(Port,swarm_settings:env("BA_AUDIO_ENGINE_CRASH_FILE"));
 %% A socket file in the app's private folder: on Android every app can reach 127.0.0.1.
 connect({local,File},_) ->
     {ok,Socket}=gen_tcp:connect({local,File},0,[local,binary,{packet,4},{active,true}],2000),
-    {loopback,Socket,ba_settings:env("BA_AUDIO_ENGINE_CRASH_FILE")};
-connect({broadcast,Port,_,_},_) -> socket(Port,ba_settings:env("BA_AUDIO_ENGINE_BROADCAST_CRASH_FILE")).
+    {loopback,Socket,swarm_settings:env("BA_AUDIO_ENGINE_CRASH_FILE")};
+connect({broadcast,Port,_,_},_) -> socket(Port,swarm_settings:env("BA_AUDIO_ENGINE_BROADCAST_CRASH_FILE")).
 
 windows_capture_environment(false) -> [];
 windows_capture_environment(process) -> [{env,[{"BA_WINDOWS_SYSTEM_CAPTURE","process"}]}];

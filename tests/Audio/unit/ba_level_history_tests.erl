@@ -16,9 +16,9 @@ range_test() ->
     Q=#{<<"read">> => <<"levels">>,<<"from_ms">> => 2,<<"to_ms">> => 50},
     ok=ba_inspection:valid_read(Q),
     P=ba_level_history:page(H,2,50),
-    Wire=ba_cose:encode(#{<<"ok">> => P}),
+    Wire=swarm_cose:encode(#{<<"ok">> => P}),
     ?assertEqual(true,byte_size(Wire)=<720*32 orelse byte_size(Wire)),
-    {ok,#{<<"more">> := true,<<"samples">> := Rows}}=ba_inspection:check_reply(Q,ba_cose:decode(Wire)),
+    {ok,#{<<"more">> := true,<<"samples">> := Rows}}=ba_inspection:check_reply(Q,swarm_cose:decode(Wire)),
     ?assertEqual(lists:seq(2,49),[T || #{<<"at_ms">> := T} <- Rows]),
     ?assertMatch(#{<<"levels">> := #{<<"speaker">> := #{<<"limit_cdb">> := -31,<<"volume_cdb">> := -4105,<<"endpoint_peak_db">> := -12.34,<<"output_ms">> := 700}}},hd(Rows)),
     ?assertMatch(#{<<"timing">> := #{<<"delay_ms">> := 57,<<"response_ms">> := 941}},hd(Rows)),
@@ -61,12 +61,12 @@ rolling_test() ->
 strict_diagnostics_test() ->
     ba_test_consent:with(#{inspect => false},fun() ->
         Q=#{<<"read">> => <<"levels">>,<<"from_ms">> => 0,<<"to_ms">> => 10},
-        ok=ba_device_config:preset(strict,#{}),
+        ok=swarm_device_config:preset(strict,#{}),
         %% No observer in this fixture. The request reached it without a prompt.
         ?assertEqual({error,unavailable},ba_inspection:answer_read(Q,<<"CLI">>)),
         ?assertEqual({error,waiting_for_approval},ba_inspection:answer_read(
             #{<<"read">> => <<"inspect">>,<<"log">> => <<"runtime.log">>,<<"offset">> => 0,<<"length">> => 32},<<"CLI">>)),
-        ok=ba_device_config:policy(inspect,no,#{}),
+        ok=swarm_device_config:policy(inspect,no,#{}),
         ?assertEqual({error,refused},ba_inspection:answer_read(Q,<<"CLI">>))
     end).
 

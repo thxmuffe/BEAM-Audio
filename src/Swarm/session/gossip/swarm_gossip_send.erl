@@ -1,7 +1,7 @@
-%% How a sealed gossip message reaches other Devices, for ba_gossip: to one
+%% How a sealed gossip message reaches other Devices, for swarm_gossip: to one
 %% neighbour, to all connected neighbours, through a neighbour that relays
 %% it, or through Reception when there is no direct path. Collection answers
-%% go back the way their request came. Sealing is ba_gossip_seal's; every
+%% go back the way their request came. Sealing is swarm_gossip_seal's; every
 %% send is counted (swarm_gossip_heard).
 -module(swarm_gossip_send).
 -export([forward_read/4,send_answer/5]).
@@ -29,7 +29,7 @@ counted_send({error,_}=Error,_,_) -> swarm_gossip_heard:count_send_error(),Error
 send_addressed(To,<<"answer:",_/binary>>=Topic,_,Packet,#{id := Author}=S) ->
     send_answer(To,Author,Topic,Packet,S);
 send_addressed(To,Topic,Value,Packet,S) ->
-    case ba_gossip_record:topic(Topic) of
+    case swarm_gossip_record:topic(Topic) of
         #{back := Requests} -> send_back(To,Requests,Value,Packet,S);
         _ -> send_target(To,control(Packet),S)
     end.
@@ -71,7 +71,7 @@ send_back(To,Requests,#{<<"expires_ms">> := Expires},Packet,#{context := #{sessi
 %% A question asked once is answered within its own deadline; a Watch is
 %% renewed, so its answers need not name the revision this Device holds.
 route(To,Session,Topic,Expires,Records) ->
-    #{subject := Kind}=Definition=ba_gossip_record:topic(Topic),
+    #{subject := Kind}=Definition=swarm_gossip_record:topic(Topic),
     Subject=case Kind of self -> To;session -> Session end,
     case {maps:find({To,Subject,Topic},Records),Definition} of
         {{ok,#{reply_via := Via,value := #{<<"expires_ms">> := Held}}},#{now_only := true}} when is_binary(Via) -> [Via || Held=:=Expires];
@@ -101,10 +101,10 @@ control(Packet) -> frame(control,Packet).
 -spec frame(frame_kind(),binary()) -> map().
 frame(Kind,Packet) -> #{<<"kind">> => atom_to_binary(Kind),<<"record">> => {bytes,Packet}}.
 send_record(Peer,Frame,S) -> send_datagram(Peer,seal(Frame,S)).
-seal(Payload,#{context := #{session := Session},envelope := Key}) -> ba_gossip_seal:seal(Key,Session,Payload).
+seal(Payload,#{context := #{session := Session},envelope := Key}) -> swarm_gossip_seal:seal(Key,Session,Payload).
 send_reception(To,Payload,S) ->
     Sealed=seal(Payload,S),
-    counted_send(ba_reception:send(To,<<"session_gossip">>,base64:encode(Sealed)),Sealed,To).
+    counted_send(swarm_reception:send(To,<<"session_gossip">>,base64:encode(Sealed)),Sealed,To).
 
 send_path(reception,Peer,Packet,S) -> send_setup(Peer,Packet,S);
 send_path(callback,Peer,Packet,S) ->

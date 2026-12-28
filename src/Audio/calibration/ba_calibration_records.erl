@@ -2,13 +2,13 @@
 %% hold, and who gets it. A Device rejects a record on a topic it does not know
 %% and does not pass it on, so these formats stay the same between builds.
 -module(ba_calibration_records).
--behaviour(ba_gossip_owners).
+-behaviour(swarm_gossip_owners).
 -export([gossip_topic/1,gossip_event/1,valid_placement/2,arrivals/1]).
 
-%% Its gossip record (ba_gossip_owners): one round's announcements, one hop,
+%% Its gossip record (swarm_gossip_owners): one round's announcements, one hop,
 %% short-lived; a round belongs to one neighbour group.
 gossip_topic(<<"calibrate:",Id/binary>>) ->
-    true=ba_hex:valid(Id,32),
+    true=swarm_hex:valid(Id,32),
     {calibration,neighbour_once,6000,fun valid_record/1};
 %% A Device with a speaker says so once. One without says nothing about
 %% calibration at all, and no starter waits for it.
@@ -26,7 +26,7 @@ gossip_event({delivered,#{author := A,topic := <<"calibrate:",Id/binary>>,value 
 gossip_event({delivered,#{topic := <<"loudness">>,value := #{<<"round">> := Id}}}) ->
     ba_calibration:event({loudness,Id});
 gossip_event({delivered,#{author := A,topic := <<"calibration_volume">>,value := #{<<"round">> := Id},revision := At}}) ->
-    case ba_session:published_status() of
+    case swarm_session:published_status() of
         #{id := A} -> ok;
         _ -> ba_calibration:event({began,Id,At})
     end;
@@ -35,7 +35,7 @@ gossip_event({delivered,#{author := A,topic := <<"calibration_volume">>,value :=
 gossip_event(_) -> ok.
 
 valid_volume(#{<<"round">> := Id,<<"volume">> := V}=R) when map_size(R)=:=2,is_integer(V),V>=1,V=<100 ->
-    true=ba_hex:valid(Id,32),ok.
+    true=swarm_hex:valid(Id,32),ok.
 
 valid_record(#{<<"detected">> := Good,<<"total">> := Total,<<"clipped">> := Clips,<<"arrivals">> := Arrivals}=V)
         when map_size(V)=:=4,is_integer(Good),Good>=0,is_integer(Total),Total>=Good,Total=<4096,
@@ -58,7 +58,7 @@ valid_record(#{<<"apply">> := true}=V) when map_size(V)=:=1 -> ok;
 valid_record(#{<<"members">> := _,<<"apply">> := false}=V) when map_size(V)=:=2 -> valid_record(maps:remove(<<"apply">>,V));
 valid_record(#{<<"members">> := _,<<"sound">> := <<"solfeggio">>}=V) -> valid_record(maps:remove(<<"sound">>,V));
 valid_record(#{<<"members">> := Members}=V) when map_size(V)=:=1,is_list(Members),Members=/=[],length(Members)=<8 ->
-    true=lists:all(fun(Id) -> ba_hex:valid(Id,64) end,Members),ok;
+    true=lists:all(fun(Id) -> swarm_hex:valid(Id,64) end,Members),ok;
 %% Bluetooth: a bit per output; absent from Devices before 2026-12-21.
 valid_record(#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M,<<"switch">> := W,<<"reach_mm">> := R}=V)
         when map_size(V)=:=5 orelse map_size(V)=:=6,is_integer(T),T>0,is_integer(N),N>=0,N=<16,is_integer(M),M>=0,M<(1 bsl N),
@@ -69,7 +69,7 @@ valid_record(#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M,<<"swit
     end,ok;
 valid_record(#{<<"start_ms">> := Start,<<"stack">> := Stack}=V)
         when map_size(V)=:=2,is_integer(Start),Start>0,is_list(Stack),Stack=/=[],length(Stack)=<8 ->
-    true=lists:all(fun([Id,N,M,W,R|B]) -> ba_hex:valid(Id,64) andalso is_integer(N) andalso N>=1 andalso N=<16
+    true=lists:all(fun([Id,N,M,W,R|B]) -> swarm_hex:valid(Id,64) andalso is_integer(N) andalso N>=1 andalso N=<16
                                          andalso is_integer(M) andalso M>=0 andalso M<(1 bsl N)
                                          andalso is_integer(W) andalso W>=0 andalso (W=:=0 orelse W<N)
                                          andalso is_integer(R) andalso R>=10 andalso R=<1000
@@ -81,7 +81,7 @@ valid_record(#{<<"start_ms">> := Start,<<"stack">> := Stack}=V)
 %% A Device's place in a round, and what its reference microphone heard.
 valid(#{<<"round">> := Id,<<"heard">> := B,<<"role">> := Role,<<"position">> := Position}=V)
         when map_size(V)=:=4,is_binary(B),byte_size(B)=<640,byte_size(B) rem 5=:=0 ->
-    true=ba_hex:valid(Id,32) andalso valid_placement(Role,Position),
+    true=swarm_hex:valid(Id,32) andalso valid_placement(Role,Position),
     true=lists:all(fun([Slot,Us,SNR]) -> Slot>=1 andalso Slot=<128 andalso abs(Us)<1200000 andalso SNR=<200 end,arrivals(V)),
     ok.
 arrivals(#{<<"heard">> := B}) -> [[Slot,Us,SNR] || <<Slot:8,Us:24/signed,SNR:8>> <= B].
@@ -93,6 +93,6 @@ valid_placement(Role,Position) ->
 
 valid_loudness(#{<<"round">> := Id,<<"levels">> := L,<<"volumes">> := V}=R)
         when map_size(R)=:=3,is_binary(L),byte_size(L)=<384,byte_size(L) rem 3=:=0,is_binary(V),byte_size(V)=<16 ->
-    true=ba_hex:valid(Id,32),
+    true=swarm_hex:valid(Id,32),
     true=lists:all(fun({S,Db}) -> S>=1 andalso S=<128 andalso abs(Db)=<3000 end,[{S,Db} || <<S:8,Db:16/signed>> <= L]),
     true=lists:all(fun(P) -> P=<100 orelse P=:=255 end,binary_to_list(V)),ok.

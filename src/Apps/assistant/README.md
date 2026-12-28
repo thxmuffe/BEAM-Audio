@@ -25,7 +25,7 @@ change Device state, including configuration, calibration and native audio
 test controls. Actions take effect on the selected Device. Results may
 include Device names, IDs, network information, timing and audio state.
 The `manual` command searches the installed source index. For example, ask
-`beamaudio /ai "How does ba_reception_sup:relay_needed/1 affect joining?"`.
+`beamaudio /ai "How does swarm_reception_sup:relay_needed/1 affect joining?"`.
 Search results include code references and comments. Inspect permissions
 apply. Runtime log summaries contain recognized error tags, relay failures,
 BEAM Audio module names and source locations from a bounded chunk. Raw logs, Session chat and invitation

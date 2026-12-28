@@ -3,7 +3,7 @@
 -export([start/1,configure_logger/0,start_link/0,start_link/3,init/1]).
 
 start(Reporter) ->
-    case ba_local_ip:configure() of
+    case swarm_local_ip:configure() of
         ok -> start_device(Reporter);
         {error,_}=Error -> Error
     end.
@@ -13,11 +13,11 @@ start_device(Reporter) ->
     %% Configure the platform before restoring participation.
     swarm_device_state:configure(),
     %% The application supplies the periodic summary.
-    ok=ba_trace:sink(fun ba_chat:incident/2),
-    ok=ba_trace:reporter(Reporter),
+    ok=swarm_trace:sink(fun swarm_chat:incident/2),
+    ok=swarm_trace:reporter(Reporter),
     case start_link() of
         {ok,_}=Started -> Started;
-        Error -> ba_trace:reset(),Error
+        Error -> swarm_trace:reset(),Error
     end.
 
 %% For every VM that starts ex_ice, before its first Device.
@@ -31,7 +31,7 @@ configure_logger() ->
     %% to 100 a second while a network is gone (Mac log, 2026-11-29). Info.
     logger:set_primary_config(level,info).
 
-start_link() -> supervisor:start_link({local, ba_device_sup}, ?MODULE, []).
+start_link() -> supervisor:start_link({local, swarm_device_sup}, ?MODULE, []).
 
 %% supervisor:start_child/2 returns the handle as extra start information.
 start_link(Name,Dir,Providers) ->
@@ -47,25 +47,25 @@ init({Parent,Ref,Name,Dir,Providers}) ->
     %% The host owns pg. Each Device owns its Session and Reception trees.
     tree(#{});
 init([]) ->
-    Children=ba_settings:component(runtime_children),
+    Children=swarm_settings:component(runtime_children),
     tree(#{
-        groups => [#{id => ba_permission_pg,start => {pg,start_link,[ba_permission_pg]}},
-                   #{id => ba_published_state,start => {pg,start_link,[ba_published_state]}}],
+        groups => [#{id => swarm_permission_pg,start => {pg,start_link,[swarm_permission_pg]}},
+                   #{id => swarm_published_state,start => {pg,start_link,[swarm_published_state]}}],
         after_reception => maps:get(after_reception,Children,[]),
-        runtime => [#{id => ba_stall,start => {swarm_stall,start_link,[]}}]}).
+        runtime => [#{id => swarm_stall,start => {swarm_stall,start_link,[]}}]}).
 
 tree(Children) ->
-    ok=ba_session_scope:init(),
+    ok=swarm_session_scope:init(),
     {ok,{#{strategy => rest_for_one,intensity => 5,period => 10},
-         [#{id => ba_settings,start => {ba_settings,start_link,[]}}]
+         [#{id => swarm_settings,start => {swarm_settings,start_link,[]}}]
          ++ maps:get(groups,Children,[]) ++
-         [#{id => ba_local_graph,start => {ba_local_graph,start_link,[]}},
-          #{id => ba_device_config,start => {ba_device_config,start_link,[]}},
+         [#{id => swarm_local_graph,start => {swarm_local_graph,start_link,[]}},
+          #{id => swarm_device_config,start => {swarm_device_config,start_link,[]}},
           #{id => swarm_saved_sessions,start => {swarm_saved_sessions,start_link,[]}},
-          #{id => ba_reception_sup,start => {ba_reception_sup,start_link,[]},type => supervisor,shutdown => infinity}]
+          #{id => swarm_reception_sup,start => {swarm_reception_sup,start_link,[]},type => supervisor,shutdown => infinity}]
          ++ maps:get(after_reception,Children,[]) ++
-         [#{id => ba_join_history,start => {ba_join_history,start_link,[]}},
-          #{id => ba_collection_limits,start => {ba_collection_limits,start_link,[]}},
-          #{id => ba_sessions_sup,start => {ba_sessions_sup,start_link,[swarm_device_api]},
+         [#{id => swarm_join_history,start => {swarm_join_history,start_link,[]}},
+          #{id => swarm_collection_limits,start => {swarm_collection_limits,start_link,[]}},
+          #{id => swarm_sessions_sup,start => {swarm_sessions_sup,start_link,[swarm_device_api]},
             type => supervisor,shutdown => infinity}]
          ++ maps:get(runtime,Children,[])}}.

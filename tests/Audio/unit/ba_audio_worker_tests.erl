@@ -3,9 +3,9 @@
 
 %% A waiting worker initializes once and sleeps until its input changes.
 only_reconciles_on_input_test() ->
-    {ok,Graph}=ba_local_graph:start_link(),
-    ok=ba_published_state:open(ba_membership_state),
-    ok=ba_published_state:publish(ba_membership_state,#{audio => {false,unavailable}}),
+    {ok,Graph}=swarm_local_graph:start_link(),
+    ok=swarm_published_state:open(swarm_membership_state),
+    ok=swarm_published_state:publish(swarm_membership_state,#{audio => {false,unavailable}}),
     try
         {ok,Worker}=ba_audio_worker:start_link(self()),
         try
@@ -24,8 +24,8 @@ jobs_end(Reason) ->
     Parent=self(),Scope= <<"test-audio-scope">>,
     {Owner,OwnerRef}=spawn_monitor(fun() ->
         process_flag(trap_exit,true),
-        ba_session_scope:run(Scope,fun() ->
-            Work=fun() -> Parent ! {started,self(),ba_session_scope:current()},receive never -> ok end end,
+        swarm_session_scope:run(Scope,fun() ->
+            Work=fun() -> Parent ! {started,self(),swarm_session_scope:current()},receive never -> ok end end,
             {Action,ARef}=ba_audio_worker:start_job(Work),
             {Confirm,CRef}=ba_audio_worker:start_job(Work),
             S=#{actions => #{speaker => #{pid => Action,monitor => ARef}},
@@ -65,7 +65,7 @@ observer_shutdown_joins_diagnostic_job_test() ->
     Parent=self(),
     {Owner,OwnerRef}=spawn_monitor(fun() ->
         process_flag(trap_exit,true),
-        {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() -> receive never -> ok end end),
+        {Pid,Ref}=swarm_session_scope:spawn_link_monitor(fun() -> receive never -> ok end end),
         Parent ! {diagnostic_job,self(),Pid},
         receive stop -> ba_audio_observer:terminate(normal,#{diagnostic_request => {Pid,Ref}}) end
     end),

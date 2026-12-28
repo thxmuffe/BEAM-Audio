@@ -21,7 +21,7 @@
 %%
 %% This side sends on a path only while its own agent is connected: ex_ice
 %% silently drops data in any other state, and a datagram arriving proves only
-%% that the neighbour's side works. A datagram is handed to ba_gossip.
+%% that the neighbour's side works. A datagram is handed to swarm_gossip.
 %%
 %% A path can carry introductions as soon as ICE connects. Only accepted
 %% neighbours carry the river. Pending paths and stuck reconnections expire.
@@ -34,7 +34,7 @@
 -export([answer/3,ice_servers/1,candidates/1,selected_route/1]).
 -endif.
 %% A path promise fits one datagram: at most this many candidates, and at
-%% most ?CANDIDATE_BYTES of them in all (ba_gossip checks the same).
+%% most ?CANDIDATE_BYTES of them in all (swarm_gossip checks the same).
 -define(CANDIDATES,8).
 -define(CANDIDATE_BYTES,640).
 %% The largest datagram that crosses networks without IP fragmentation.
@@ -43,7 +43,7 @@
 -define(MAX_PATHS,32).
 -define(ROUTE_REFRESH_MS,1000).
 
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 probe(Peer,Via) -> cast({probe,Peer,Via}).
 callback(Peer,Search) -> cast({callback,Peer,Search}).
@@ -61,20 +61,20 @@ send(Peer,Sealed) ->
         _ -> {error,no_path}
     catch error:badarg -> {error,no_path}  % no direct paths in this Session scope
     end.
-status() -> gen_server:call(ba_session_scope:ref(?MODULE),status).
+status() -> gen_server:call(swarm_session_scope:ref(?MODULE),status).
 %% Inspect's worker reads ICE itself; the path owner only supplies references.
 %% This adds no polling to the ordinary graph or packet handling.
 diagnostic_status() ->
-    case ba_session_scope:whereis(?MODULE) of
+    case swarm_session_scope:whereis(?MODULE) of
         undefined -> #{};
         Owner ->
             {View,Agents}=gen_server:call(Owner,diagnostic_agents,1000),
             lists:foldl(fun({Peer,Agent},V) ->
-                V#{Peer := (maps:get(Peer,V))#{ice => ba_ice_diagnostics:snapshot(Agent)}}
+                V#{Peer := (maps:get(Peer,V))#{ice => swarm_ice_diagnostics:snapshot(Agent)}}
             end,View,Agents)
     end.
 published_status() ->
-    ba_published_state:get(swarm_direct_path_state,[],#{}).
+    swarm_published_state:get(swarm_direct_path_state,[],#{}).
 %% Gossip reads the last route classification without waiting for ICE.
 route(Peer) ->
     try ets:lookup_element(table(),{route,Peer},2,unknown)
@@ -86,7 +86,7 @@ refresh_route(Peer,#{agent := Agent}=Path,Now) when not is_map_key(route_request
     case Now >= maps:get(route_refresh,Path,Now) of
         true ->
             Owner=self(),Ref=make_ref(),
-            ba_session_scope:spawn(fun() ->
+            swarm_session_scope:spawn(fun() ->
                 Route=try selected_route(sys:get_state(Agent,100)) catch exit:_ -> unknown end,
                 Owner ! {route_read,Peer,Ref,Route}
             end),
@@ -116,7 +116,7 @@ selected_route(#{ice_agent := #{selected_pair_id := Id,checklist := Pairs,
 selected_route(_) -> unknown.
 %% This Device's network path changed (the host saw it): every path is set up
 %% again at once, in every Session, instead of waiting for ICE to fail.
-network_changed() -> [gen_server:cast(P,network_changed) || P <- ba_session_scope:all(?MODULE)],ok.
+network_changed() -> [gen_server:cast(P,network_changed) || P <- swarm_session_scope:all(?MODULE)],ok.
 %% Accepted neighbours whose paths are up (local read).
 connected() ->
     try [P || {{neighbour,P},true} <- ets:match_object(table(),{{neighbour,'_'},true}),connected(P)]
@@ -126,7 +126,7 @@ connected(Peer) -> try ets:member(table(),Peer) catch error:badarg -> false end.
 %% A first connection or reconnection is already being set up; discovery
 %% should not start another probe on top of it. Reception carries setup.
 setting_up(Peer) -> try ets:member(table(),{setup,Peer}) catch error:badarg -> false end.
-cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
+cast(Message) -> gen_server:cast(swarm_session_scope:ref(?MODULE),Message).
 
 %% What a setup from a neighbour means for this side's path to it:
 %% take (set the remote credentials), restart or offer (controller only), or ignore.
@@ -144,17 +144,17 @@ answer(controlling,_,_) -> ignore.
 
 init([]) ->
     process_flag(trap_exit,true),
-    ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
-    _=ba_published_state:open(swarm_direct_path_state),
+    swarm_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
+    _=swarm_published_state:open(swarm_direct_path_state),
     notify_session(path_ready),
-    {ok,#{id => ba_authentication:device_id(),paths => #{},agents => #{}}}.
+    {ok,#{id => swarm_authentication:device_id(),paths => #{},agents => #{}}}.
 
 handle_cast(Request,S) -> publish_result(S,on_cast(Request,S)).
 handle_info(Message,S) -> publish_result(S,on_info(Message,S)).
 
 publish_result(#{paths := Previous},{noreply,#{paths := Paths}}=Result) when Previous=/=Paths ->
     View=path_view(Paths),
-    ok=ba_published_state:publish(swarm_direct_path_state,View,maps:map(fun(_,P) -> maps:get(state,P) end,View)),
+    ok=swarm_published_state:publish(swarm_direct_path_state,View,maps:map(fun(_,P) -> maps:get(state,P) end,View)),
     Result;
 publish_result(_,Result) -> Result.
 
@@ -225,7 +225,7 @@ on_info({timeout,Ref,{path_expired,Peer,Agent}},#{paths := Paths}=S) ->
         {ok,#{agent := Agent,expiry := Ref}=Path} ->
             logger:notice("Direct path to ~ts did not become a working neighbour before its setup deadline",[binary:part(Peer,0,min(12,byte_size(Peer)))]),
             log_setup(Peer,Path),
-            ba_reception_sup:relay_needed(Peer),
+            swarm_reception_sup:relay_needed(Peer),
             {noreply,close(Peer,S)};
         _ -> {noreply,S}
     end;
@@ -250,7 +250,7 @@ open(Peer,Via,#{paths := Paths,agents := Agents}=S) ->
     case maps:is_key(Peer,Paths) orelse map_size(Paths)>=?MAX_PATHS of
         true -> S;
         false ->
-            {ok,Agent}=ba_ice_agent:start_link([{role,role(Peer,S)},{ice_servers,ice_servers(Peer)}|ice_options()]),
+            {ok,Agent}=swarm_ice_agent:start_link([{role,role(Peer,S)},{ice_servers,ice_servers(Peer)}|ice_options()]),
             'Elixir.ExICE.ICEAgent':gather_candidates(Agent),
             ets:insert(table(),{{setup,Peer},true}),
             Path=arm_expiry(Peer,#{agent => Agent,state => gathering,candidates => [],received => 0,
@@ -267,7 +267,7 @@ close(Peer,#{paths := Paths,agents := Agents}=S,Notify) ->
             unlink(Agent),stop(Agent),
             ets:delete(table(),Peer),ets:delete(table(),{setup,Peer}),
             ets:delete(table(),{neighbour,Peer}),ets:delete(table(),{route,Peer}),
-            (ba_settings:component(network_events)):path_closed(Peer),
+            (swarm_settings:component(network_events)):path_closed(Peer),
             [notify_session({path_down,Peer}) || Notify],
             S#{paths := Rest,agents := maps:remove(Agent,Agents)};
         error -> S
@@ -276,7 +276,7 @@ close(Peer,#{paths := Paths,agents := Agents}=S,Notify) ->
 failed(Peer,S) ->
     logger:notice("Direct path to ~ts failed; river records skip this path",[binary:part(Peer,0,12)]),
     case maps:find(Peer,maps:get(paths,S)) of {ok,Path} -> log_setup(Peer,Path);error -> ok end,
-    ba_reception_sup:relay_needed(Peer),
+    swarm_reception_sup:relay_needed(Peer),
     close(Peer,S).
 
 %% Bounded setup facts survive in the ordinary CLI-readable log after close.
@@ -285,7 +285,7 @@ failed(Peer,S) ->
 %% that had no relay candidate from one whose checks never got an answer.
 log_setup(Peer,#{agent := Agent}=Path) ->
     logger:notice("Direct path setup to ~ts: ~ts",[binary:part(Peer,0,min(12,byte_size(Peer))),
-        json:encode((maps:get(Peer,path_view(#{Peer => Path})))#{ice => ba_ice_diagnostics:snapshot(Agent)})]).
+        json:encode((maps:get(Peer,path_view(#{Peer => Path})))#{ice => swarm_ice_diagnostics:snapshot(Agent)})]).
 
 %% The neighbour's credentials and candidates. An agent that already had remote
 %% credentials restarts (ex_ice) and gathers again, then answers.
@@ -307,7 +307,7 @@ remote(Peer,#{agent := Agent}=Path,#{<<"ufrag">> := U,<<"pwd">> := P,<<"candidat
 %% the servers it began with. As controller its credentials are a new offer;
 %% as controlled they answer nothing, so the controller offers again (answer/3).
 renew(Peer,#{neighbour := Neighbour}=Path,S) ->
-    [ba_reception_sup:relay_needed(Peer) || Neighbour],
+    [swarm_reception_sup:relay_needed(Peer) || Neighbour],
     %% Keep acceptance, but free the working-neighbour slot while reconnecting.
     [notify_session({path_down,Peer}) || Neighbour,maps:get(state,Path)=:=connected],
     #{paths := Paths}=Next=open(Peer,reception,close(Peer,S,false)),
@@ -343,7 +343,7 @@ unavailable(Peer,Path) ->
 promise(Peer,#{local := U,pwd := P,candidates := Cs}=Path) ->
     Numbered=maps:from_list([{integer_to_binary(N),C} || {N,C} <- lists:zip(lists:seq(1,length(Cs)),Cs)]),
     To=case maps:get(remote,Path,undefined) of {R,_} -> R;undefined -> null end,
-    (ba_settings:component(network_events)):path(Peer,#{<<"ufrag">> => U,<<"pwd">> => P,<<"candidates">> => Numbered,<<"to">> => To},maps:get(via,Path)).
+    (swarm_settings:component(network_events)):path(Peer,#{<<"ufrag">> => U,<<"pwd">> => P,<<"candidates">> => Numbered,<<"to">> => To},maps:get(via,Path)).
 
 %% Gathering ends with this side's promise. The agent may connect before
 %% that (the controlled side takes an offer while it still gathers), so it
@@ -377,7 +377,7 @@ event(Peer,{connection_state_change,_},#{state := connected}=Path,S) ->
     put_path(Peer,(unavailable(Peer,Path))#{state := checking},S);
 %% Data stays on the ICE datagram path.
 event(Peer,{data,Sealed},#{agent := Agent,state := State,received := N}=Path,S) ->
-    (ba_settings:component(network_events)):datagram(Peer,Sealed),
+    (swarm_settings:component(network_events)):datagram(Peer,Sealed),
     Next=case State of
         connected ->
             ets:insert(table(),{Peer,Agent}),
@@ -413,23 +413,23 @@ candidate_rank(C) ->
     {Rank,-Priority}.
 
 put_path(Peer,Path,#{paths := Paths}=S) -> S#{paths := Paths#{Peer => Path}}.
-notify_session(Message) -> (ba_settings:component(network_events)):notify_session(Message).
-greet(Peer) -> (ba_settings:component(network_events)):greet(Peer).
+notify_session(Message) -> (swarm_settings:component(network_events)):notify_session(Message).
+greet(Peer) -> (swarm_settings:component(network_events)):greet(Peer).
 
 ice_options() ->
-    Options=ba_settings:app(direct_ice_options,[]),
-    case ba_local_ip:address() of
+    Options=swarm_settings:app(direct_ice_options,[]),
+    case swarm_local_ip:address() of
         undefined -> Options;
-        _ -> [{if_discovery_module,ba_local_ip}|proplists:delete(if_discovery_module,Options)]
+        _ -> [{if_discovery_module,swarm_local_ip}|proplists:delete(if_discovery_module,Options)]
     end.
 
 %% The same STUN and TURN servers the audio engine uses (ba_stream_ice). A
 %% relay carries the path when the network allows no direct one; it is offered
-%% only when Peer needs it (ba_reception_sup:relay_needed/1).
+%% only when Peer needs it (swarm_reception_sup:relay_needed/1).
 ice_servers(Peer) ->
-    [#{urls => U} || U <- ba_settings:app(direct_stun_urls,[])]++
+    [#{urls => U} || U <- swarm_settings:app(direct_stun_urls,[])]++
     [#{urls => <<"turn:",(unicode:characters_to_binary(H))/binary,":",(integer_to_binary(P))/binary,"?transport=udp">>,
        username => U,credential => W}
-     || #{host := H,port := P,username := U,password := W} <- ba_reception_sup:turn_servers(Peer)].
+     || #{host := H,port := P,username := U,password := W} <- swarm_reception_sup:turn_servers(Peer)].
 
-table() -> ba_session_scope:table(?MODULE).
+table() -> swarm_session_scope:table(?MODULE).

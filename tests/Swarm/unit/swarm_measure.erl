@@ -7,16 +7,16 @@ run() ->
     N=500,
     io:format("~s",[erlang:system_info(system_version)]),
     {Pub,Key}=crypto:generate_key(eddsa,ed25519),
-    A=binary:encode_hex(Pub),C=ba_hex:random(32),Session=ba_hex:random(16),
-    {Inv,IK}=ba_authentication:invitation_key(ba_hex:random(16)),
-    Context=#{session => Session,invitation => Inv,join => ba_authentication:join(Session,A,IK)},
+    A=binary:encode_hex(Pub),C=swarm_hex:random(32),Session=swarm_hex:random(16),
+    {Inv,IK}=swarm_authentication:invitation_key(swarm_hex:random(16)),
+    Context=#{session => Session,invitation => Inv,join => swarm_authentication:join(Session,A,IK)},
     S=#{routes => undefined,records => #{},river_packets => #{},river_fp => #{},context => Context,
         envelope => crypto:strong_rand_bytes(32)},
     Options=[protected,set,{read_concurrency,true}],
-    Table=ets:new(ba_gossip,[named_table|Options]),
+    Table=ets:new(swarm_gossip,[named_table|Options]),
     Plain=ets:new(without_hop,Options),
     Base=ets:info(Table,memory),
-    true=register(ba_gossip,self()),
+    true=register(swarm_gossip,self()),
     {ok,Server}=swarm_reads:start_link(),
     Peer=swarm:peer(swarm:current(),C),
     Read=#{<<"read">> => <<"capabilities">>,<<"metrics">> => false},
@@ -37,16 +37,16 @@ run() ->
     undefined=ets:info(TableId),
     Idle=Second#{routes := undefined},
     [{K,#{topic := Topic}}|_]=maps:to_list(maps:get(records,Second)),
-    []=ba_gossip_table:records(Topic),
+    []=swarm_gossip_table:records(Topic),
     true=ets:member(Table,K),
     sample(idle,T,Server,Idle,Plain,Base),
-    ok=ba_requests:ask(C,ba_hex:random(16),Read),
+    ok=swarm_requests:ask(C,swarm_hex:random(16),Read),
     {Micros,Final}=timer:tc(fun() -> batch(1,A,Key,Plain,Idle) end),
     1=map_size(maps:get(records,Final)),1=ets:info(Table,size),
     io:format("next store incl signing, sealing, checking and cleanup ~p us~n",[Micros]),
     sample(next_store,T,Server,Final,Plain,Base),
     swarm_read_routes:close(maps:get(routes,Final)),
-    gen_server:stop(Server),unregister(ba_gossip),ets:delete(Table),ets:delete(Plain),ok.
+    gen_server:stop(Server),unregister(swarm_gossip),ets:delete(Table),ets:delete(Plain),ok.
 
 %% Capture the same casts the origin gossip server would sign. Model one
 %% relay's storage using verified records and the incoming peer as reply_via.
@@ -55,15 +55,15 @@ batch(N,A,Key,Plain,#{context := Ctx,envelope := Envelope}=S) ->
     {C,Topic,V}=receive {'$gen_cast',{make,To,Q,Value}} -> {To,Q,Value}
                 after 4000 -> error(missing_read) end,
     Now=erlang:system_time(millisecond),
-    P=ba_gossip_record:sign(Ctx,A,Key,{C,Topic,V},Now),
+    P=swarm_gossip_record:sign(Ctx,A,Key,{C,Topic,V},Now),
     Frame=swarm_gossip_send:control(P),
     Wire=swarm_gossip_send:seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(C)},
                                <<"message">> => Frame},S),
-    #{<<"message">> := #{<<"record">> := Packet}}=ba_gossip_seal:open(Envelope,maps:get(session,Ctx),Wire),
-    {ok,R}=ba_gossip_record:check(Packet,Ctx,Now),
+    #{<<"message">> := #{<<"record">> := Packet}}=swarm_gossip_seal:open(Envelope,maps:get(session,Ctx),Wire),
+    {ok,R}=swarm_gossip_record:check(Packet,Ctx,Now),
     K={maps:get(author,R),maps:get(subject,R),maps:get(topic,R)},Row=R#{packet => Packet},
     ets:insert(Plain,{K,Row}),
-    #{lifetime := Life}=ba_gossip_record:topic(Topic),
+    #{lifetime := Life}=swarm_gossip_record:topic(Topic),
     {accepted,Routes}=swarm_read_routes:accept(maps:get(routes,S),K,maps:get(revision,R)+Life,A,maps:get(<<"id">>,V)),
     {ok,A}=swarm_read_routes:lookup(Routes,K,Now),
     case map_size(maps:get(records,S)) of
@@ -72,7 +72,7 @@ batch(N,A,Key,Plain,#{context := Ctx,envelope := Envelope}=S) ->
               [byte_size(Packet),binary:referenced_byte_size(Packet),byte_size(Wire),byte_size(swarm_gossip_send:seal(Frame,S))]);
         _ -> ok
     end,
-    batch(N-1,A,Key,Plain,ba_gossip_table:store(K,Row#{reply_via => A},S#{routes := Routes})).
+    batch(N-1,A,Key,Plain,swarm_gossip_table:store(K,Row#{reply_via => A},S#{routes := Routes})).
 
 drain_routes(undefined,_) -> ok;
 drain_routes({_,Ref}=Routes,T) ->
@@ -94,7 +94,7 @@ sample(Stage,T,Server,#{records := Records,routes := Routes},Plain,Base) ->
     Size=fun(X) -> Word*erts_debug:size(X) end,
     io:format("~p ~p ms waiting ~p term ~p B live timers ~p monitors ~p workers ~p B records ~p ETS rows ~p delta ~p B~n",
         [Stage,Ms,map_size(W),Size(W),length([X || X <- Timers,erlang:read_timer(X)=/=false]),
-         length(Monitors),WorkerBytes,map_size(Records),ets:info(ba_gossip,size),(ets:info(ba_gossip,memory)-Base)*Word]),
+         length(Monitors),WorkerBytes,map_size(Records),ets:info(swarm_gossip,size),(ets:info(swarm_gossip,memory)-Base)*Word]),
     case Routes of
         undefined -> io:format("compact table released~n");
         {Table,_} -> io:format("compact rows ~p total ~p B~n",[ets:info(Table,size),ets:info(Table,memory)*Word])
@@ -104,7 +104,7 @@ sample(Stage,T,Server,#{records := Records,routes := Routes},Plain,Base) ->
             [{K,R}|_]=maps:to_list(Records),
             io:format("one row heap ~p B without hop ~p B ETS hop delta ~p B total~n",
                 [Size({K,R}),Size({K,maps:remove(reply_via,R)}),
-                 (ets:info(ba_gossip,memory)-ets:info(Plain,memory))*Word]);
+                 (ets:info(swarm_gossip,memory)-ets:info(Plain,memory))*Word]);
         _ -> ok
     end,
     {Workers,Timers}.
@@ -112,11 +112,11 @@ sample(Stage,T,Server,#{records := Records,routes := Routes},Plain,Base) ->
 %% Isolate the per-block lookup. Use fresh copies of the keys, as a decoded
 %% answer does, and alternate the order to reduce warm-up bias.
 lookup_cost() ->
-    A=ba_hex:random(32),C=ba_hex:random(32),Now=erlang:system_time(millisecond),
-    Keys=[{A,C,<<"request:",(ba_hex:random(16))/binary>>} || _ <- lists:seq(1,1000)],
+    A=swarm_hex:random(32),C=swarm_hex:random(32),Now=erlang:system_time(millisecond),
+    Keys=[{A,C,<<"request:",(swarm_hex:random(16))/binary>>} || _ <- lists:seq(1,1000)],
     Records=maps:from_keys(Keys,#{reply_via => A,revision => Now}),
     Routes=lists:foldl(fun({_,_,<<"request:",Id/binary>>}=K,Acc) ->
-        #{lifetime := Life}=ba_gossip_record:topic(element(3,K)),
+        #{lifetime := Life}=swarm_gossip_record:topic(element(3,K)),
         {accepted,Next}=swarm_read_routes:accept(Acc,K,Now+Life,A,Id),Next
     end,undefined,Keys),
     Queries=binary_to_term(term_to_binary(Keys)),

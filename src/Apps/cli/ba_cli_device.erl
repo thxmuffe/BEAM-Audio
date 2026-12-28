@@ -18,8 +18,8 @@ boot() ->
         %% The master settings the CLI build copied (src/Swarm/base/configuration/system.device.config).
         defaults(Root),
         os:putenv("BA_DEVICE_NAME",case maps:get(<<"observer">>,C,false) of
-            true -> ba_device_label:os_name();false -> case maps:is_key(<<"web">>,C) of
-                true -> ba_device_label:os_name();false -> binary_to_list(maps:get(<<"name">>,C)) end end),
+            true -> swarm_device_label:os_name();false -> case maps:is_key(<<"web">>,C) of
+                true -> swarm_device_label:os_name();false -> binary_to_list(maps:get(<<"name">>,C)) end end),
         %% The native audio engine is the only audio path: the core build's binary.
         case os:getenv("BA_AUDIO_ENGINE") of
             false -> os:putenv("BA_AUDIO_ENGINE",ba_audio_engine:program(filename:join(Root,"builds")));_ -> ok
@@ -43,13 +43,13 @@ boot() ->
             error -> ok
         end,
         Public=maps:without([<<"invitation">>],C),
-        Features=[automatic_response || ba_response_setting:controller()=/=undefined]++
+        Features=[automatic_response || swarm_response_setting:controller()=/=undefined]++
                  [calibration_rounds || ba_calibration:controller()=/=none],
         Config=Public#{features => Features,root => Root,dir => Dir,startup_error => maps:get(<<"error">>,Startup,null)},
-        {ok,_}=supervisor:start_child(ba_device_sup,swarm_cli_device:child_spec(Config)),
+        {ok,_}=supervisor:start_child(swarm_device_sup,swarm_cli_device:child_spec(Config)),
         %% Without its Device this runtime would only hold the web port, with no
         %% record left by which to stop it.
-        Device=monitor(process,ba_device_sup),
+        Device=monitor(process,swarm_device_sup),
         receive {'DOWN',Device,process,_,_} -> init:stop(1) end
     catch Class:Reason:Stack ->
         %% Do not print launch arguments, credentials or private key material.
@@ -72,7 +72,7 @@ startup_consent(#{<<"enabled">> := Enabled}) ->
       broadcast => lists:member(<<"broadcast">>,Enabled)}.
 startup_session(#{<<"mode">> := <<"idle">>}) -> undefined;
 startup_session(#{<<"mode">> := <<"create">>,<<"name">> := Name,<<"reception">> := Reception}) ->
-    Url=case Reception of null -> ba_invitation:default_reception();_ -> Reception end,
+    Url=case Reception of null -> swarm_invitation:default_reception();_ -> Reception end,
     #{<<"method">> => <<"create_session">>,<<"name">> => Name,<<"receptions">> => [Url]};
 startup_session(#{<<"mode">> := <<"join">>,<<"invitation">> := Link,<<"reception">> := Reception}) ->
     Request=#{<<"method">> => <<"join_session">>,<<"invitation">> => Link},

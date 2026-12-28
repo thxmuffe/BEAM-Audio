@@ -53,18 +53,18 @@ speaker_exception_test() ->
 %% without invoking the native engine or starting a network connection.
 approval_before_policy_change_test() ->
     ba_test_consent:with(#{},fun() ->
-        true=register(ba_gossip,self()),
+        true=register(swarm_gossip,self()),
         try
-            ok=ba_device_config:policy(config_requests,ask,#{}),
-            ok=ba_device_config:policy(inspect,no,#{}),
+            ok=swarm_device_config:policy(config_requests,ask,#{}),
+            ok=swarm_device_config:policy(inspect,no,#{}),
             Request=fun() ->
-                Id=ba_hex:random(16),
+                Id=swarm_hex:random(16),
                 Record=#{author => <<"host">>,topic => <<"config_request:approve">>,
                          revision => erlang:system_time(millisecond),
                          value => #{<<"id">> => Id,<<"value">> => [<<"inspection">>]}},
                 ok=swarm_config_request:gossip_event({delivered,Record}),
                 result(<<"waiting_for_approval">>),
-                ?assertEqual(no,ba_device_config:policy(inspect)),
+                ?assertEqual(no,swarm_device_config:policy(inspect)),
                 Id
             end,
             Declined=Request(),
@@ -74,8 +74,8 @@ approval_before_policy_change_test() ->
             Accepted=Request(),
             ok=swarm_config_request:answer(Accepted,true),
             result(<<"done">>),
-            ?assertEqual(always,ba_device_config:policy(inspect))
-        after unregister(ba_gossip) end
+            ?assertEqual(always,swarm_device_config:policy(inspect))
+        after unregister(swarm_gossip) end
     end).
 
 result(Expected) ->

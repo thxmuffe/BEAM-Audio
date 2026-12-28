@@ -7,7 +7,7 @@
 names() -> [<<"audio">>,<<"clock">> | swarm_measurement_sources:names()].
 
 value(<<"audio">>) ->
-    case ba_published_state:read(ba_audio_connection_stats) of
+    case swarm_published_state:read(ba_audio_connection_stats) of
         {ok,#{observed_at_ms := At,value := #{audio := Audio}}} ->
             #{observed_at_monotonic_ms => At,age_ms => max(0,erlang:monotonic_time(millisecond)-At),
               send => maps:get(captures,Audio,[]),'receive' => maps:get(speakers,Audio,[]),

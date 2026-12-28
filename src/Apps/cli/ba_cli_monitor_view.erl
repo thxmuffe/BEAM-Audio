@@ -179,7 +179,7 @@ row_privileges(#{<<"id">> := Id},Session) ->
     [<<"grant">> || lists:member(Id,maps:get(<<"grant_holders">>,Session,[]))].
 
 privilege_marks(Held) ->
-    case [Mark || {Privilege,Mark} <- [{grant,$+},{on_air,$♪},{ban,$⊘}],ba_privileges:has(Privilege,Held)] of
+    case [Mark || {Privilege,Mark} <- [{grant,$+},{on_air,$♪},{ban,$⊘}],swarm_privileges:has(Privilege,Held)] of
         [] -> [];
         Marks -> [$ |Marks]
     end.
@@ -380,7 +380,7 @@ device_label(Name) ->
             Parts=[Second|Rest],
             Web=[<<"Web">> || lists:member(<<"Web">>,Parts)],
             Last=lists:last(Parts),
-            Instance=case byte_size(Last)>=6 andalso byte_size(Last)=<16 andalso ba_hex:valid(Last,byte_size(Last)) of
+            Instance=case byte_size(Last)>=6 andalso byte_size(Last)=<16 andalso swarm_hex:valid(Last,byte_size(Last)) of
                 true -> Last;
                 false -> <<>>
             end,

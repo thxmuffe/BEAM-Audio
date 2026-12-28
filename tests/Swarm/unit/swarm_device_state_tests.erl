@@ -6,8 +6,8 @@ network_without_audio_workers_test() ->
     Reception=application:get_env(ba_device,default_reception_url),
     try
         application:set_env(ba_device,default_reception_url,<<"wss://example.invalid/reception">>),
-        os:putenv("BA_IDENTITY_SEED",binary_to_list(ba_hex:random(32))),
-        Self=ba_authentication:device_id(),Other=ba_hex:random(32),
+        os:putenv("BA_IDENTITY_SEED",binary_to_list(swarm_hex:random(32))),
+        Self=swarm_authentication:device_id(),Other=swarm_hex:random(32),
         Session=#{state => authorized,members => [Self,Other],participants => [Self]},
         Join=#{session => Session,connection => #{state => joined},broadcast => true},
         View=swarm_device_state:network(Join),

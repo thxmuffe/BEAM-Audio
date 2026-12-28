@@ -10,22 +10,22 @@ ice_server_names_reach_library_test() ->
     try
         application:set_env(ba_device,direct_stun_urls,[<<"stun:stun.example.invalid:19302">>]),
         Later=erlang:system_time(second)+600,
-        ok=ba_reception_sup:turn(<<"test">>,
+        ok=swarm_reception_sup:turn(<<"test">>,
             [#{host => <<"turn.example.invalid">>,port => 3478,username => <<"user">>,password => <<"secret">>,expires => Later},
              #{host => <<"old.example.invalid">>,port => 3478,username => <<"u">>,password => <<"p">>,expires => Later-1200}]),
         %% A relay is offered only to a Peer an earlier connection failed with.
         ?assertEqual([],maps:get(turn,ba_stream_ice:ice_config(<<"peer">>))),
-        ok=ba_reception_sup:relay_needed(<<"peer">>),
+        ok=swarm_reception_sup:relay_needed(<<"peer">>),
         ?assertEqual(#{stun => [<<"stun.example.invalid">>,19302],
             turn => [[<<"turn.example.invalid">>,3478,<<"user">>,<<"secret">>]]},ba_stream_ice:ice_config(<<"peer">>)),
         application:set_env(ba_device,direct_stun_urls,[<<"stun:stun.example.invalid">>]),
         ?assertEqual([<<"stun.example.invalid">>,3478],maps:get(stun,ba_stream_ice:ice_config(<<"peer">>))),
         application:set_env(ba_device,direct_stun_urls,[]),
-        ets:delete(ba_turn,<<"test">>),
+        ets:delete(swarm_turn,<<"test">>),
         ?assertEqual(#{stun => undefined,turn => []},ba_stream_ice:ice_config(<<"peer">>))
     after
-        ets:delete(ba_turn,<<"test">>),ets:delete(ba_turn_need,<<"peer">>),
-        [begin ets:delete(ba_turn),ets:delete(ba_turn_need) end || Owned],
+        ets:delete(swarm_turn,<<"test">>),ets:delete(swarm_turn_need,<<"peer">>),
+        [begin ets:delete(swarm_turn),ets:delete(swarm_turn_need) end || Owned],
         case Old of {ok,V} -> application:set_env(ba_device,direct_stun_urls,V);
             undefined -> application:unset_env(ba_device,direct_stun_urls) end
     end.
@@ -38,10 +38,10 @@ tunnels_are_not_part_of_the_network_test() ->
     ?assertEqual(ba_stream_ice:addresses(Lan),ba_stream_ice:addresses(Lan++[Tunnel])),
     ?assertEqual([],ba_stream_ice:addresses([{"en1",[{flags,[up,broadcast,multicast]},{addr,{10,0,0,2}}]}])).
 
-%% The table ba_reception_sup owns, or a temporary one when it is not running.
+%% The table swarm_reception_sup owns, or a temporary one when it is not running.
 turn_table() ->
-    case ets:whereis(ba_turn) of
-        undefined -> ets:new(ba_turn,[named_table,public,set]),ets:new(ba_turn_need,[named_table,public,set]),true;
+    case ets:whereis(swarm_turn) of
+        undefined -> ets:new(swarm_turn,[named_table,public,set]),ets:new(swarm_turn_need,[named_table,public,set]),true;
         _ -> false
     end.
 

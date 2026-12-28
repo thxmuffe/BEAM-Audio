@@ -42,25 +42,25 @@ view_stream_reads_published_state_test() ->
     end.
 
 view_stream_reads_with_owners_suspended() ->
-    #{sessions := [#{id := Id}|_]}=ba_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    #{sessions := [#{id := Id}|_]}=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
     Self=self(),
-    ok=sys:suspend(ba_sessions),
-    ok=sys:suspend(ba_device_config),
+    ok=sys:suspend(swarm_sessions),
+    ok=sys:suspend(swarm_device_config),
     Stream=spawn(fun() -> ba_view_stream:run(fun(Event) -> Self ! Event end) end),
     try
         ?assertMatch(#{<<"type">> := <<"sessions">>},await_view(<<"sessions">>)),
         ?assertMatch(#{<<"session_id">> := Id},await_view(<<"session">>)),
-        Current=ba_settings:get(mic_live,false),
-        ok=ba_settings:put(mic_live,not Current),
+        Current=swarm_settings:get(mic_live,false),
+        ok=swarm_settings:put(mic_live,not Current),
         ?assertMatch(#{<<"snapshot">> := #{<<"live">> := #{<<"microphone">> := Updated}}}
             when Updated=/=Current,await_view(<<"session">>)),
         %% Every measurement arrives, also when two come together.
-        ba_session_scope:run(Id,fun() -> [ba_published_state:notify(ba_delay_view,Ms) || Ms <- [41.5,300.0]] end),
+        swarm_session_scope:run(Id,fun() -> [swarm_published_state:notify(ba_delay_view,Ms) || Ms <- [41.5,300.0]] end),
         [?assertMatch(#{<<"session_id">> := Id,<<"ms">> := Ms},await_view(<<"delay">>)) || Ms <- [41.5,300.0]]
     after
         exit(Stream,kill),
-        sys:resume(ba_device_config),
-        sys:resume(ba_sessions)
+        sys:resume(swarm_device_config),
+        sys:resume(swarm_sessions)
     end.
 
 await_view(Type) ->

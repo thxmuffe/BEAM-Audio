@@ -30,7 +30,7 @@ payload(#{<<"kind">> := Kind}) when Kind=:= <<"digest">>;Kind=:= <<"offer">>;Kin
 payload(#{<<"kind">> := <<"relay">>,<<"message">> := Inner}) -> payload(Inner);
 payload(#{<<"kind">> := Kind,<<"record">> := Packet})
         when (Kind=:= <<"river">> orelse Kind=:= <<"control">>),is_binary(Packet),byte_size(Packet)=<1090 ->
-    try ba_cose:peek(Packet) of
+    try swarm_cose:peek(Packet) of
         #{<<"topic">> := T,<<"value">> := V} -> topic(T,V);
         _ -> immediate
     catch _:_ -> immediate end;

@@ -652,7 +652,7 @@ python3 tests/Swarm/control/gossip-load.py --devices 50 --seconds 30
 python3 tests/Swarm/control/gossip-load.py --devices 50 --seconds 30 --debug-off
 python3 tests/Swarm/control/gossip-load.py --devices 50 --seconds 45 --forwarding
 python3 tests/Swarm/control/gossip-load.py --devices 50 --seconds 45 --latency
-BA_GOSSIP_NODES=10000 rebar3 eunit --module=swarm_gossip_tests
+BA_GOSSIP_NODES=10000 rebar3 eunit --module=swarm_gossip_server_tests
 ```
 
 Each Python command runs the current CLI in one isolated Session with local
@@ -1072,7 +1072,7 @@ through later losses. Only accepted neighbours with working paths count.
 A target of seven means four and seven, even in a smaller Session.
 An unreached milestone is null. A falling count does not reset a timer.
 
-Use `ba_join_metrics:graph/1` with observations or whole join graphs.
+Use `swarm_join_metrics:graph/1` with observations or whole join graphs.
 It keeps overlapping observations once, then uses the latest observation
 per attempt for the summary. Each page summarises only its own contents.
 Combine the graphs before calculating totals across pages. Timing summaries
@@ -1233,7 +1233,7 @@ is a sound card without hardware: it has no `volume_cdb`, so its output level is
 unknown.
 
 `queues` tells how many records waited on each gossip lane (`device`, `chat`,
-`session`, `stream`, `graph`, `playback`) and at `ba_session` (`session_process`). About once
+`session`, `stream`, `graph`, `playback`) and at `swarm_session` (`session_process`). About once
 a second `machine` tells how busy the Device was. Shares are of the whole machine,
 all processors together; a missing key is unknown.
 
@@ -1551,13 +1551,13 @@ to each lab VM. A Device uses a master value for whatever it has not set itself
 and never writes it into its own file below.
 
 Every Device (CLI, web, Mac, iOS, Windows) keeps its settings in one plain-text
-file, `user.device.config` in its state directory, owned by `ba_settings`. It holds
+file, `user.device.config` in its state directory, owned by `swarm_settings`. It holds
 Erlang terms (`file:consult/1`) and may be edited by hand while the Device is
 stopped. Every change is written within 200 ms and atomically (temporary file,
 then rename), so after a crash the Device starts from the last saved settings. An
 unreadable file is kept as `user.device.config.broken` and the Device starts from
 defaults. Until 2026-12-28 the file was named `device.config`: a Device moves it to the new
-name when it starts. An older build does not read the new name. Every configuration read goes through `ba_settings`: the file may
+name when it starts. An older build does not read the new name. Every configuration read goes through `swarm_settings`: the file may
 override environment variables (`{environment,#{"BA_..." => "..."}}`) and ba_device
 application settings (`{runtime,#{key => value}}`). Secrets never go in it: the
 identity seed stays in its own private file. `output_delays` holds what each output

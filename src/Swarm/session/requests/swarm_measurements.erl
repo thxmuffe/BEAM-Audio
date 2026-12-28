@@ -16,7 +16,7 @@ read(Source,Name) ->
         reason => case is_atom(Reason) of true -> Reason;false -> unavailable end} end.
 
 request(R,Source) ->
-    case ba_requests:approve(inspect,<<"local">>) of
+    case swarm_requests:approve(inspect,<<"local">>) of
         ok -> action(maps:get(<<"action">>,R,<<"status">>),R,Source);
         Error -> Error
     end.
@@ -30,7 +30,7 @@ action(<<"start">>,R,Source) ->
             {error,iolist_to_binary([<<"Use interval_ms 1–60000 and sources "/utf8>>,Names,<<".">>])};
         true ->
             case ensure() of
-                {ok,P} -> gen_server:call(P,{start,ba_session_scope:current(),I,{Source,lists:usort(Sources)}});
+                {ok,P} -> gen_server:call(P,{start,swarm_session_scope:current(),I,{Source,lists:usort(Sources)}});
                 Error -> Error
             end
     end;
@@ -48,7 +48,7 @@ action(_,_,_) -> {error,<<"Use measurement action start, stop, status, read or r
 
 ensure() ->
     %% Device scope, not a Session child: results survive Session close and stop.
-    case supervisor:start_child(swarm_device_scope:ref(ba_device_sup),#{id => ?MODULE,start => {?MODULE,start_link,[]},restart => temporary}) of
+    case supervisor:start_child(swarm_device_scope:ref(swarm_device_sup),#{id => ?MODULE,start => {?MODULE,start_link,[]},restart => temporary}) of
         {ok,P} -> {ok,P};
         {error,{already_started,P}} -> {ok,P};
         Error -> Error
@@ -71,7 +71,7 @@ record(Name,Value) when is_binary(Name) ->
         none -> ok;
         {P,Run} -> gen_server:cast(P,{record,Run,Name,Value,stamp()})
     end.
-stamp() -> {erlang:system_time(microsecond),erlang:monotonic_time(microsecond),ba_session_scope:current()}.
+stamp() -> {erlang:system_time(microsecond),erlang:monotonic_time(microsecond),swarm_session_scope:current()}.
 
 start_link() -> swarm_device_scope:start_link(?MODULE).
 init(Device) ->
@@ -80,11 +80,11 @@ init(Device) ->
     swarm_device_scope:new_table(?MODULE,[named_table,protected,ordered_set,{read_concurrency,true}]),
     {ok,#{runs => #{},active => none,latest => none}}.
 handle_call({start,Scope,I,{_,Sources}=Sampled},_,#{active := none,runs := Runs}=S) ->
-    case ba_device_permission:enter(inspect) of
+    case swarm_device_permission:enter(inspect) of
         {ok,Token} ->
-            Run=ba_hex:random(16),Owner=self(),Started=erlang:system_time(microsecond),
-            {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() ->
-                ba_session_scope:run(Scope,fun() ->
+            Run=swarm_hex:random(16),Owner=self(),Started=erlang:system_time(microsecond),
+            {Pid,Ref}=swarm_session_scope:spawn_link_monitor(fun() ->
+                swarm_session_scope:run(Scope,fun() ->
                     monitor(process,Owner),sample_loop(Owner,Run,I,Sampled,Token,erlang:monotonic_time(millisecond))
                 end)
             end),
@@ -153,7 +153,7 @@ sample_loop(Owner,Run,I,{Source,Sources}=Sampled,Token,Due) ->
     receive
         {'DOWN',_,process,Owner,_} -> ok
     after max(0,Due-erlang:monotonic_time(millisecond)) ->
-        case ba_device_permission:valid(inspect,Token) of false -> exit(consent_revoked);true -> ok end,
+        case swarm_device_permission:valid(inspect,Token) of false -> exit(consent_revoked);true -> ok end,
         Stamp=stamp(),Values=#{Name => read(Source,Name) || Name <- Sources},
         Owner ! {sample,Run,Values#{scheduled_monotonic_us => Due*1000},Stamp},
         %% Anchor to the original cadence; skip missed beats rather than burst.

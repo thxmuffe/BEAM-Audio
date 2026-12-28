@@ -2,7 +2,7 @@
 -include_lib("eunit/include/eunit.hrl").
 contract_is_scoped_to_receiver_and_source_test() ->
     Id=ba_subscription:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"mic">>}),
-    ?assert(ba_hex:valid(Id,32)),
+    ?assert(swarm_hex:valid(Id,32)),
     ?assertEqual(Id,ba_subscription:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"mic">>})),
     ?assertNotEqual(Id,ba_subscription:contract(<<"session">>,<<"publisher">>,#{receiver => <<"two">>,source => <<"mic">>})),
     ?assertNotEqual(Id,ba_subscription:contract(<<"session">>,<<"publisher">>,#{receiver => <<"one">>,source => <<"output">>})).
@@ -21,13 +21,13 @@ capability_reports_real_work_instead_of_permission_alone_test() ->
         end)
     after restore(Old) end.
 exclusions_are_memory_only_test() ->
-    ets:new(ba_session_state,[named_table,public]),
+    ets:new(swarm_session_state,[named_table,public]),
     try
-        Id=binary:copy(<<"A">>,64),?assertNot(ba_exclusions:excluded(Id)),
-        ok=ba_device_store:save(session_exclusions,[Id]),?assert(ba_exclusions:excluded(Id)),
-        ets:delete(ba_session_state),?assertNot(ba_exclusions:excluded(Id))
+        Id=binary:copy(<<"A">>,64),?assertNot(swarm_exclusions:excluded(Id)),
+        ok=swarm_device_store:save(session_exclusions,[Id]),?assert(swarm_exclusions:excluded(Id)),
+        ets:delete(swarm_session_state),?assertNot(swarm_exclusions:excluded(Id))
     after
-        case ets:whereis(ba_session_state) of undefined -> ok;_ -> ets:delete(ba_session_state) end
+        case ets:whereis(swarm_session_state) of undefined -> ok;_ -> ets:delete(swarm_session_state) end
     end.
 restore(Entries) -> [case V of undefined -> application:unset_env(ba_device,K);{ok,X} -> application:set_env(ba_device,K,X) end || {K,V} <- Entries],ok.
 
@@ -115,16 +115,16 @@ engine_program_has_the_platform_suffix_test() ->
 combined_snapshot_preserves_network_rows_test() ->
     Old=os:getenv("BA_IDENTITY_SEED"),
     try
-        os:putenv("BA_IDENTITY_SEED",binary_to_list(ba_hex:random(32))),
+        os:putenv("BA_IDENTITY_SEED",binary_to_list(swarm_hex:random(32))),
         ba_test_consent:with(#{},fun() ->
-            Self=ba_authentication:device_id(),
+            Self=swarm_authentication:device_id(),
             ?assertMatch(#{devices := [],audio := #{},session_volume := null},swarm_device_state:application_snapshot()),
             Publish=fun(Key,Value) ->
-                ok=ba_published_state:open(Key),
-                ba_local_graph:publish(Key,Value,Value)
+                ok=swarm_published_state:open(Key),
+                swarm_local_graph:publish(Key,Value,Value)
             end,
-            Publish(ba_join_state,#{state => active,broadcast => true}),
-            Publish(ba_membership_state,#{status => #{state => authorized,members => [Self]},privileges => #{}}),
+            Publish(swarm_join_state,#{state => active,broadcast => true}),
+            Publish(swarm_membership_state,#{status => #{state => authorized,members => [Self]},privileges => #{}}),
             #{devices := [Peer]}=swarm_device_state:network(),
             View=swarm_device_state:application_snapshot(),
             ?assertNot(maps:is_key(connected_neighbours,View)),

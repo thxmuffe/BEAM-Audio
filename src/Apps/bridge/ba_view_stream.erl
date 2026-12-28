@@ -64,7 +64,7 @@ loop(Send,Sent,Active,Dirty,Scheduled) ->
         published_update -> loop(Send,Sent,Active,Dirty,false);
         {timeout,Ref,gossip_expiry} when map_get(expiry,Sent)=:=Ref ->
             Scopes=maps:get(due,Sent,[]),
-            Refreshed=lists:foldl(fun(Id,Acc) -> dirty(Id,ba_gossip_view,Acc) end,Dirty,Scopes),
+            Refreshed=lists:foldl(fun(Id,Acc) -> dirty(Id,swarm_gossip_view,Acc) end,Dirty,Scopes),
             case Active of
                 true -> loop(Send,look(Send,Sent,Refreshed),Active,#{},Scheduled);
                 false -> loop(Send,Sent,Active,Refreshed,Scheduled)
@@ -77,20 +77,20 @@ loop(Send,Sent,Active,Dirty,Scheduled) ->
 %% A bridge/SSE stream outlives Device recovery. Watch the actual pg owner,
 %% rejoin before reading, and retry only while that real recovery is pending.
 attach_publications(Scopes) ->
-    case whereis(ba_published_state) of
+    case whereis(swarm_published_state) of
         undefined -> false;
         Pid ->
             Ref=monitor(process,Pid,[{tag,published_registry_down}]),
             try
-                subscribe([ba_session_tabs,ba_configuration_state,ba_settings_view,ba_connected_peers]),
+                subscribe([swarm_session_tabs,swarm_configuration_state,swarm_settings_view,swarm_connected_peers]),
                 watch(Scopes,[]),{ok,Ref}
             catch exit:_ -> demonitor(Ref,[flush]),false end
     end.
 
 dirty(undefined,_,_) -> all;
 dirty(_,_,all) -> all;
-dirty(Scope,ba_chat_state,Dirty) when not is_map_key(Scope,Dirty) -> Dirty#{Scope => chat};
-dirty(_,ba_chat_state,Dirty) -> Dirty;
+dirty(Scope,swarm_chat_state,Dirty) when not is_map_key(Scope,Dirty) -> Dirty#{Scope => chat};
+dirty(_,swarm_chat_state,Dirty) -> Dirty;
 dirty(Scope,_,Dirty) -> Dirty#{Scope => view}.
 
 look(_,#{publication_registry := pending}=Sent,_) -> Sent;
@@ -99,13 +99,13 @@ look(Send,Sent,Changed) ->
     catch exit:{Reason,_} when Reason=:=noproc;Reason=:=normal;Reason=:=shutdown -> Sent end.
 
 look_ready(Send,Sent,Changed) ->
-    Tabs=ba_sessions:tabs(),
+    Tabs=swarm_sessions:tabs(),
     Ids=[Id || #{id := Id} <- Tabs],
     Old=maps:get(watched,Sent,[]),
     watch(Ids,Old),
     Dropped=[K || Id <- Old--Ids,K <- [{session,Id},{chat,Id},{expiry,Id}]],
     Clean=maps:without(Dropped,Sent),
-    S1=changed(Send,sessions,#{type => sessions,sessions => Tabs,ui => ba_settings:get(ui,#{})},Clean#{watched => Ids}),
+    S1=changed(Send,sessions,#{type => sessions,sessions => Tabs,ui => swarm_settings:get(ui,#{})},Clean#{watched => Ids}),
     S2=lists:foldl(fun(Id,Acc) ->
         case Changed of
             all -> look_session(Send,Id,view,Acc);
@@ -116,10 +116,10 @@ look_ready(Send,Sent,Changed) ->
     schedule_expiry(Ids,S2).
 
 look_session(Send,Id,Kind,Sent) ->
-    try ba_session_scope:run(Id,fun() ->
-        case {Kind,ba_session_scope:whereis(ba_join)} of
+    try swarm_session_scope:run(Id,fun() ->
+        case {Kind,swarm_session_scope:whereis(swarm_join)} of
             {_,undefined} -> Sent;
-            {chat,_} -> chat(Send,Id,public(ba_chat:history()),Sent);
+            {chat,_} -> chat(Send,Id,public(swarm_chat:history()),Sent);
             {view,_} ->
                 Snap=swarm_device_state:application_snapshot(),
                 Viewed=changed(Send,{session,Id},#{type => session,session_id => Id,
@@ -133,13 +133,13 @@ look_session(Send,Id,Kind,Sent) ->
 
 watch(Ids,Old) ->
     Keys=[ba_stream_host_state,ba_audio_handler_state,ba_audio_control_state,
-          ba_join_state,ba_membership_state,swarm_direct_path_state,ba_chat_state,
-          ba_gossip_view,ba_clock_view,ba_delay_view,ba_exclusions_view,ba_session_volume],
-    [ba_session_scope:run(Id,fun() -> subscribe(Keys) end) || Id <- Ids--Old],
-    [ba_session_scope:run(Id,fun() -> [ba_published_state:unsubscribe(K) || K <- Keys] end) || Id <- Old--Ids],
+          swarm_join_state,swarm_membership_state,swarm_direct_path_state,swarm_chat_state,
+          swarm_gossip_view,swarm_clock_view,ba_delay_view,swarm_exclusions_view,ba_session_volume],
+    [swarm_session_scope:run(Id,fun() -> subscribe(Keys) end) || Id <- Ids--Old],
+    [swarm_session_scope:run(Id,fun() -> [swarm_published_state:unsubscribe(K) || K <- Keys] end) || Id <- Old--Ids],
     ok.
 subscribe(Keys) ->
-    [ba_published_state:subscribe(K) || K <- Keys],ok.
+    [swarm_published_state:subscribe(K) || K <- Keys],ok.
 
 schedule_expiry(Ids,Sent) ->
     [erlang:cancel_timer(Ref) || {ok,Ref} <- [maps:find(expiry,Sent)]],

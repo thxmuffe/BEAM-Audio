@@ -20,7 +20,7 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -define(BLOCKED_RETRY_MS,250).
 -define(MEASUREMENT_HISTORY,16).
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 %% The Devices this one hears on air: unpaused offers of the Session's broadcast.
 on_air_offers(Audio) ->
     Broadcast=ba_stream_payload:broadcast_source(),
@@ -28,30 +28,30 @@ on_air_offers(Audio) ->
 
 broadcast_announced(Recent) ->
     Topic = <<"publication:",(ba_stream_payload:broadcast_source())/binary>>,
-    Offers=ba_gossip:values(Topic),
+    Offers=swarm_gossip:values(Topic),
     lists:any(fun(D) ->
         case maps:get(D,Offers,undefined) of
-            #{<<"offer">> := #{<<"paused">> := false}} -> not ba_gossip:lapsed(D,Topic);
+            #{<<"offer">> := #{<<"paused">> := false}} -> not swarm_gossip:lapsed(D,Topic);
             _ -> false
         end
     end,Recent).
 
 published_snapshot() ->
-    ba_published_state:get(ba_stream_host_state,[view],#{}).
+    swarm_published_state:get(ba_stream_host_state,[view],#{}).
 
 %% Topology reads never wait behind a worker's native engine commands.
 published_connections() ->
-    maps:values(ba_published_state:get(ba_stream_host_state,[connections],#{})).
+    maps:values(swarm_published_state:get(ba_stream_host_state,[connections],#{})).
 
 %% Recent measurements, newest first, e.g. speaker_start_ms: time from the
 %% first start_speaker attempt to an open speaker. Graph nodes carry these.
 published_measurements() ->
-    ba_published_state:get(ba_stream_host_state,[measurements],#{}).
+    swarm_published_state:get(ba_stream_host_state,[measurements],#{}).
 
 %% Explicit diagnostics sample workers from the requesting process. The
 %% host remains free to handle negotiation and hardware control.
 diagnostic_snapshot() ->
-    case ba_published_state:read(ba_stream_host_state) of
+    case swarm_published_state:read(ba_stream_host_state) of
         {ok,#{value := #{view := View,workers := Workers}}} ->
             Requests=maps:fold(fun(Key,Pid,Acc) -> gen_server:send_request(Pid,status,Key,Acc) end,
                                gen_server:reqids_new(),Workers),
@@ -78,13 +78,13 @@ set_contract(Direction,Peer,Source,Id,Revision) -> call({contract,Direction,Peer
 clear_contract(Direction,Peer,Source) -> call({clear_contract,Direction,Peer,Source}).
 register_source(Pid) -> call({register,Pid}).
 broadcast_incarnation() ->
-    case ba_session_scope:whereis(?MODULE) of
+    case swarm_session_scope:whereis(?MODULE) of
         undefined -> undefined;
         Pid -> gen_server:call(Pid,broadcast_incarnation)
     end.
 %% The speaker is on in a live Session: keep the output open between streams.
 keep_output(Keep) when is_boolean(Keep) ->
-    case ba_session_scope:whereis(?MODULE) of
+    case swarm_session_scope:whereis(?MODULE) of
         undefined -> ok;
         Pid -> gen_server:cast(Pid,{keep_output,Keep})
     end.
@@ -93,7 +93,7 @@ call(Request) ->
     maybe
         ok ?= ba_streams_sup:ensure_started(),
         ok ?= ba_stream_builder:media_ready(),
-        gen_server:call(ba_session_scope:ref(?MODULE),Request,10000)
+        gen_server:call(swarm_session_scope:ref(?MODULE),Request,10000)
     end.
 init([]) ->
     %% At a Session's orderly end its sources stop first: their 'DOWN' messages
@@ -103,12 +103,12 @@ init([]) ->
     process_flag(trap_exit,true),
     Items = ba_subscription:load(),
     %% A restarted host can have missed publications already in gossip.
-    ba_gossip:replay(<<"publication:">>),
-    _=ba_published_state:open(ba_stream_host_state),
-    _=ba_published_state:subscribe(clock_ready),
-    _=ba_published_state:subscribe(silence),
-    _=ba_published_state:subscribe(network_changed),
-    _=ba_published_state:subscribe(neighbours_changed),
+    swarm_gossip:replay(<<"publication:">>),
+    _=swarm_published_state:open(ba_stream_host_state),
+    _=swarm_published_state:subscribe(clock_ready),
+    _=swarm_published_state:subscribe(silence),
+    _=swarm_published_state:subscribe(network_changed),
+    _=swarm_published_state:subscribe(neighbours_changed),
     {ok,publish(queue(#{self_id => local_id(),sources => #{},offers => #{},subscriptions => maps:map(fun(_,I) -> waiting(I) end,Items),
           providers => #{},publications => #{},lapses => #{},contracts => #{},
           suspended => false,resume_after => undefined,rejected => 0,publishing => true}))}.
@@ -153,7 +153,7 @@ notify(#{offers := Offers,sources := Sources,subscriptions := Subs},
 notify(S,Next) ->
     case automation_view(S)=:=automation_view(Next) of
         true -> ok;
-        false -> ba_published_state:notify(audio_input_changed)
+        false -> swarm_published_state:notify(audio_input_changed)
     end.
 
 %% Ignore retries, transport counters and timing: report only what automation uses.
@@ -183,9 +183,9 @@ on_call({register,Pid},_,#{sources := Sources} = S) when is_pid(Pid),node(Pid)=:
 on_call({contract,Direction,Peer,Key,Id,Revision},_,#{contracts := Contracts} = S) ->
     try
         true = Direction=:=publish orelse Direction=:=subscribe,
-        true = ba_hex:valid(Peer,64),true = ba_hex:valid(Id,32),
+        true = swarm_hex:valid(Peer,64),true = swarm_hex:valid(Id,32),
         true = is_binary(Key) andalso byte_size(Key)>0 andalso byte_size(Key)=<128,
-        true = ba_json:count(Revision) andalso Revision>0,
+        true = swarm_json:count(Revision) andalso Revision>0,
         ContractKey = {Direction,Peer,Key},
         true = maps:is_key(ContractKey,Contracts) orelse map_size(Contracts)<32,
         Contract = #{id => Id,revision => Revision},
@@ -256,7 +256,7 @@ on_info({publication,Peer,Body},S) -> {noreply,receive_publication(Peer,Body,S)}
 %% promise stands again; otherwise this Device says off air.
 on_info({not_kept,Key,Seen},#{sources := Sources}=S) ->
     case maps:is_key(Key,Sources) of
-        true -> ba_gossip:renew(<<"publication:",Key/binary>>,Seen),{noreply,S};
+        true -> swarm_gossip:renew(<<"publication:",Key/binary>>,Seen),{noreply,S};
         false -> {noreply,announce_publication(Key,S)}
     end;
 on_info({publication_observed,Peer,Key},S) ->
@@ -304,7 +304,7 @@ on_info({published_state,_,clock_ready,_},#{lapses := Lapses}=S) ->
     {noreply,queue(lists:foldl(fun publication_lapse/2,S,maps:keys(Lapses)))};
 on_info(response_time_ready,S) -> {noreply,queue(maps:remove(activity,S))};
 on_info({gossip_processed,Search,At},S) -> {noreply,ba_stream_routing:searched(Search,At,S)};
-%% A stream setup record addressed to this Device (ba_gossip:direct/3); an
+%% A stream setup record addressed to this Device (swarm_gossip:direct/3); an
 %% older one than already seen from that Device about that source is late.
 on_info({stream_setup,Peer,Rev,{Kind,Key,V}},S) ->
     Seen=maps:get(seen,S,#{}),
@@ -483,9 +483,9 @@ follow_pause({Peer,Key}=Ref,#{offers := Offers}=S) ->
     end.
 allowed({Peer,_}=Ref,#{publications := Known,lapses := Lapses}) ->
     #{<<"offer">> := Wire}=maps:get(Ref,Known),
-    Wire=/=null andalso not is_map_key(silenced,maps:get(Ref,Known)) andalso not ba_exclusions:blocked(Peer) andalso maps:get(Ref,Lapses,undefined)=/=lapsed.
+    Wire=/=null andalso not is_map_key(silenced,maps:get(Ref,Known)) andalso not swarm_exclusions:blocked(Peer) andalso maps:get(Ref,Lapses,undefined)=/=lapsed.
 
-%% ---- Lapsed promises (ba_gossip) --------------------------------------------
+%% ---- Lapsed promises (swarm_gossip) --------------------------------------------
 %% Subscribers say whether a publication was kept (ba_stream_builder:kept/2).
 %% A publication that lapsed (unanswered "not kept") loses its offer here:
 %% streams close and retries stop until the publisher promises again.
@@ -502,7 +502,7 @@ publication_lapse(Ref,#{lapses := Old}=S) ->
 update_lapse({Peer,Key}=Ref,#{publications := Known,lapses := Lapses}=S) ->
     Delay=case maps:get(Ref,Known,undefined) of
         #{<<"offer">> := Wire,<<"revision">> := Rev} when Wire=/=null ->
-            ba_gossip:lapse_delay(Peer,<<"publication:",Key/binary>>,Rev);
+            swarm_gossip:lapse_delay(Peer,<<"publication:",Key/binary>>,Rev);
         _ -> undefined
     end,
     case Delay of
@@ -527,15 +527,15 @@ announce_publication(Key,#{sources := Sources}=S) ->
     end,
     %% refresh_levels is always false: meters are no longer gossiped. The field
     %% stays because older Devices require it in a publication.
-    ba_gossip:promise(<<"publication:",Key/binary>>,#{<<"offer">> => Wire,<<"refresh_levels">> => false}),
+    swarm_gossip:promise(<<"publication:",Key/binary>>,#{<<"offer">> => Wire,<<"refresh_levels">> => false}),
     S.
 
 session() ->
-    try ba_session:current() of
+    try swarm_session:current() of
         {ok,#{session := Session}} -> {ok,Session};
         _ -> {error,unavailable}
     catch exit:_ -> {error,unavailable} end.
-membership() -> try ba_session:current() catch exit:_ -> {error,unavailable} end.
+membership() -> try swarm_session:current() catch exit:_ -> {error,unavailable} end.
 unsubscribe(Id,S) ->
     case maps:is_key(Id,maps:get(subscriptions,S)) of
         true ->
@@ -545,14 +545,14 @@ unsubscribe(Id,S) ->
     end.
 persist(S) ->
     ok = ba_subscription:save(maps:map(fun(_,R) -> maps:get(intent,R) end,maps:get(subscriptions,S))),S.
-reject(S) -> ba_diagnostics:count(invalid_control_or_attempt,S#{rejected := maps:get(rejected,S)+1}).
+reject(S) -> swarm_diagnostics:count(invalid_control_or_attempt,S#{rejected := maps:get(rejected,S)+1}).
 now_ms() -> erlang:monotonic_time(millisecond).
 terminate(_,S) -> ba_stream_builder:stop_all(S).
 
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([suspended,rejected],S);(log,_) -> [];(_,_) -> redacted end,Status).
 
 resync_clock(Reason) ->
-    Module = ba_settings:app(audio_clock_adapter,ba_clock),
+    Module = swarm_settings:app(audio_clock_adapter,swarm_clock),
     try case erlang:function_exported(Module,resync,1) of
         true -> Module:resync(Reason);false -> Module:resync()
     end catch _:_ -> unavailable end.
@@ -566,12 +566,12 @@ publish(#{publishing := true,subscriptions := Subs,providers := Providers}=S) ->
     Connections=maps:with(Pids,maps:get(connections,S,#{})),
     Previous=published_connections(),
     Measurements=maps:get(measurements,S,#{}),
-    ok=ba_published_state:publish(ba_stream_host_state,
+    ok=swarm_published_state:publish(ba_stream_host_state,
         #{view => View,workers => Workers,connections => Connections,measurements => Measurements},
         {View,Connections,Measurements}),
     case lists:sort(Previous)=:=lists:sort(maps:values(Connections)) of
         true -> ok;
-        false -> ba_published_state:notify(ba_media_topology)
+        false -> swarm_published_state:notify(ba_media_topology)
     end,
     S;
 publish(S) -> S.
@@ -592,7 +592,7 @@ snapshot_view(S) ->
     Inc=case active_broadcast(S) of undefined -> null;Active -> Active end,
     #{broadcast_incarnation => Inc,subscriptions => Subs,offers => Offers,publications => map_size(maps:get(sources,S)),
       providers => map_size(Providers),provider_status => [#{peer => P,source => element(1,ba_stream_format:unwire(K))} || {P,K} <- maps:keys(Providers)],
-      rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => ba_diagnostics:view(S),
+      rejected => maps:get(rejected,S),suspended => maps:get(suspended,S),diagnostics => swarm_diagnostics:view(S),
       input_paths => input_paths(S),route_decisions => maps:get(route_decisions,S,#{})}.
 
 input_paths(S) ->
@@ -607,8 +607,8 @@ input_paths(S) ->
 %% Device on air acquired on_air first (PLAN 4d).
 publication_allowed(Key) ->
     case membership() of
-        {ok,#{local_permissions := Held}} -> ba_privileges:may_publish(Held,Key);
+        {ok,#{local_permissions := Held}} -> swarm_privileges:may_publish(Held,Key);
         _ -> false
     end.
 
-local_id() -> ba_authentication:device_id().
+local_id() -> swarm_authentication:device_id().

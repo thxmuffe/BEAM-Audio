@@ -39,11 +39,11 @@ boot() ->
     {ok,Apps}=application:get_key(ba_device,applications),
     [{ok,_}=application:ensure_all_started(App) || App <- Apps],
     ok=swarm_device_sup:configure_logger(),
-    ok=ba_local_ip:configure(),
+    ok=swarm_local_ip:configure(),
     {ok,_}=swarm_devices:start_link(),
     {ok,L}=gen_tcp:listen(0,[binary,{ip,{127,0,0,1}},{active,false},{packet,line},{packet_size,1024}]),
     {ok,Port}=inet:port(L),
-    Token=ba_hex:random(32),
+    Token=swarm_hex:random(32),
     case ba_cli_store:write(record(),#{port => Port,instance => Token}) of
         ok -> try serve(L,Token,Root) after
             %% A test may have removed and re-created its home meanwhile.
@@ -86,17 +86,17 @@ start(Name,Instance,Root) ->
     ok=ba_cli_store:remove(Launch),
     %% Reuse the app's inspection policy and graph format. Reports query
     %% the payload provider for an existing engine without starting one.
-    Providers=maps:from_list([{K,ba_settings:component(K)} ||
+    Providers=maps:from_list([{K,swarm_settings:component(K)} ||
                               K <- [session_reports,private_reads,stream_payload]]),
     {ok,D}=swarm_device:start_in(Name,Dir,Providers),
     try swarm_device:run(D,fun() ->
         Reply=case ba_cli_device:startup_session(C) of
             undefined -> #{};
-            Command -> ba_sessions:request(Command)
+            Command -> swarm_sessions:request(Command)
         end,
         Config=(maps:remove(<<"invitation">>,C))#{root => Root,dir => Dir,features => [],
             startup_error => maps:get(<<"error">>,Reply,null)},
-        Sup=swarm_device_scope:ref(ba_device_sup),
+        Sup=swarm_device_scope:ref(swarm_device_sup),
         {ok,_}=supervisor:start_child(Sup,swarm_cli_device:child_spec(Config))
     end)
     catch Class:Reason:Trace -> swarm_device:stop(D),erlang:raise(Class,Reason,Trace) end.

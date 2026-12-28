@@ -17,7 +17,7 @@ main() ->
 %% host matches replies by request_id, in any order.
 loop() ->
     case io:get_line(standard_io, "") of
-        eof -> ba_sessions:disconnect_all(),init:stop();
+        eof -> swarm_sessions:disconnect_all(),init:stop();
         {error, _} -> init:stop(1);
         Line ->
             _ = spawn(fun() -> io:put_chars(standard_io, [request(Line), $\n]) end),
@@ -35,7 +35,7 @@ loop() ->
 %% same stop back on 2026-11-29. It also raises the primary level to debug
 %% (ICE keepalives every few seconds); keep info. Set before any application starts.
 file_log() ->
-    case ba_settings:env("BA_STATE_DIR") of
+    case swarm_settings:env("BA_STATE_DIR") of
         false -> ok;
         Dir -> _ = logger:add_handler(state_file,logger_std_h,#{config => #{type => file,
                     file => filename:join(Dir,"runtime.log"),max_no_bytes => 1000000,max_no_files => 3}}),
@@ -70,7 +70,7 @@ dispatch(Request) ->
     %% The page's commands and the native host's own; never the CLI's.
     Allowed=lists:member(maps:get(<<"method">>,Request,<<"snapshot">>),swarm_device_api:methods(host)),
     Reply=try case Allowed of
-              true -> ba_sessions:request(Request);
+              true -> swarm_sessions:request(Request);
               false -> maps:merge(#{<<"error">> => <<"Unsupported command.">>},maps:with([<<"request_id">>],Request))
           end
           catch _:_ -> maps:merge(#{<<"error">> => <<"Session runtime unavailable.">>},

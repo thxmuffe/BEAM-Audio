@@ -1,6 +1,6 @@
 %% The Device API: every command this Device's own user can give it, from an
 %% app window, the app's native host or the CLI. Never network RPC: requests
-%% to other Devices go through ba_requests and swarm_reads.
+%% to other Devices go through swarm_requests and swarm_reads.
 %%
 %% commands/0 lists each command once. What the table says is used for:
 %%   - who may send it: the app bridge and the web bridge send window (and
@@ -20,19 +20,19 @@
 -callback command(atom(),map()) -> ok | null | {ok,term()} | {error,term()} | {ack,map()}.
 
 %% Every command also takes request_id, which the reply echoes, and session,
-%% which Session tab it is for (ba_sessions). Settings changes take
+%% which Session tab it is for (swarm_sessions). Settings changes take
 %% expected_revision, refused if the settings changed meanwhile.
 -spec commands() -> [command()].
 commands() -> lists:append([Table || {_,Table} <- tables()]).
 
 tables() ->
     [{?MODULE,local_commands()} |
-     [{Module,Module:commands()} || Module <- ba_settings:component(device_apis)]].
+     [{Module,Module:commands()} || Module <- swarm_settings:component(device_apis)]].
 
 local_commands() -> [
     %% ---- The Session as this Device sees it
     {snapshot,window,read,<<"This Device's whole state: Session, members, privileges, audio, settings, requests.">>,[]},
-    {list_sessions,window,read,<<"The Session tabs open on this Device (answered by ba_sessions).">>,[]},
+    {list_sessions,window,read,<<"The Session tabs open on this Device (answered by swarm_sessions).">>,[]},
     {measurements,window,action,<<"Live measurements. Status is read-only. Start and stop require the owner. Inspect approval applies.">>,
         [{<<"action">>,<<"string">>,optional,<<"status (default), start or stop.">>},
          {<<"interval_ms">>,<<"integer">>,optional,<<"Sampling interval for start.">>}]},
@@ -91,8 +91,8 @@ local_commands() -> [
     {create_session,window,action,<<"Create a new Session here.">>,
         [{<<"name">>,<<"string">>,required,<<"Its name.">>},{<<"receptions">>,<<"array">>,required,<<"Reception addresses; [] for none.">>},
          {<<"nonce">>,<<"string">>,optional,<<"Makes a repeated create the same one.">>}]},
-    {new_session,window,action,<<"Open a new, empty Session tab (answered by ba_sessions).">>,[]},
-    {close_session,window,action,<<"Close a Session tab, leaving that Session (answered by ba_sessions).">>,
+    {new_session,window,action,<<"Open a new, empty Session tab (answered by swarm_sessions).">>,[]},
+    {close_session,window,action,<<"Close a Session tab, leaving that Session (answered by swarm_sessions).">>,
         [{<<"session">>,<<"string">>,required,<<"The tab's id from list_sessions.">>}]},
     {forget_saved_session,window,action,<<"Forget a saved Session.">>,[{<<"entry">>,<<"string">>,required,<<"The saved Session's id.">>}]},
     %% ---- The app's native host
@@ -140,7 +140,7 @@ run(Wire,Request) ->
 
 %% The Session as this Device sees it
 command(snapshot,_) -> null;
-command(measurements,R) -> swarm_measurements:request(R,ba_settings:component(measurement_sources));
+command(measurements,R) -> swarm_measurements:request(R,swarm_settings:component(measurement_sources));
 command(inspect,#{<<"device">> := Device,<<"streams_before">> := B}) ->
     swarm_inspection:ask(Device,#{<<"read">> => <<"streams">>,<<"before">> => B});
 command(inspect,#{<<"device">> := Device,<<"joins_before">> := B}=R) ->
@@ -157,57 +157,57 @@ command(inspect,#{<<"device">> := Device,<<"state">> := true}) ->
 command(inspect,#{<<"device">> := Device}) ->
     swarm_inspection:ask(Device,#{<<"read">> => <<"capabilities">>,<<"metrics">> => true});
 %% The window's own state (which page is open) is a Device setting like the rest.
-command(ui_get,_) -> {ok,ba_settings:get(ui,#{})};
+command(ui_get,_) -> {ok,swarm_settings:get(ui,#{})};
 
 
 %% Chat
-command(send,#{<<"text">> := Text,<<"level">> := <<"debug">>}) when is_binary(Text) -> ba_chat:send(Text,debug);
+command(send,#{<<"text">> := Text,<<"level">> := <<"debug">>}) when is_binary(Text) -> swarm_chat:send(Text,debug);
 command(send,#{<<"text">> := Text}) when is_binary(Text) -> swarm_chat_command:submit(Text);
 
 %% People and rights
-command(request_privilege,#{<<"privilege">> := Name}) -> ba_privileges:request(ba_privileges:parse(Name));
-command(grant_privilege,#{<<"device">> := Device,<<"privilege">> := Name}) -> ba_privileges:give(Device,ba_privileges:parse(Name));
-command(take_privilege,#{<<"device">> := Device,<<"privilege">> := Name}) -> ba_privileges:take(Device,ba_privileges:parse(Name));
-command(decline_privilege,#{<<"device">> := Device,<<"privilege">> := Name}) -> ba_privileges:decline(Device,ba_privileges:parse(Name));
+command(request_privilege,#{<<"privilege">> := Name}) -> swarm_privileges:request(swarm_privileges:parse(Name));
+command(grant_privilege,#{<<"device">> := Device,<<"privilege">> := Name}) -> swarm_privileges:give(Device,swarm_privileges:parse(Name));
+command(take_privilege,#{<<"device">> := Device,<<"privilege">> := Name}) -> swarm_privileges:take(Device,swarm_privileges:parse(Name));
+command(decline_privilege,#{<<"device">> := Device,<<"privilege">> := Name}) -> swarm_privileges:decline(Device,swarm_privileges:parse(Name));
 %% Ban or Unban a Device for the Session.
-command(ban_device,#{<<"device">> := Device,<<"banned">> := Banned}) -> ba_session:ban(Device,Banned);
-command(exclude,#{<<"device">> := Id,<<"excluded">> := B}) -> ba_exclusions:exclude(Id,B);
+command(ban_device,#{<<"device">> := Device,<<"banned">> := Banned}) -> swarm_session:ban(Device,Banned);
+command(exclude,#{<<"device">> := Id,<<"excluded">> := B}) -> swarm_exclusions:exclude(Id,B);
 %% Forget a Device here only; neighbour repair may bring a live one back.
-command(forget_device,#{<<"device">> := Device}) -> ba_session:forget(Device);
+command(forget_device,#{<<"device">> := Device}) -> swarm_session:forget(Device);
 
 command(auto_accept,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->
-    ba_device_config:auto_accept(Enabled,config_options(R));
+    swarm_device_config:auto_accept(Enabled,config_options(R));
 command(auto_grant,#{<<"enabled">> := Enabled}=R) when is_boolean(Enabled) ->
-    ba_device_config:auto_grant(Enabled,config_options(R));
+    swarm_device_config:auto_grant(Enabled,config_options(R));
 command(preset,#{<<"name">> := Name}=R) ->
     Keep=maps:get(<<"keep">>,R,false)=:=true,
     case Name of
-        <<"friendly">> -> ba_device_config:preset(friendly,(config_options(R))#{keep => Keep});
-        <<"strict">> -> ba_device_config:preset(strict,(config_options(R))#{keep => Keep});
-        <<"advanced">> -> ba_device_config:preset(advanced,config_options(R));
-        <<"kept">> -> ba_device_config:preset(kept,config_options(R));
+        <<"friendly">> -> swarm_device_config:preset(friendly,(config_options(R))#{keep => Keep});
+        <<"strict">> -> swarm_device_config:preset(strict,(config_options(R))#{keep => Keep});
+        <<"advanced">> -> swarm_device_config:preset(advanced,config_options(R));
+        <<"kept">> -> swarm_device_config:preset(kept,config_options(R));
         _ -> {error,<<"Unknown preset.">>}
     end;
-command(undo,R) -> ba_device_config:undo(config_options(R));
-command(redo,R) -> ba_device_config:redo(config_options(R));
+command(undo,R) -> swarm_device_config:undo(config_options(R));
+command(redo,R) -> swarm_device_config:redo(config_options(R));
 %% Chat's debug switch: whether this Device gossips its audio report and shows debug lines.
-command(debug,#{<<"enabled">> := B}) when is_boolean(B) -> ba_settings:put(debug,B);
-command(debug,_) -> {ok,ba_settings:get(debug,false)=:=true};
+command(debug,#{<<"enabled">> := B}) when is_boolean(B) -> swarm_settings:put(debug,B);
+command(debug,_) -> {ok,swarm_settings:get(debug,false)=:=true};
 command(ui_set,#{<<"key">> := <<"view">>,<<"value">> := View}) ->
     case lists:member(View,[<<"home">>,<<"chat">>,<<"contacts">>,<<"share">>,<<"settings">>]) of
-        true -> _=ba_settings:update(ui,fun(UI) -> UI#{view => View} end,#{}),ok;
+        true -> _=swarm_settings:update(ui,fun(UI) -> UI#{view => View} end,#{}),ok;
         false -> {error,<<"Unknown page.">>}
     end;
 %% The last /ai provider chosen, so a bare /ai listens with it again.
 command(ui_set,#{<<"key">> := <<"ai_provider">>,<<"value">> := P}) ->
     case lists:member(P,[<<"chatgpt">>,<<"ollama">>,<<"openrouter">>,<<"claude">>]) of
-        true -> _=ba_settings:update(ui,fun(UI) -> UI#{ai_provider => P} end,#{}),ok;
+        true -> _=swarm_settings:update(ui,fun(UI) -> UI#{ai_provider => P} end,#{}),ok;
         false -> {error,<<"Unknown AI provider.">>}
     end;
 
-%% Sessions (list_sessions, new_session and close_session are ba_sessions')
-command(rename_session,#{<<"name">> := Name}) -> ba_session_operations:rename(Name);
-command(invitation,_) -> remember_link(ba_session:invite(null));
+%% Sessions (list_sessions, new_session and close_session are swarm_sessions')
+command(rename_session,#{<<"name">> := Name}) -> swarm_session_operations:rename(Name);
+command(invitation,_) -> remember_link(swarm_session:invite(null));
 command(join_session,#{<<"invitation">> := Link}=R) ->
     case swarm_join:join(Link,maps:get(<<"reception">>,R,undefined)) of
         ok -> swarm_saved_sessions:link(Link),ok;
@@ -219,13 +219,13 @@ command(create_session,#{<<"name">> := Name,<<"receptions">> := Receptions}=R) -
     case swarm_join:create(Name,Receptions,maps:get(<<"nonce">>,R,undefined)) of
         ok ->
             %% The Session said its name before its link was saved.
-            _=try {ok,Link}=remember_link(ba_session:invite(null)),{_,I}=ba_invitation:parse_invitation(Link),
+            _=try {ok,Link}=remember_link(swarm_session:invite(null)),{_,I}=swarm_invitation:parse_invitation(Link),
                 swarm_saved_sessions:touch(maps:get(<<"session">>,I),Name) catch _:_ -> ok end,ok;
         Other -> Other
     end;
 command(forget_saved_session,#{<<"entry">> := Session}) ->
     case swarm_saved_sessions:forget_session(Session) of
-        ok -> ba_sessions:forget(Session);
+        ok -> swarm_sessions:forget(Session);
         Error -> Error
     end;
 
@@ -234,14 +234,14 @@ command(forget_saved_session,#{<<"entry">> := Session}) ->
 %% Those are not evidence that every working ICE/WebSocket path is stale.
 command(network_changed,R) ->
     Details=maps:get(<<"details">>,R,#{<<"source">> => <<"unspecified">>}),
-    Reconnect=ba_network_change:reconnect(Details),
+    Reconnect=swarm_network_change:reconnect(Details),
     logger:notice("Network changed: ~ts; reconnect=~p",[json:encode(Details),Reconnect]),
     case Reconnect of
         true ->
-            ok=ba_reception_sup:network_changed(),
+            ok=swarm_reception_sup:network_changed(),
             ok=swarm_direct_path:network_changed(),
-            ok=ba_clock:network_changed(),
-            ba_published_state:notify_all(network_changed);
+            ok=swarm_clock:network_changed(),
+            swarm_published_state:notify_all(network_changed);
         false -> ok
     end;
 command(session_devices,R) ->
@@ -249,9 +249,9 @@ command(session_devices,R) ->
         {ok,Known} -> {ok,[Row#{id => swarm:peer_id(Peer)} || {Peer,Row} <- Known]};
         Error -> Error
     end;
-command(configuration,_) -> {ok,ba_device_config:snapshot()};
-command(config,#{<<"key">> := K,<<"value">> := V}) -> ba_settings:configure(K,V);
-command(config,#{<<"key">> := K}) -> ba_settings:lookup(K);
+command(configuration,_) -> {ok,swarm_device_config:snapshot()};
+command(config,#{<<"key">> := K,<<"value">> := V}) -> swarm_settings:configure(K,V);
+command(config,#{<<"key">> := K}) -> swarm_settings:lookup(K);
 
 command(_,_) -> {error,<<"Unsupported request.">>}.
 

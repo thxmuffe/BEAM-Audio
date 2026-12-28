@@ -112,7 +112,7 @@ receiver_sends_hold_only_to_the_redundant_attempt_test() ->
     Inputs=#{1 => {A,Key,First},2 => {B,Key,Second}},
     Engine=spawn(fun() -> receive stop -> ok end end),
     true=register(ba_audio_engine,Engine),
-    true=register(ba_gossip,self()),
+    true=register(swarm_gossip,self()),
     try
         S=#{offers => #{},sources => #{},subscriptions => #{}},
         {reply,ok,Configured}=ba_stream_host:handle_call({input_routes,Pub,1,Inputs},undefined,S),
@@ -122,7 +122,7 @@ receiver_sends_hold_only_to_the_redundant_attempt_test() ->
         after 0 -> error(hold_not_sent) end,
         receive {'$gen_cast',{direct,_,_,_}} -> error(extra_flow_command) after 0 -> ok end
     after
-        unregister(ba_gossip),unregister(ba_audio_engine),Engine ! stop
+        unregister(swarm_gossip),unregister(ba_audio_engine),Engine ! stop
     end.
 
 connected_workers_register_by_stream_and_resume_after_failure_test() ->
@@ -132,7 +132,7 @@ connected_workers_register_by_stream_and_resume_after_failure_test() ->
     Worker1=spawn(fun() -> receive stop -> ok end end),
     Worker2=spawn(fun() -> receive stop -> ok end end),
     Engine=spawn(fun() -> receive stop -> ok end end),
-    true=register(ba_audio_engine,Engine),true=register(ba_gossip,self()),
+    true=register(ba_audio_engine,Engine),true=register(swarm_gossip,self()),
     try
         Subs=#{one => #{intent => #{device => A,source_key => Key},incarnation => Inc,attempt => Attempt1,media => Worker1},
                two => #{intent => #{device => B,source_key => Key},incarnation => Inc,attempt => Attempt2,media => Worker2}},
@@ -146,7 +146,7 @@ connected_workers_register_by_stream_and_resume_after_failure_test() ->
         receive {'$gen_cast',{direct,B,Topic,#{<<"attempt">> := Attempt2,<<"observation">> := <<"needed">>}}} -> ok
         after 0 -> error(resume_not_sent) end
     after
-        unregister(ba_gossip),unregister(ba_audio_engine),
+        unregister(swarm_gossip),unregister(ba_audio_engine),
         Worker1 ! stop,Worker2 ! stop,Engine ! stop
     end.
 

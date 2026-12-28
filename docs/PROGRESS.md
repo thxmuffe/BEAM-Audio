@@ -5637,3 +5637,16 @@ and the name shown at sign-in (`assistant_name`). BEAM Audio's own web page stil
 Checked with both unit suites, the live tool test, both commands and web routes against a running
 Device while signed out, and the calls packaged for the Mac and iPhone runtimes. Not tried: a sign-in
 or an answered question, Windows, Linux and Android packages, and the built apps.
+
+## Prefixes name the layer (2026-12-28)
+
+Modules, processes and tables in `src/Swarm/` are now all `swarm_`, and AVOIN's own are
+`avoin_`; audio and apps stay `ba_` (DESIGN section 7.8). The gossip process module
+`swarm_gossip` became `swarm_gossip_server`, and its API `ba_gossip` became `swarm_gossip`.
+Older entries here use the old names. Saved files, messages between Devices, `BA_*` settings
+and the application name `ba_device` did not change. Crash lines in Chat are now recognised by
+their form instead of a `ba_` prefix, which also missed `swarm_` modules before.
+
+Checked in a copy: both unit suites, live Session, CLI, audio, calibration and automatic
+Response time tests, the AVOIN release, and that a rebuild over an old build leaves no old
+modules. Not tried: the built apps, or old and new builds in one Session.

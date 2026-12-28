@@ -2,7 +2,7 @@
 -module(ba_cli_store).
 -export([home/0,dir/1,default_dir/1,identity/1,read/1,write/2,replace/2,remove/1,names/0,valid_name/1,reserve/3,
          remove_records/1,last_session/0,remember_session/1,monitor_snapshot_path/1,log_path/1]).
-home() -> case ba_settings:env("BA_CLI_HOME") of false -> filename:join(filename:basedir(user_data,"beam-audio"),"devices");P -> filename:absname(P) end.
+home() -> case swarm_settings:env("BA_CLI_HOME") of false -> filename:join(filename:basedir(user_data,"beam-audio"),"devices");P -> filename:absname(P) end.
 %% Monitor selection is private CLI state, independent of any Device's consent.
 last_session() ->
     case file:read_file(filename:join(home(),"monitor.json")) of
@@ -13,7 +13,7 @@ last_session() ->
         Error -> Error
     end.
 remember_session(Link) ->
-    ok=ba_device_store:private_dir(home()),replace(filename:join(home(),"monitor.json"),#{invitation => Link}).
+    ok=swarm_device_store:private_dir(home()),replace(filename:join(home(),"monitor.json"),#{invitation => Link}).
 monitor_snapshot_path(N) -> filename:join(dir(N),"monitor-snapshot.json").
 log_path(N) -> filename:join(dir(N),"runtime.log").
 valid_name(N) -> re:run(N,"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$",[{capture,none}])=:=match.
@@ -24,15 +24,15 @@ default_dir(Home) ->
     case not filelib:is_dir(New) andalso filelib:is_dir(Old) of true -> Old;false -> New end.
 dir("AVOIN") -> default_dir(home());
 dir(N) -> case valid_name(N) of true -> filename:join(home(),N);false -> error(invalid_device_name) end.
-identity(D) -> ba_device_store:identity(D).
+identity(D) -> swarm_device_store:identity(D).
 read(N) ->
     case file:read_file(filename:join(dir(N),"running.json")) of
         {ok,B} -> try {ok,json:decode(B)} catch _:_ -> {error,invalid_process_record} end;
         {error,enoent} -> {error,not_running};
         {error,R} -> {error,R}
     end.
-write(Path,Map) -> ba_device_store:write_json(Path,Map).
-replace(Path,Map) -> ba_device_store:replace_json(Path,Map).
+write(Path,Map) -> swarm_device_store:write_json(Path,Map).
+replace(Path,Map) -> swarm_device_store:replace_json(Path,Map).
 remove(Path) -> case file:delete(Path) of ok -> ok;{error,enoent} -> ok;E -> E end.
 %% A killed runtime's process and launch records; its identity and settings stay.
 remove_records(N) -> lists:foldl(fun(F,ok) -> remove(filename:join(dir(N),F));(_,E) -> E end,ok,["running.json","launch.json"]).
@@ -52,7 +52,7 @@ reserve(Base,Next,Record) -> reserve(Base,Next,Record,1).
 reserve(_,_,_,N) when N>100 -> {error,no_free_instance};
 reserve(Base,Next,Record,N) ->
     Name=case N of 1 -> Base;_ -> lists:sublist(Base,40)++"-"++integer_to_list(N) end,
-    D=dir(Name),ok=ba_device_store:private_dir(home()),ok=ba_device_store:private_dir(D),
+    D=dir(Name),ok=swarm_device_store:private_dir(home()),ok=swarm_device_store:private_dir(D),
     Path=filename:join(D,"running.json"),
     case write(Path,Record#{name => list_to_binary(Name)}) of
         ok -> {ok,Name,D};

@@ -105,7 +105,7 @@ command(audio_devices,_) -> record(#{op => audio_devices});
 %% BA_ENGINE_TEST_HOOKS): move the engine's clock map by `ms`, then read UTC again.
 command(test_clock_shift,#{<<"ms">> := Ms}) when is_integer(Ms) ->
     case record(#{op => test_clock_shift,ns => Ms*1000000}) of
-        {ok,_} -> ba_clock:resync(explicit),ok;
+        {ok,_} -> swarm_clock:resync(explicit),ok;
         Error -> Error
     end;
 command(interrupt_audio,#{<<"ssrc">> := Ssrc,<<"duration_ms">> := Ms}=R)

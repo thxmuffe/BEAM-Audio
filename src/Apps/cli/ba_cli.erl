@@ -46,10 +46,10 @@ main(Args0,Root) ->
             logger_std_h:filesync(default),halt(1)
     end.
 %% This CLI's own version. A running Device can be older: status shows each one's.
-version() -> ["BEAM Audio ",ba_settings:app(build,"development")].
+version() -> ["BEAM Audio ",swarm_settings:app(build,"development")].
 
 response_help() ->
-    case ba_response_setting:controller() of
+    case swarm_response_setting:controller() of
         undefined -> "0 to 10000 ms";
         _ -> "0 to 10000 ms or automatic (automatic-4 to automatic+4)"
     end.
@@ -210,7 +210,7 @@ spec(Root) ->
               #{name => after_seq,long => "-after-seq",type => {integer,[{min,0}]},help => "Join events after this sequence, paired with --history-id."},
               #{name => history_id,long => "-history-id",type => string,help => "History generation for --after-seq. A reset returns retained history."}]),
           "streams" => Device(fun inspect_streams/1,[Since,Pages,
-              #{name => before_seq,long => "-before-seq",type => {integer,[{min,1},{max,ba_json:max_count()}]},
+              #{name => before_seq,long => "-before-seq",type => {integer,[{min,1},{max,swarm_json:max_count()}]},
                 help => "Read stream events older than this sequence."}]),
           "levels" => Device(fun inspect_levels/1,[Pages,
               #{name => from_ms,long => "-from-ms",type => {integer,[{min,0}]},help => "Inclusive UTC milliseconds (default last minute)."},
@@ -343,7 +343,7 @@ launch(A,Root) ->
         true -> fail(2,<<"Shared VMs support silent Devices only. Use separate for audio, web, Monitor or relay-only.">>);
         false -> ok
     end,
-    Instance=binary_to_list(ba_hex:random(16)),
+    Instance=binary_to_list(swarm_hex:random(16)),
     %% Unix uses an owner-only socket. Windows OTP has no AF_UNIX in gen_tcp, so
     %% the Device publishes a loopback port instead; every request still needs
     %% the random instance secret from the owner's private process record.
@@ -436,7 +436,7 @@ control(A) ->
 on_air(Name) ->
     lists:member(<<"on_air">>,maps:get(<<"privileges">>,maps:get(<<"session">>,request(Name,#{<<"method">> => <<"snapshot">>})),[])).
 broadcast(Name,On,Until) ->
-    Id=ba_hex:random(16),
+    Id=swarm_hex:random(16),
     _=request(Name,#{<<"method">> => <<"audio_control">>,<<"control">> => <<"broadcast">>,<<"enabled">> => On,<<"request_id">> => Id}),
     Want=case On of true -> <<"running">>;false -> <<"disabled">> end,
     await(fun() ->
@@ -539,7 +539,7 @@ set_device(A) ->
     R=request(N,#{<<"method">> => <<"snapshot">>}),
     emit(request(N,#{<<"method">> => <<"capabilities">>,<<"consent">> => Patch,
         <<"expected_revision">> => maps:get(<<"revision">>,maps:get(<<"configuration">>,R)),
-        <<"request_id">> => ba_hex:random(16)})).
+        <<"request_id">> => swarm_hex:random(16)})).
 %% One row per running local Device, or the named ones.
 status(A) ->
     Names=case maps:is_key(devicename,A) of true -> names(A);false -> ba_cli_store:names() end,
@@ -571,7 +571,7 @@ config_get(A) ->
     Key=unicode:characters_to_binary(maps:get(key,A)),
     case maps:get(mac,A) of
         true ->
-            case ba_settings:lookup_file(mac_config_path(),Key) of
+            case swarm_settings:lookup_file(mac_config_path(),Key) of
                 {ok,Result} -> emit(Result);
                 {error,Reason} -> fail(2,iolist_to_binary(io_lib:format("~p",[Reason])))
             end;
@@ -579,7 +579,7 @@ config_get(A) ->
     end.
 mac_config_path() ->
     Home=filename:join([os:getenv("HOME"),"Library","Application Support","beam-audio","devices"]),
-    ba_settings:saved_file(ba_cli_store:default_dir(Home)).
+    swarm_settings:saved_file(ba_cli_store:default_dir(Home)).
 config_set(A) ->
     Key=unicode:characters_to_binary(maps:get(key,A)),
     Value=try json:decode(unicode:characters_to_binary(maps:get(value,A))) catch _:_ -> unicode:characters_to_binary(maps:get(value,A)) end,
@@ -589,7 +589,7 @@ config_set(A) ->
     Mac=case maps:get(mac,A) of
         true ->
             Path=mac_config_path(),
-            case ba_settings:rewrite(Path,Key,Value) of
+            case swarm_settings:rewrite(Path,Key,Value) of
                 ok -> #{saved => unicode:characters_to_binary(Path),note => <<"Restart the Mac app to apply.">>};
                 {error,Reason} -> fail(2,iolist_to_binary(io_lib:format("Mac config not changed: ~p",[Reason])))
             end;
@@ -600,9 +600,9 @@ response_time(#{value := Typed}=A) ->
     Text=re:replace(Typed,"^([0-9]+)ms$","\\1",[{return,list}]),
     Value=try list_to_integer(Text) catch error:badarg -> list_to_binary(Text) end,
     Name=one_name(A),
-    case ba_response_setting:selection(Value) of
+    case swarm_response_setting:selection(Value) of
         {automatic,_} ->
-            ba_response_setting:controller()=/=undefined orelse fail(2,<<"Automatic response time needs a controller.">>),
+            swarm_response_setting:controller()=/=undefined orelse fail(2,<<"Automatic response time needs a controller.">>),
             require_feature(Name,<<"automatic_response">>);
         {error,_} -> fail(2,list_to_binary(response_help()));
         _ -> ok

@@ -11,11 +11,11 @@
 -define(RUN_MS,60000).
 -define(DISTURBED_MS,10000).
 
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 stamp() -> {erlang:monotonic_time(millisecond),erlang:system_time(millisecond)}.
 
 event(Action,Reason,Details) ->
-    gen_server:cast(ba_session_scope:ref(?MODULE),{event,stamp(),Action,Reason,Details}).
+    gen_server:cast(swarm_session_scope:ref(?MODULE),{event,stamp(),Action,Reason,Details}).
 
 path(Action,Reason,R,Extra) ->
     Intent=maps:get(intent,R,#{}),
@@ -28,16 +28,16 @@ path(Action,Reason,R,Extra) ->
 sample(#{callbacks := C,speakers := Speakers,host_ns := Host,render_gap_ms := Gap}) ->
     Rows=maps:from_list([{Id,maps:with([receiver_started_ns,missing_frames,current_run_ms,jumps,
         primary_changes,standby_recovered,packets,late,volume],R)} || #{ssrc := Id}=R <- Speakers]),
-    gen_server:cast(ba_session_scope:ref(?MODULE),{sample,stamp(),self(),{C,Host,Gap},Rows});
+    gen_server:cast(swarm_session_scope:ref(?MODULE),{sample,stamp(),self(),{C,Host,Gap},Rows});
 sample(_) -> ok.
 
 page(Before) ->
-    try gen_server:call(ba_session_scope:ref(?MODULE),{page,Before},2000)
+    try gen_server:call(swarm_session_scope:ref(?MODULE),{page,Before},2000)
     catch exit:_ -> {error,unavailable} end.
 
 init([]) ->
     {ok,#{events => ets:new(events,[ordered_set,private,compressed]),seq => 0,checked => 0,runs => #{},
-          session => ba_session_scope:current(),id => ba_hex:random(8)}}.
+          session => swarm_session_scope:current(),id => swarm_hex:random(8)}}.
 
 %% Slow-operation tracing shares the graph identity and rolling history, with
 %% its own rate bound so a distressed runtime cannot replace all useful rows.
@@ -164,7 +164,7 @@ validate(#{<<"history_id">> := Id,<<"session">> := Session,<<"events">> := Rows,
            <<"rolled">> := Rolled,<<"more">> := More}=Page,Before) ->
     Omitted=maps:get(<<"runtime_stalls_omitted">>,Page,0),
     true=is_integer(Omitted) andalso Omitted>=0,
-    true=map_size(Page)=<16 andalso ba_hex:valid(Id,16) andalso ba_hex:valid(Session,32),
+    true=map_size(Page)=<16 andalso swarm_hex:valid(Id,16) andalso swarm_hex:valid(Session,32),
     true=is_boolean(Rolled) andalso is_boolean(More) andalso length(Rows)=< ?PAGE
         andalso (not More orelse length(Rows)=:=?PAGE),
     lists:foldl(fun(#{<<"seq">> := N,<<"at_ms">> := At,<<"action">> := A,<<"reason">> := R,

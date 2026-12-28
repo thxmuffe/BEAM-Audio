@@ -31,9 +31,10 @@ def check(repository):
             errors.append(f'{repository.name}/{relative}: obsolete vocabulary')
         if repository == ROOT and path.suffix == '.erl':
             module = re.search(r'^-module\((\w+)\)\.', content, re.M)
-            # swarm_ names what does not depend on audio; beamaudio is the Device entry point (docs/DESIGN.md section 7.8).
-            if not module or module[1] != path.stem or not re.match(r'(ba|swarm)_|(beamaudio|swarm)$', path.stem):
-                errors.append(f'{repository.name}/{relative}: module must match its ba_ or swarm_ filename')
+            # The prefix names the layer (docs/DESIGN.md section 7.8); beamaudio is the Device entry point.
+            names = r'swarm(_|$)' if relative.startswith('src/Swarm/') else r'(ba|swarm)_|(beamaudio|swarm)$'
+            if not module or module[1] != path.stem or not re.match(names, path.stem):
+                errors.append(f'{repository.name}/{relative}: module must match its filename and the prefix of its layer')
     if errors:
         raise SystemExit('\n'.join(errors))
     print(f'PASS: {checked} {repository.name} text files use current names')

@@ -25,10 +25,10 @@ supply implementations through the application environment, including
 
 | Location | Part | Responsibility |
 | --- | --- | --- |
-| `src/Swarm/base/` | base | Settings and configuration (`configuration/`, with the master `system.device.config`), encoding and signing helpers (`protocol/`), Session scope, published state, incident records (`ba_trace`) |
+| `src/Swarm/base/` | base | Settings and configuration (`configuration/`, with the master `system.device.config`), encoding and signing helpers (`protocol/`), Session scope, published state, incident records (`swarm_trace`) |
 | `src/Swarm/time/` | time | SNTP, UTC mapping and scoped clock supervision |
 | `src/Swarm/network/` | network | Local IP, network changes, direct ICE paths and Reception transport |
-| `src/Swarm/session/` | session | Joining, neighbour selection, chat, gossip, requests and privileges. `swarm_network_events` handles transport events and exclusion checks. `ba_session_operations` owns name resolution, validation and rename. |
+| `src/Swarm/session/` | session | Joining, neighbour selection, chat, gossip, requests and privileges. `swarm_network_events` handles transport events and exclusion checks. `swarm_session_operations` owns name resolution, validation and rename. |
 | `src/Audio/streams/` | streams | Subscriptions and publications, stream setup (host, builder, routing) and failover, the connection map, Response time; reaches what it carries only through `ba_stream_payload` |
 | `src/Audio/{engine,io,calibration,synth,diagnostics}/` | audio | The engine host (`engine/`), capture and playback and the streams' payload (`io/`, `ba_audio_payload`), calibration and analysis, the synth, audio diagnostics |
 | `src/Swarm/device/` and `monitoring/` | device | Network state, facts, configuration requests, inspection and measurements |
@@ -55,8 +55,8 @@ The root `rebar.config` explicitly selects Erlang source directories; DeviceWeb,
 the native engine and Reception have their own builds. Core builders must not
 require the product checkout. Product builders resolve BEAM_AUDIO_ROOT.
 
-Each local invitation/gossip scope has a ba_session_sup tree under ba_session_trees_sup. Its parent
-ba_sessions_sup also owns the coordinator; they restart together. Device-wide
+Each local invitation/gossip scope has a swarm_session_sup tree under swarm_session_trees_sup. Its parent
+swarm_sessions_sup also owns the coordinator; they restart together. Device-wide
 identity/configuration and Reception connections remain outside that group. Read [design](DESIGN.md)
 and the [ownership report](OTP_OWNERSHIP.md) before changing failure boundaries.
 Runtime modules keep their stable names; folders do not define Erlang namespaces.

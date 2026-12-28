@@ -35,29 +35,29 @@
 %% Earlier releases saved a relative round offset as a hardware delay.
 %% It has no Session identity, so it cannot safely be reused on rejoin.
 output_correction_ms() ->
-    case ba_settings:get(output_correction_round,null) of
-        null -> ba_settings:get(output_correction_ms,0);
+    case swarm_settings:get(output_correction_round,null) of
+        null -> swarm_settings:get(output_correction_ms,0);
         _ -> 0
     end.
 set_output_correction(Ms) when is_number(Ms),Ms >= -1000,Ms =< 1000 ->
-    ok=ba_settings:put(output_correction_ms,Ms),
-    ok=ba_settings:put(output_correction_round,null),
+    ok=swarm_settings:put(output_correction_ms,Ms),
+    ok=swarm_settings:put(output_correction_round,null),
     %% A maintenance command can come from an idle tab. Any attached
     %% controller reaches the same physical output.
-    case ba_session_scope:all(?MODULE) of
+    case swarm_session_scope:all(?MODULE) of
         [] -> ok;
         [Engine|_] -> {ok,_}=command(Engine,#{op => output_correction,ns => round(Ms*1.0e6)}),ok
     end;
 set_output_correction(_) -> {error,<<"The correction must be a number of ms within 1 s.">>}.
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,#{owner => undefined},[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,#{owner => undefined},[]).
 ensure() ->
     ok=ba_audio_sup:ensure_started(),
-    case supervisor:start_child(ba_session_scope:ref(ba_audio_sup),
+    case supervisor:start_child(swarm_session_scope:ref(ba_audio_sup),
             #{id => ?MODULE,start => {?MODULE,start_link,[]},restart => temporary}) of
         {ok,Pid} -> {ok,Pid};
         {error,{already_started,Pid}} -> {ok,Pid};
         {error,already_present} ->
-            _=supervisor:delete_child(ba_session_scope:ref(ba_audio_sup),?MODULE),ensure();
+            _=supervisor:delete_child(swarm_session_scope:ref(ba_audio_sup),?MODULE),ensure();
         Error -> Error
     end.
 available() -> ba_audio_engine_transport:target()=/=program orelse filelib:is_regular(executable()).
@@ -80,7 +80,7 @@ hold_clock(Pid) -> gen_server:call(Pid,hold_clock).
 %% The most recent native batch, or undefined before any SRTP rejections.
 
 executable() ->
-    case ba_settings:env("BA_AUDIO_ENGINE") of
+    case swarm_settings:env("BA_AUDIO_ENGINE") of
         %% Source-tree runtimes (CLI, Web UI): ba_device is built at
         %% builds/intermediates/control/default/lib/ba_device; apps set the variable.
         false -> program(filename:absname(filename:join([code:lib_dir(ba_device),"..","..","..","..",".."])));
@@ -96,8 +96,8 @@ init(Opts) ->
     %% report snapshots to their explicit owner, like their other events.
     case maps:get(owner,Opts) of
         undefined ->
-            _=ba_published_state:open(ba_audio_connection_stats),
-            _=ba_published_state:subscribe(clock_synced);
+            _=swarm_published_state:open(ba_audio_connection_stats),
+            _=swarm_published_state:subscribe(clock_synced);
         _ -> ok
     end,
     Target=ba_audio_engine_transport:target(),
@@ -117,7 +117,7 @@ init(Opts) ->
     {ok,#{version := 1}=Hello}=sync(ba_audio_engine_transport:hello(Target),S),
     %% An old binary ignores unknown arguments: never let a null-output test
     %% silently use hardware. Confirm before creating any speakers/captures.
-    case maps:get(output,Opts,ba_settings:app(audio_output,device)) of
+    case maps:get(output,Opts,swarm_settings:app(audio_output,device)) of
         null ->
             case maps:get(output_backend,Hello,undefined) of
                 <<"null">> -> ok;
@@ -125,17 +125,17 @@ init(Opts) ->
             end;
         device -> ok
     end,
-    Fraction=ba_settings:app('secondary-switch-fraction',0.2),
+    Fraction=swarm_settings:app('secondary-switch-fraction',0.2),
     case is_number(Fraction) andalso Fraction>=0 andalso Fraction=<1 of
         true -> ok;
         false -> error({invalid_secondary_switch_fraction,Fraction})
     end,
-    PacketWait=ba_settings:app(audio_packet_wait_experiment,false),
+    PacketWait=swarm_settings:app(audio_packet_wait_experiment,false),
     case is_boolean(PacketWait) of
         true -> ok;
         false -> error({invalid_audio_packet_wait_experiment,PacketWait})
     end,
-    BatchMs=ba_settings:app(audio_packet_batch_ms,20),
+    BatchMs=swarm_settings:app(audio_packet_batch_ms,20),
     case is_integer(BatchMs) andalso BatchMs>=0 andalso BatchMs=<1000 of
         true -> ok;
         false -> error({invalid_audio_packet_batch_ms,BatchMs})
@@ -151,7 +151,7 @@ init(Opts) ->
     %% A new Session controller must receive the current output hold even if
     %% playback intent did not change.
     [Pid ! payload_ready || maps:get(owner,Opts)=:=undefined,
-        Pid <- [ba_session_scope:whereis(ba_stream_host)],is_pid(Pid)],
+        Pid <- [swarm_session_scope:whereis(ba_stream_host)],is_pid(Pid)],
     erlang:send_after(1000,self(),trace_watchdog),
     {ok,S1#{trace_at => erlang:monotonic_time(millisecond),trace_counts => #{}}}.
 
@@ -163,9 +163,9 @@ handle_call({command,C},{Caller,_}=From,#{next := Id}=S) ->
     send(C#{id => Id},S),
     case C of
         #{op := StopOp,ssrc := StopStream} when StopOp=:=stop_capture;StopOp=:=stop_speaker ->
-            ba_trace:emit(<<"stream_stop_requested">>,#{stage => <<"control">>,ssrc => StopStream,description => atom_to_binary(StopOp)});
+            swarm_trace:emit(<<"stream_stop_requested">>,#{stage => <<"control">>,ssrc => StopStream,description => atom_to_binary(StopOp)});
         #{op := hold_output,hold := Hold} ->
-            ba_trace:emit(<<"output_hold_changed">>,#{stage => <<"control">>,value => case Hold of true -> 1;false -> 0 end});
+            swarm_trace:emit(<<"output_hold_changed">>,#{stage => <<"control">>,value => case Hold of true -> 1;false -> 0 end});
         _ -> ok
     end,
     %% Events about a stream or connection go to whoever started it.
@@ -180,7 +180,7 @@ handle_call({command,C},{Caller,_}=From,#{next := Id}=S) ->
         _ -> maps:get(listeners,S)
     end,
     {noreply,S#{next := Id+1,calls := (maps:get(calls,S))#{Id => {caller,From}},listeners := Listeners,captures => Captures}}.
-%% The Device's clock read UTC (ba_clock, every few minutes or after a resume
+%% The Device's clock read UTC (swarm_clock, every few minutes or after a resume
 %% or network change): map the engine's clock to it once. Nothing polls between.
 handle_cast({session_alignment,Ms},S) ->
     {noreply,async(#{op => session_alignment,ns => round(Ms*1.0e6)},aligned,S)};
@@ -194,7 +194,7 @@ handle_info({published_state,_,clock_synced,IntervalMs},S) -> handle_cast({clock
 handle_info(trace_watchdog,#{trace_at := Last}=S) ->
     erlang:send_after(1000,self(),trace_watchdog),Now=erlang:monotonic_time(millisecond),
     case Now-Last>=3000 andalso not maps:get(trace_stalled,S,false) of
-        true -> ba_trace:emit(<<"engine_report_stalled">>,#{stage => <<"engine">>,confidence => <<"suspected">>,value => Now-Last});
+        true -> swarm_trace:emit(<<"engine_report_stalled">>,#{stage => <<"engine">>,confidence => <<"suspected">>,value => Now-Last});
         false -> ok
     end,
     {noreply,S#{trace_stalled => Now-Last>=3000}};
@@ -210,7 +210,7 @@ handle_info({tcp_closed,Port},#{port := Port}=S) -> {stop,native_engine_closed,m
 %% (an OS permission prompt can hold a command for minutes) and this process
 %% must keep serving meanwhile.
 handle_info({Port,{exit_status,Status}},#{port := Port,crash_file := Crash}=S) ->
-    ba_trace:emit(<<"engine_exited">>,#{stage => <<"engine">>,value => Status}),
+    swarm_trace:emit(<<"engine_exited">>,#{stage => <<"engine">>,value => Status}),
     report(iolist_to_binary([io_lib:format("Audio engine exited with status ~p.~n",[Status]),crash_text(Crash)])),
     {stop,{native_engine_exit,Status},maps:remove(port,S)};
 handle_info({'EXIT',Port,Reason},#{port := Port}=S) -> {stop,{native_engine_port,Reason},maps:remove(port,S)};
@@ -232,7 +232,7 @@ send(C,#{kind := Kind,port := Port}) -> ba_audio_engine_transport:send(Kind,Port
 
 event(#{id := Id}=E,#{calls := Calls}=S) ->
     case E of
-        #{event := <<"error">>,op := Op} -> ba_trace:emit(<<"engine_command_failed">>,#{stage => <<"control">>,description => case Op of A when is_atom(A) -> atom_to_binary(A);B when is_binary(B) -> B end});
+        #{event := <<"error">>,op := Op} -> swarm_trace:emit(<<"engine_command_failed">>,#{stage => <<"control">>,description => case Op of A when is_atom(A) -> atom_to_binary(A);B when is_binary(B) -> B end});
         _ -> ok
     end,
     {Pending,Rest}=maps:take(Id,Calls),
@@ -243,35 +243,35 @@ event(#{event := <<"connection_snapshot">>,connections := Rows}=E,#{owner := und
     Counts=ba_audio_trace:sample(Audio,maps:get(trace_counts,S,#{})),
     Now=erlang:monotonic_time(millisecond),
     case maps:get(trace_stalled,S,false) of
-        true -> ba_trace:emit(<<"engine_report_resumed">>,#{stage => <<"engine">>,value => Now-maps:get(trace_at,S,Now)});
+        true -> swarm_trace:emit(<<"engine_report_resumed">>,#{stage => <<"engine">>,value => Now-maps:get(trace_at,S,Now)});
         false -> ok
     end,
     Progress=maps:get(callbacks,Audio,0),OldProgress=maps:get(trace_callbacks,S,Progress),
     Waiting=case maps:get(speakers,Audio,[])=/=[] andalso Progress=:=OldProgress of
         true -> maps:get(trace_output_wait,S,Now);false -> Now end,
     case Now-Waiting>=2000 andalso not maps:get(trace_output_stalled,S,false) of
-        true -> ba_trace:emit(<<"output_callbacks_stalled">>,#{stage => <<"hardware">>,confidence => <<"suspected">>,value => Now-Waiting});
+        true -> swarm_trace:emit(<<"output_callbacks_stalled">>,#{stage => <<"hardware">>,confidence => <<"suspected">>,value => Now-Waiting});
         false -> ok
     end,
     ok=ba_audio_trace:engine_stall(Audio),
-    ok=ba_published_state:publish(ba_audio_connection_stats,
+    ok=swarm_published_state:publish(ba_audio_connection_stats,
         #{engine => self(),connections => Rows,audio => Audio,
           on_air => maps:size(maps:get(captures,S,#{}))>0},self()),
     S#{speakers => maps:get(speakers,Audio,[]),trace_at => Now,trace_counts => Counts,trace_stalled => false,trace_callbacks => Progress,
        trace_output_wait => Waiting,trace_output_stalled => Now-Waiting>=2000};
 event(#{event := <<"audio_notice">>,reason := Reason}=E,S) ->
-    ba_trace:emit(Reason,#{stage => <<"hardware">>,description => maps:get(description,E,<<>>),value => maps:get(value,E,0)}),S;
+    swarm_trace:emit(Reason,#{stage => <<"hardware">>,description => maps:get(description,E,<<>>),value => maps:get(value,E,0)}),S;
 event(#{event := Kind}=E,#{owner := Owner}=S)
         when Kind=:=<<"duplicate_observations">>;Kind=:=<<"input_stalled">>;Kind=:=<<"input_source">> ->
     Target=case Owner of
-        undefined -> ba_session_scope:whereis(ba_stream_host);
+        undefined -> swarm_session_scope:whereis(ba_stream_host);
         _ -> Owner
     end,
     [Target ! {ba_audio_engine,self(),E} || is_pid(Target)],
     S;
 %% A volume key pressed on this computer moves the Session's volume a step.
 event(#{event := <<"volume_key">>,step := Step},S) when Step=:=1;Step=:=-1 ->
-    [ba_session_volume:step(Step) || ba_session_scope:whereis(ba_session_volume)=/=undefined],S;
+    [ba_session_volume:step(Step) || swarm_session_scope:whereis(ba_session_volume)=/=undefined],S;
 %% The shell knows no streams: every capture hears it; the system capture acts.
 event(#{event := <<"capture_output_changed">>}=E,S) ->
     Listeners=maps:get(listeners,S),
@@ -280,9 +280,9 @@ event(#{event := <<"capture_output_changed">>}=E,S) ->
 event(E,S) ->
     case E of
         #{event := <<"ice_state">>,state := State,conn := PathConn} when State=:=<<"failed">>;State=:=<<"disconnected">> ->
-            ba_trace:emit(<<"media_path_state">>,#{stage => <<"transport">>,value => PathConn,description => State});
+            swarm_trace:emit(<<"media_path_state">>,#{stage => <<"transport">>,value => PathConn,description => State});
         #{event := <<"capture_started">>,ssrc := Stream} ->
-            ba_trace:emit(<<"capture_started">>,#{stage => <<"capture">>,ssrc => Stream});
+            swarm_trace:emit(<<"capture_started">>,#{stage => <<"capture">>,ssrc => Stream});
         _ -> ok
     end,
     Target=case E of
@@ -389,7 +389,7 @@ probe(S) ->
         unavailable -> unavailable
     end.
 session_time(Monotonic) ->
-    case ba_clock:session_time(Monotonic) of
+    case swarm_clock:session_time(Monotonic) of
         {ok,Global} -> Global;
         _ -> unavailable
     end.
@@ -404,9 +404,9 @@ report(Report) -> logger:error("~ts",[Report]),post_chat(Report).
 
 %% Session chat limits one entry to 4096 bytes; long reports go in parts.
 post_chat(Report) ->
-    case ba_session_scope:whereis(ba_chat) of
+    case swarm_session_scope:whereis(swarm_chat) of
         undefined -> ok;
-        _ -> [try ba_chat:send(Part) catch exit:_ -> ok end || Part <- chunks(Report)],ok
+        _ -> [try swarm_chat:send(Part) catch exit:_ -> ok end || Part <- chunks(Report)],ok
     end.
 chunks(Text) when byte_size(Text)=<?CHAT_LIMIT -> [Text];
 chunks(Text) ->

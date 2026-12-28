@@ -50,8 +50,8 @@ log_summary(Module) ->
     ?assertEqual({error,<<"unsupported_log">>},swarm_assistant_log:read(Params#{<<"log">> := <<"other">>},Read)).
 
 manual_test() ->
-    {ok,#{entries := Entries}}=ba_manual:search(#{<<"query">> => <<"ba_reception_connection:resolve_ice/1">>}),
-    ?assert(lists:any(fun(E) -> binary:match(E,<<"ba_reception_connection.erl">>)=/=nomatch end,Entries)),
+    {ok,#{entries := Entries}}=ba_manual:search(#{<<"query">> => <<"swarm_reception_connection:resolve_ice/1">>}),
+    ?assert(lists:any(fun(E) -> binary:match(E,<<"swarm_reception_connection.erl">>)=/=nomatch end,Entries)),
     ?assertEqual({error,invalid_request},ba_manual:search(#{<<"query">> => <<" ">>})).
 
 turn_log_test() ->

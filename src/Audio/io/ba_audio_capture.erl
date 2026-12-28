@@ -15,35 +15,35 @@ start(Kind) ->
         false -> {error,reason(Kind)};
         true ->
             ok=ba_audio_sup:ensure_started(),
-            case supervisor:start_child(ba_session_scope:ref(ba_audio_sup),
+            case supervisor:start_child(swarm_session_scope:ref(ba_audio_sup),
                     #{id => name(Kind),start => {?MODULE,start_link,[Kind]},restart => temporary}) of
                 {ok,P} -> gen_server:call(P,start);
                 {error,{already_started,P}} -> gen_server:call(P,start);
                 E -> E
             end
     end.
-stop(Kind) -> case ba_session_scope:whereis(name(Kind)) of undefined -> ok;P -> gen_server:call(P,stop) end.
+stop(Kind) -> case swarm_session_scope:whereis(name(Kind)) of undefined -> ok;P -> gen_server:call(P,stop) end.
 stop_confirmed(Kind) ->
-    case ba_session_scope:whereis(name(Kind)) of undefined -> ok;P -> gen_server:call(P,stop_confirmed) end.
+    case swarm_session_scope:whereis(name(Kind)) of undefined -> ok;P -> gen_server:call(P,stop_confirmed) end.
 status(Kind) ->
-    case {supported(Kind),ba_session_scope:whereis(name(Kind))} of
+    case {supported(Kind),swarm_session_scope:whereis(name(Kind))} of
         {false,_} -> #{state => unsupported,error => reason(Kind)};
         {true,undefined} -> #{state => stopped};
         {true,P} -> gen_server:call(P,status)
     end.
 speaker(Kind,Enabled) when is_boolean(Enabled) ->
-    case ba_session_scope:whereis(name(Kind)) of
+    case swarm_session_scope:whereis(name(Kind)) of
         undefined -> ok;
         P -> gen_server:call(P,{speaker,Enabled})
     end.
 %% Tests: the broadcast's synth plays [{Hz,Ms}] once.
 %% Start: {session_ns,N} or {in_ms,Ms} from now. Replies {ok,StartSessionNs}.
 synth_play(Kind,Start,Signal) ->
-    case ba_session_scope:whereis(name(Kind)) of undefined -> {error,<<"Not on air.">>};P -> gen_server:call(P,{synth_play,Start,Signal}) end.
+    case swarm_session_scope:whereis(name(Kind)) of undefined -> {error,<<"Not on air.">>};P -> gen_server:call(P,{synth_play,Start,Signal}) end.
 %% What this platform cannot send, with the reason shown to the user.
 unavailable() -> maps:from_list([{atom_to_binary(K),reason(K)} || K <- [microphone,broadcast],not supported(K)]).
 
-supported(Kind) -> lists:member(Kind,ba_settings:app(audio_capture_sources,[])).
+supported(Kind) -> lists:member(Kind,swarm_settings:app(audio_capture_sources,[])).
 reason(microphone) -> <<"This Device cannot send its microphone.">>;
 reason(broadcast) -> <<"This Device cannot share its system audio.">>.
 name(broadcast) -> ba_audio_capture_broadcast;
@@ -51,13 +51,13 @@ name(microphone) -> ba_audio_capture_microphone.
 source(broadcast) ->
     %% A headless regression uses the synth (the engine's local input) through
     %% the same on-air, permission and publication path.
-    {case ba_settings:app(broadcast_capture_source,<<"system">>) of <<"synth">> -> <<"local">>;Source -> Source end,
+    {case swarm_settings:app(broadcast_capture_source,<<"system">>) of <<"synth">> -> <<"local">>;Source -> Source end,
      <<"default-output">>,<<"System audio — FLAC"/utf8>>};
 source(microphone) -> {<<"mic">>,<<"microphone">>,<<"Microphone — FLAC"/utf8>>}.
 
-start_link(Kind) -> gen_server:start_link(ba_session_scope:registration(name(Kind)),?MODULE,Kind,[]).
+start_link(Kind) -> gen_server:start_link(swarm_session_scope:registration(name(Kind)),?MODULE,Kind,[]).
 init(Kind) ->
-    _=ba_published_state:subscribe(silence),
+    _=swarm_published_state:subscribe(silence),
     process_flag(trap_exit,true),{ok,#{kind => Kind,state => stopped,peers => #{}}}.
 
 handle_call(Request,From,S) -> notify(S,on_call(Request,From,S)).
@@ -71,14 +71,14 @@ changed(Before,After) ->
     case {maps:get(state,Before),maps:get(state,After),
           maps:get(speaker_open,Before,false),maps:get(speaker_open,After,false)} of
         {State,State,Open,Open} -> ok;
-        _ -> ba_published_state:notify(audio_input_changed)
+        _ -> swarm_published_state:notify(audio_input_changed)
     end.
 
 on_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
-    case ba_device_permission:enter(Kind) of
+    case swarm_device_permission:enter(Kind) of
         {ok,Token} ->
-            Owners=lists:usort([Caller]++[P || Name <- [ba_device_config,ba_permission_pg],P <- [whereis(Name)],is_pid(P)]++
-                [P || Name <- [ba_join,ba_session_device_handler,ba_session_device_sup,ba_session_device_worker_sup],P <- [ba_session_scope:whereis(Name)],is_pid(P)]),
+            Owners=lists:usort([Caller]++[P || Name <- [swarm_device_config,swarm_permission_pg],P <- [whereis(Name)],is_pid(P)]++
+                [P || Name <- [swarm_join,ba_session_device_handler,ba_session_device_sup,ba_session_device_worker_sup],P <- [swarm_session_scope:whereis(Name)],is_pid(P)]),
             OwnerMonitors=maps:from_list([{monitor(process,P),P} || P <- Owners]),
             {ok,Engine}=ba_audio_engine:ensure(),
             EngineMonitor=monitor(process,Engine),
@@ -100,7 +100,7 @@ on_call(status,_,S) ->
 %% Not on an iPhone: ReplayKit does not silence the app it captures, so the
 %% phone already plays the original and its own broadcast would echo it.
 on_call({speaker,true},_,#{kind := broadcast}=S) ->
-    case ba_settings:env("BA_PLATFORM") of
+    case swarm_settings:env("BA_PLATFORM") of
         "ios" -> {reply,ok,S};
         _ -> {reply,ok,maybe_start_speaker(S#{speaker_wanted => true})}
     end;
@@ -141,7 +141,7 @@ on_info(Message,#{request := Request,kind := Kind}=S) ->
             case ba_synth:start_for(Reply) of
                 error -> {noreply,(stop_capture(maps:remove(request,S)))#{state := error,error => <<"The synth could not start.">>}};
                 Synth ->
-                    D=#{sample_rate => Rate,channel_count => 2,clock => ba_clock:id()},
+                    D=#{sample_rate => Rate,channel_count => 2,clock => swarm_clock:id()},
                     {_,Key,Name}=source(Kind),
                     %% Before anyone can hear it.
                     ok=ba_session_volume:start_at(round(100*maps:get(own_volume,Reply,1))),
@@ -172,11 +172,11 @@ info({ba_audio_engine,Engine,#{event := <<"capture_output_changed">>}},#{engine 
     logger:notice("Default output changed: restarting system audio capture"),
     {noreply,stop_capture(S)};
 info(heartbeat,#{kind := Kind,state := State,token := Token}=S) when State=:=running;State=:=starting ->
-    case ba_device_permission:valid(Kind,Token) of
+    case swarm_device_permission:valid(Kind,Token) of
         false -> {stop,consent_revoked,stop_capture(S)};
         true ->
             erlang:send_after(250,self(),heartbeat),
-            Clock=ba_clock:id(),
+            Clock=swarm_clock:id(),
             Next=case Clock=:=maps:get(source_clock,S,Clock) of
                 true -> S;
                 false -> ok=ba_audio:rebind(maps:get(source,S),Clock),S#{source_clock := Clock}

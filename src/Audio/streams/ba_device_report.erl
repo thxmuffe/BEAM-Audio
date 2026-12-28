@@ -10,8 +10,8 @@
 -endif.
 
 %% The published sections a report is made of (changed_fields/1).
--define(SECTIONS,[ba_membership_state,swarm_direct_path_state,ba_gossip_graph_state,ba_rating_state,
-                  ba_clock_graph_state,ba_stream_host_state,ba_audio_connection_stats,ba_audio_handler_state]).
+-define(SECTIONS,[swarm_membership_state,swarm_direct_path_state,swarm_gossip_graph_state,ba_rating_state,
+                  swarm_clock_graph_state,ba_stream_host_state,ba_audio_connection_stats,ba_audio_handler_state]).
 -define(SPEAKER_COUNTERS,[<<"ssrc">>,<<"packets">>,<<"late">>,<<"late_share">>,<<"missing_frames">>,<<"jumps">>,
                           <<"longest_run_ms">>,<<"retry_requests">>,<<"recovered">>,<<"standby_recovered">>,
                           <<"primary_changes">>]).
@@ -24,12 +24,12 @@
 %% (never by calling them). Addresses are read when asked: the graph shows
 %% them above each Device. Only an authorized Session has one.
 snapshot() ->
-    case ba_published_state:get(ba_membership_state,[status,state],none) of
+    case swarm_published_state:get(swarm_membership_state,[status,state],none) of
         authorized ->
             Fields=lists:foldl(fun(Key,Acc) -> maps:merge(Acc,changed_fields(Key)) end,#{},?SECTIONS),
             Report=maps:fold(fun(K,remove,Acc) -> maps:remove(K,Acc);(K,V,Acc) -> Acc#{K => V} end,empty(),Fields),
             %% With the name in it, nobody has to ask each Device for it.
-            {ok,Report#{<<"device_name">> => ba_device_label:own(),<<"at_us">> => changed_at_us(),<<"addresses">> => addresses(),<<"build">> => build()}};
+            {ok,Report#{<<"device_name">> => swarm_device_label:own(),<<"at_us">> => changed_at_us(),<<"addresses">> => addresses(),<<"build">> => build()}};
         _ -> {error,no_authorized_membership}
     end.
 empty() ->
@@ -38,7 +38,7 @@ empty() ->
       <<"clock">> => #{<<"synchronized">> => false,<<"ntp_readings">> => 0}}.
 %% When a section last changed, as UTC: two reads with nothing new are equal.
 changed_at_us() ->
-    Times=[At || Key <- ?SECTIONS,{ok,#{observed_at_ms := At}} <- [ba_published_state:read(Key)]],
+    Times=[At || Key <- ?SECTIONS,{ok,#{observed_at_ms := At}} <- [swarm_published_state:read(Key)]],
     changed_at_us(Times).
 
 %% Monotonic readings may all be negative. Only compare actual readings.
@@ -53,19 +53,19 @@ addresses() ->
 %% The code this Device runs, and when it started (UTC): a Device on an old
 %% build, or not restarted since, is a common reason for odd readings.
 build() ->
-    #{<<"version">> => unicode:characters_to_binary(ba_settings:app(build,"unknown")),
+    #{<<"version">> => unicode:characters_to_binary(swarm_settings:app(build,"unknown")),
       <<"started_s">> => erlang:convert_time_unit(erlang:system_info(start_time)+erlang:time_offset(),native,second)}.
 
 %% A publication changes only its own report fields. All reads below are
 %% sections already in the Device mirror, never calls to operational owners.
-changed_fields(ba_membership_state) ->
-    Status=case section(ba_membership_state) of #{status := S} -> S;_ -> #{} end,
+changed_fields(swarm_membership_state) ->
+    Status=case section(swarm_membership_state) of #{status := S} -> S;_ -> #{} end,
     #{<<"device">> => maps:get(id,Status,remove),<<"session">> => maps:get(session,Status,remove),
       <<"neighbours">> => maps:get(neighbours,Status,[])};
 changed_fields(swarm_direct_path_state) ->
     #{<<"direct">> => lists:sort([Peer || {Peer,#{state := connected,neighbour := true}} <- maps:to_list(section(swarm_direct_path_state))])};
-changed_fields(ba_gossip_graph_state) ->
-    G=section(ba_gossip_graph_state),
+changed_fields(swarm_gossip_graph_state) ->
+    G=section(swarm_gossip_graph_state),
     Traffic=case maps:find(transport,G) of {ok,T} -> wire(T);error -> remove end,
     #{<<"relayed">> => maps:get(relayed,G,[]),<<"gossip_transport">> => Traffic,
       <<"gossip_kinds">> => maps:get(kinds,G,remove),
@@ -73,8 +73,8 @@ changed_fields(ba_gossip_graph_state) ->
       <<"gossip_synchronization">> => maps:get(synchronization,G,remove)};
 changed_fields(ba_rating_state) ->
     #{<<"rating">> => case section(ba_rating_state) of R when map_size(R)>0 -> R;_ -> remove end};
-changed_fields(ba_clock_graph_state) ->
-    #{<<"clock">> => maps:get(clock,section(ba_clock_graph_state),#{<<"synchronized">> => false,<<"ntp_readings">> => 0})};
+changed_fields(swarm_clock_graph_state) ->
+    #{<<"clock">> => maps:get(clock,section(swarm_clock_graph_state),#{<<"synchronized">> => false,<<"ntp_readings">> => 0})};
 changed_fields(ba_stream_host_state) ->
     maps:merge(media_fields(),#{<<"audio_measurements">> => measurements()});
 changed_fields(ba_audio_connection_stats) -> maps:merge(media_fields(),#{<<"audio">> => audio()});
@@ -82,7 +82,7 @@ changed_fields(ba_audio_handler_state) -> #{<<"audio">> => audio()};
 changed_fields(_) -> unchanged.
 
 section(Key) ->
-    ba_published_state:get(Key,[],#{}).
+    swarm_published_state:get(Key,[],#{}).
 media_fields() ->
     Readings=ba_stream_host:published_connections(),
     {Native,Errors}=read_native(),
@@ -92,7 +92,7 @@ media_fields() ->
 measurements() ->
     Audio=maps:from_list([{atom_to_binary(Name),[wire(E) || E <- History]} ||
         {Name,History} <- maps:to_list(ba_stream_host:published_measurements())]),
-    Combined=maps:merge(Audio,ba_join_history:measurements()),
+    Combined=maps:merge(Audio,swarm_join_history:measurements()),
     case map_size(Combined)=<8 of true -> Combined;false -> Audio end.
 
 %% Current playback and capture counters with this Device's meters. The
@@ -119,7 +119,7 @@ engine_stats() ->
     case ba_stream_payload:engine() of
         undefined -> none;
         Engine ->
-            case ba_published_state:read(ba_audio_connection_stats) of
+            case swarm_published_state:read(ba_audio_connection_stats) of
                 {ok,#{value := #{engine := Engine}=Value,observed_at_ms := At}} ->
                     case erlang:monotonic_time(millisecond)-At=<3000 of
                         true -> {ok,Value};
@@ -133,11 +133,11 @@ connection_counters(Row,Native) ->
     [Counter || K <- [conn,old_conn], {ok,Conn} <- [maps:find(K,Row)],
         {ok,Counter} <- [maps:find(Conn,Native)]].
 
-wire(Map) -> maps:from_list([{atom_to_binary(Key),ba_json:value(Value)} || {Key,Value} <- maps:to_list(Map)]).
+wire(Map) -> maps:from_list([{atom_to_binary(Key),swarm_json:value(Value)} || {Key,Value} <- maps:to_list(Map)]).
 
 %% This Device's fresh meters, from its local graph section.
 own_levels() ->
-    {Audio,Elapsed}=case ba_published_state:read(ba_audio_handler_state) of
+    {Audio,Elapsed}=case swarm_published_state:read(ba_audio_handler_state) of
         {ok,#{value := #{audio := Rows},observed_at_ms := At}} ->
             {Rows,max(0,erlang:monotonic_time(millisecond)-At)};
         _ -> {#{},0}
@@ -161,7 +161,7 @@ endpoint(#{<<"native">> := Native}=E) ->
 %% One-shot graph reports repeat public IDs and metadata; compression reduces
 %% the number of signed gossip blocks while retaining the same graph schema.
 encode(Snapshot) ->
-    Raw=ba_cose:encode(maps:without([<<"device">>,<<"session">>],Snapshot)),
+    Raw=swarm_cose:encode(maps:without([<<"device">>,<<"session">>],Snapshot)),
     Compressed=zlib:compress(Raw),
     case byte_size(Compressed)+1<byte_size(Raw) of true -> <<0,Compressed/binary>>;false -> Raw end.
 
@@ -170,7 +170,7 @@ encode(Snapshot) ->
 decode(Data,Device,Session) ->
     try
         #{<<"at_us">> := _,<<"direct">> := _,<<"neighbours">> := _,<<"relayed">> := _,
-          <<"media">> := _,<<"errors">> := _}=Report=known(fun field/2,ba_cose:decode(inflate(Data))),
+          <<"media">> := _,<<"errors">> := _}=Report=known(fun field/2,swarm_cose:decode(inflate(Data))),
         {ok,Report#{<<"device">> => Device,<<"session">> => Session}}
     catch error:_ -> error end.
 
@@ -242,7 +242,7 @@ audio_field(<<"levels">>,Levels) ->
         L=ba_meter:reported(Meter),check(is_binary(K) andalso lists:all(fun is_number/1,maps:values(L)),L) end,Levels));
 audio_field(_,_) -> unknown.
 
-ids(L) -> check(lists:all(fun(Id) -> ba_hex:valid(Id,64) end,L),L).
+ids(L) -> check(lists:all(fun(Id) -> swarm_hex:valid(Id,64) end,L),L).
 counter(N) -> is_integer(N) andalso N>=0.
 counters(Map) -> lists:all(fun counter/1,maps:values(Map)).
 counter_rows(Fields,Rows) -> [begin R=maps:with(Fields,Row),check(counters(R),R) end || Row <- Rows].
@@ -251,7 +251,7 @@ valid_endpoint(#{<<"peer">> := Peer,<<"role">> := Role,<<"attempt">> := Attempt,
                  <<"connected">> := Connected,<<"held">> := Held,<<"native">> := Native}=E) ->
     Key=maps:get(<<"source_key">>,E,<<"none">>),
     is_binary(Key) andalso byte_size(Key)>0 andalso byte_size(Key)=<128 andalso
-    ba_hex:valid(Peer,64) andalso ba_hex:valid(Attempt,32) andalso
+    swarm_hex:valid(Peer,64) andalso swarm_hex:valid(Attempt,32) andalso
     lists:member(Role,[<<"provider">>,<<"receiver">>]) andalso
     is_boolean(Open) andalso is_boolean(Connected) andalso is_boolean(Held) andalso
     counter(maps:get(<<"ssrc">>,E,0)) andalso length(Native)=<2 andalso lists:all(fun counters/1,Native).
@@ -260,7 +260,7 @@ valid_endpoint(#{<<"peer">> := Peer,<<"role">> := Role,<<"attempt">> := Attempt,
 valid_synchronization(#{<<"peer">> := Peer}=Row) ->
     Status=maps:get(<<"status">>,Row,<<"matching">>),
     Counts=maps:without([<<"peer">>,<<"status">>],Row),
-    ba_hex:valid(Peer,64) andalso lists:member(Status,[<<"matching">>,<<"repairing">>,<<"comparing">>]) andalso
+    swarm_hex:valid(Peer,64) andalso lists:member(Status,[<<"matching">>,<<"repairing">>,<<"comparing">>]) andalso
     maps:without([<<"local_records">>,<<"last_compared_ms">>,<<"last_inventory_change_ms">>,<<"next_retry_ms">>,
         <<"last_attempt_ms">>,<<"last_match_ms">>,<<"last_missing_count">>,<<"rounds">>],Counts)=:=#{} andalso
     counters(Counts).

@@ -46,7 +46,7 @@ create(A,Root) ->
         [] -> ok;
         Running -> fail(iolist_to_binary(["A Monitor is already running (",lists:join(", ",Running),"). Stop it first."]))
     end,
-    Name="ba-monitor-"++binary_to_list(ba_hex:random(4)),
+    Name="ba-monitor-"++binary_to_list(swarm_hex:random(4)),
     _=ba_cli:new_device((maps:with([reception,timeout,relay_only],A))#{devicename => Name,createsession => true,enable => "",
         until => "admitted"},Root),
     R=swarm_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
@@ -74,7 +74,7 @@ graph(Name,A) ->
             Snapshot=swarm_cli:request(Name,#{<<"method">> => <<"snapshot">>}),
             Search=maps:get(<<"neighbour_search">>,maps:get(<<"session">>,Snapshot),#{}),
             Context=#{monitor => maps:get(<<"device">>,Snapshot),expect => Expect,
-                      target => maps:get(<<"target">>,Search,ba_neighbours:default_target())},
+                      target => maps:get(<<"target">>,Search,swarm_neighbours:default_target())},
             Started=erlang:monotonic_time(millisecond),
             graph_until(Collect,Until,Context,Started,Started+swarm_cli:timeout(#{timeout => maps:get(wait,A,"120s")}),1)
     end.
@@ -129,7 +129,7 @@ invitation(A,Root) ->
         end
     end,
     case Data of
-        {ok,B} -> Link=string:trim(B),try {_,I}=ba_invitation:parse_invitation(Link),{Link,I} catch _:_ -> invalid end;
+        {ok,B} -> Link=string:trim(B),try {_,I}=swarm_invitation:parse_invitation(Link),{Link,I} catch _:_ -> invalid end;
         _ -> invalid
     end.
 remember(_,#{no_user_state := true}) -> ok;

@@ -22,14 +22,14 @@ session(R) ->
     end.
 
 own() ->
-    case ba_settings:app(session_observer,false) of
+    case swarm_settings:app(session_observer,false) of
         true -> {ok,rows(#{},#{})}; % It only watches.
         false ->
             case devices() of
                 {ok,Found} -> {ok,rows(Found,#{
                     audio => maps:get(audio,ba_session_device_handler:published_status(),#{}),
                     timing => ba_session_alignment:settings(),history => fun ba_speaker_history:values/1,
-                    latest => fun(Id) -> ba_speaker_history:measured(Id,maps:get(session,ba_session:published_status(),none)) end,measured => measured()})};
+                    latest => fun(Id) -> ba_speaker_history:measured(Id,maps:get(session,swarm_session:published_status(),none)) end,measured => measured()})};
                 Error -> Error
             end
     end.

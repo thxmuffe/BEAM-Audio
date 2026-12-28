@@ -14,7 +14,7 @@
 -define(OUTPUTS,32).
 -define(PAGE_OUTPUTS,4).
 
-new() -> {ets:new(?MODULE,[private,ordered_set,compressed]),0,0,ba_hex:random(8),[]}.
+new() -> {ets:new(?MODULE,[private,ordered_set,compressed]),0,0,swarm_hex:random(8),[]}.
 
 append({T,Last,Dropped,Id,Outputs0},Now,Levels,Timing) ->
     At=max(Last+1,Now),
@@ -72,7 +72,7 @@ meter(V) ->
 
 validate(#{<<"samples">> := Rows,<<"more">> := More,<<"dropped">> := D,
            <<"oldest_ms">> := First,<<"latest_ms">> := Last}=Page,From,To) ->
-    true=ba_hex:valid(maps:get(<<"history_id">>,Page),16),
+    true=swarm_hex:valid(maps:get(<<"history_id">>,Page),16),
     true=map_size(Page)=<16 andalso is_integer(D) andalso D>=0,
     true=is_boolean(More) andalso length(Rows)=< ?PAGE andalso (not More orelse length(Rows)=:=?PAGE),
     true=(First=:=null andalso Last=:=null andalso Rows=:=[]) orelse

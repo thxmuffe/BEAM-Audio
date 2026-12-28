@@ -8,17 +8,17 @@
 -export([age_meter/2,no_worker_speaker/0,app_audio/1]).
 -endif.
 
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
-%% Any part announces a change with ba_published_state:notify/1; this handler
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+%% Any part announces a change with swarm_published_state:notify/1; this handler
 %% subscribes (init/1): audio_changed (consent, broadcast, exclusions) makes
 %% the audio Worker reconcile, audio_input_changed re-reads its inputs.
-audio_changed() -> ba_published_state:notify(audio_changed).
+audio_changed() -> swarm_published_state:notify(audio_changed).
 %% The native host changed (an audio route, an extension): captures stop and the
 %% engine restarts, then this Device reconciles its audio again.
 refresh() ->
     %% Serialize with the worker that starts captures. Otherwise an input-change
     %% notification could restart a capture before the old controller is closed.
-    Worker=case ba_session_scope:whereis(?MODULE) of
+    Worker=case swarm_session_scope:whereis(?MODULE) of
         undefined -> undefined;
         Handler -> gen_server:call(Handler,audio_worker,1000)
     end,
@@ -27,19 +27,19 @@ refresh() ->
         _ -> ba_audio_worker:refresh_engine(Worker)
     end,
     case Result of
-        changed -> case ba_session_scope:whereis(?MODULE) of undefined -> ok;_ -> audio_changed() end;
+        changed -> case swarm_session_scope:whereis(?MODULE) of undefined -> ok;_ -> audio_changed() end;
         Other -> Other
     end.
 %% The worker's runtime inputs changed, not the user's settings.
-audio_input_changed() -> ba_published_state:notify(audio_input_changed).
+audio_input_changed() -> swarm_published_state:notify(audio_input_changed).
 %% Bounded, so a read cannot wait on a stuck handler; long enough that
 %% ordinary load does not turn a read into "unavailable".
 -define(READ_MS,1000).
-capabilities() -> gen_server:call(ba_session_scope:ref(?MODULE),capabilities,?READ_MS).
+capabilities() -> gen_server:call(swarm_session_scope:ref(?MODULE),capabilities,?READ_MS).
 capabilities(false) -> capabilities();
-capabilities(true) -> gen_server:call(ba_session_scope:ref(?MODULE),capability_metrics,?READ_MS).
+capabilities(true) -> gen_server:call(swarm_session_scope:ref(?MODULE),capability_metrics,?READ_MS).
 published_status() ->
-    case ba_published_state:read(ba_audio_handler_state,ba_audio_observer) of
+    case swarm_published_state:read(ba_audio_handler_state,ba_audio_observer) of
         {ok,#{value := #{audio := Rows}=Status,observed_at_ms := At}} ->
             Elapsed=max(0,erlang:monotonic_time(millisecond)-At),
             Status#{audio := maps:map(fun(_,Row) -> age_meter(Row,Elapsed) end,Rows),
@@ -54,19 +54,19 @@ age_meter(Row,Elapsed) ->
     end.
 
 init([]) ->
-    [_=ba_published_state:subscribe(K) || K <- [audio_changed,audio_input_changed,ba_exclusions_view]],
-    _=ba_published_state:open(ba_audio_handler_state),
-    _=ba_published_state:open(ba_audio_control_state),
-    case ba_settings:app(audio_automation,false) of true -> self() ! audio_worker;false -> ok end,
-    {ok,#{instance => ba_hex:random(16),revision => 0,publishing => true},{continue,resolve_label}}.
+    [_=swarm_published_state:subscribe(K) || K <- [audio_changed,audio_input_changed,swarm_exclusions_view]],
+    _=swarm_published_state:open(ba_audio_handler_state),
+    _=swarm_published_state:open(ba_audio_control_state),
+    case swarm_settings:app(audio_automation,false) of true -> self() ! audio_worker;false -> ok end,
+    {ok,#{instance => swarm_hex:random(16),revision => 0,publishing => true},{continue,resolve_label}}.
 
 %% Resolving the label's OS metadata (a registry query on Windows, plus first
 %% module loads) can exceed the 100 ms capability call. Do it once at start,
 %% so a peer's first capability read after authorization gets its answer.
 handle_continue(resolve_label,#{instance := Instance}=S) ->
-    _=ba_device_label:local(Instance),
-    ok=ba_published_state:open(swarm_label_instance),
-    ok=ba_published_state:publish(swarm_label_instance,Instance),
+    _=swarm_device_label:local(Instance),
+    ok=swarm_published_state:open(swarm_label_instance),
+    ok=swarm_published_state:publish(swarm_label_instance,Instance),
     {noreply,publish(playback_seen(S))}.
 
 handle_call(audio_worker,_,S) -> {reply,maps:get(audio_worker,S,undefined),S};
@@ -86,14 +86,14 @@ handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 %% Moves this Device's volume knob to volume (percent) for a host's /volume that
 %% this Device's user has allowed. round names the request.
 follow_volume(#{round := _,from := _,volume := _}=Request) ->
-    gen_server:cast(ba_session_scope:ref(?MODULE),{follow_volume,Request}).
+    gen_server:cast(swarm_session_scope:ref(?MODULE),{follow_volume,Request}).
 
 %% Try until the knob is there: an iPhone moves it only while the app is in front.
 %% Meanwhile the request shows under the bell. Once there, the knob is the
 %% user's again. The engine may be slow, so another process asks it.
 move_knob(#{round := Round,volume := V}) ->
     Handler=self(),
-    _=ba_session_scope:spawn(fun() ->
+    _=swarm_session_scope:spawn(fun() ->
         Result=maybe
             {ok,E} ?= ba_audio_engine:ensure(),
             {ok,#{volume := Now}} ?= try ba_audio_engine:command(E,#{op => output_volume,volume => V/100})
@@ -111,10 +111,10 @@ volume_followed(Result,#{round := Round,from := From,volume := V,tries := Tries,
     case Result of
         _ when Result=:=set;Result=:=no_knob;Late ->
             swarm_config_request:report(From,{<<"volume">>,V},case Result of set -> done;no_knob -> no_volume_control;_ -> failed end),
-            ba_device_config:volume_request(none),
+            swarm_device_config:volume_request(none),
             maps:remove(volume_request,S);
         _ ->
-            [ba_device_config:volume_request(#{from => From,volume => V}) || Result=:=not_yet,Tries>0],
+            [swarm_device_config:volume_request(#{from => From,volume => V}) || Result=:=not_yet,Tries>0],
             erlang:send_after(2000,self(),{follow_volume,Round}),
             S#{volume_request := R#{tries := Tries+1}}
     end.
@@ -133,13 +133,13 @@ handle_cast({follow_volume,#{round := Round}=Request},S) ->
     {noreply,S#{volume_request => Request#{tries => 0,until => erlang:monotonic_time(millisecond)+3600000}}};
 handle_cast(_,S) -> {noreply,S}.
 
-handle_info({published_state,_,Key,_},#{audio_worker := P}=S) when Key=:=audio_changed;Key=:=ba_exclusions_view ->
+handle_info({published_state,_,Key,_},#{audio_worker := P}=S) when Key=:=audio_changed;Key=:=swarm_exclusions_view ->
     ba_audio_worker:changed(P),{noreply,changed(S)};
 handle_info({published_state,_,audio_input_changed,_},#{audio_worker := P}=S) ->
     ba_audio_worker:input_changed(P),{noreply,S};
 handle_info({published_state,_,_,_},S) -> {noreply,S};
 handle_info({audio_observation,P,View,{Diagnostics,Trace,DiagnosticsAt}},S) ->
-    case P=:=ba_session_scope:whereis(ba_audio_observer) of
+    case P=:=swarm_session_scope:whereis(ba_audio_observer) of
         true -> {noreply,publish(playback_seen(S#{audio_view => View,audio_diagnostics => Diagnostics,
             audio_trace => Trace,diagnostics_observed_at => DiagnosticsAt,
             audio_observed_at => erlang:monotonic_time(millisecond)}))};
@@ -149,10 +149,10 @@ handle_info({follow_volume,Round},#{volume_request := #{round := Round}=R}=S) ->
 handle_info({volume_followed,Round,Result},#{volume_request := #{round := Round}=R}=S) ->
     {noreply,volume_followed(Result,R,S)};
 handle_info(audio_worker,S) ->
-    case ba_session_scope:whereis(ba_session_device_worker_sup) of
+    case swarm_session_scope:whereis(ba_session_device_worker_sup) of
         undefined -> erlang:send_after(50,self(),audio_worker),{noreply,S};
         _ ->
-            case supervisor:start_child(ba_session_scope:ref(ba_session_device_worker_sup),#{id => audio,start => {ba_audio_worker,start_link,[self()]},restart => temporary}) of
+            case supervisor:start_child(swarm_session_scope:ref(ba_session_device_worker_sup),#{id => audio,start => {ba_audio_worker,start_link,[self()]},restart => temporary}) of
                 {ok,P} -> monitor(process,P),{noreply,S#{audio_worker => P}};
                 {error,{already_started,P}} -> {noreply,S#{audio_worker => P}};
                 _ -> erlang:send_after(250,self(),audio_worker),{noreply,S}
@@ -179,7 +179,7 @@ publish_controls(Controls,S) ->
     case maps:get(audio_controls,S,#{}) of
         Controls -> S;
         _ ->
-            ok=ba_published_state:publish(ba_audio_control_state,ba_audio_controls:view(Controls)),
+            ok=swarm_published_state:publish(ba_audio_control_state,ba_audio_controls:view(Controls)),
             S#{audio_controls => Controls}
     end.
 
@@ -195,22 +195,22 @@ publish(#{publishing := true}=S) ->
         (_,Row) -> Row
     end,Audio),
     Comparable=View#{audio := SemanticAudio,monitor := maps:remove(<<"audio_diagnostics">>,Monitor)},
-    ok=ba_published_state:publish(ba_audio_handler_state,View,Comparable),S;
+    ok=swarm_published_state:publish(ba_audio_handler_state,View,Comparable),S;
 publish(S) -> S.
 %% Whether this Device takes playback requests (Previous, Play/pause, Next) and
-%% how: always or ask. Peers read it on demand (ba_device_facts); the setting can
+%% how: always or ask. Peers read it on demand (swarm_device_facts); the setting can
 %% change by many routes (policy, preset, undo), so a change is noticed here.
 playback_seen(S) ->
     Offer=case maps:is_key(<<"playback_control">>,ba_audio_controls:unavailable()) of
         true -> none;
-        false -> try ba_device_config:policy(playback_control) of no -> none;Policy -> Policy catch _:_ -> none end
+        false -> try swarm_device_config:policy(playback_control) of no -> none;Policy -> Policy catch _:_ -> none end
     end,
     case maps:get(playback,S,none) of Offer -> S;_ -> changed(S#{playback => Offer}) end.
 capability_snapshot(#{instance := Instance,revision := Revision}=S0) ->
-    Named=#{<<"device_name">> => ba_device_label:local(Instance),<<"instance">> => Instance,<<"revision">> => Revision},
+    Named=#{<<"device_name">> => swarm_device_label:local(Instance),<<"instance">> => Instance,<<"revision">> => Revision},
     Base=case maps:get(playback,S0,none) of none -> Named;Offer -> Named#{<<"playback_control">> => atom_to_binary(Offer)} end,
     S=S0,
-    case ba_settings:app(audio_automation,false) orelse maps:is_key(audio_view,S) of
+    case swarm_settings:app(audio_automation,false) orelse maps:is_key(audio_view,S) of
         false -> Base;
         true -> Base#{<<"audio">> => maps:from_list([{atom_to_binary(K),
             #{<<"consent">> => B,<<"state">> => atom_to_binary(maps:get(state,maps:get(K,maps:get(audio,S,#{}),#{}),waiting)),
@@ -230,7 +230,7 @@ no_worker_speaker() ->
 %% What the app window shows: the Worker's rows, or the explicit no-Worker speaker.
 app_audio(S) ->
     Audio=maps:get(audio,S,#{}),
-    Rows=case maps:is_key(speaker,Audio) orelse ba_settings:app(audio_automation,false) of
+    Rows=case maps:is_key(speaker,Audio) orelse swarm_settings:app(audio_automation,false) of
         true -> Audio;
         false -> Audio#{speaker => no_worker_speaker()}
     end,

@@ -4,13 +4,13 @@
 %% retain their existing debug notice; normal timings say nothing.
 
 chat() ->
-    {global,Key}=ba_session_scope:name(scope,ba_chat),
+    {global,Key}=swarm_session_scope:name(scope,swarm_chat),
     Test=self(),
     Pid=spawn(fun Loop() -> receive M -> Test!M,Loop() end end),
     yes=global:register_name(Key,Pid),
     {Key,Pid}.
 done({Key,Pid}) -> global:unregister_name(Key),exit(Pid,kill).
-line() -> receive {ba_debug_notice,Line} -> Line after 200 -> none end.
+line() -> receive {swarm_debug_notice,Line} -> Line after 200 -> none end.
 counters(Render,Packet,Wait) -> #{render_gap_ms => Render,packet_gap_ms => Packet,report_wait_ms => Wait}.
 
 normal_timings_say_nothing_test() ->

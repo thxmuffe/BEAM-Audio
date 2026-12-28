@@ -98,8 +98,8 @@ named(Row) ->
         <<>> -> Row;Name -> Row#{name => Name}
     end.
 local_row(Self,Metrics) ->
-    case ba_session_scope:whereis(ba_session_device_handler) of
-        undefined -> #{id => Self,local => true,state => idle,name => ba_device_label:local(Self)};
+    case swarm_session_scope:whereis(ba_session_device_handler) of
+        undefined -> #{id => Self,local => true,state => idle,name => swarm_device_label:local(Self)};
         _ -> #{id => Self,local => true,state => ok,capabilities => ba_session_device_handler:capabilities(Metrics)}
     end.
 read_capabilities(Peer,Metrics) -> swarm_reads:read(Peer,#{<<"read">> => <<"capabilities">>,<<"metrics">> => Metrics =/= false},6000).

@@ -1,7 +1,7 @@
 %% The graph Watch: a standing request (DESIGN section 4, open points 4 and 11). A Device answers
 %% it until its lease ends and keeps nothing else; an asker renews its Watch while somebody keeps
 %% asking. Every Device reports its graph each interval, and the asker keeps the newest report of
-%% each where anybody can read it. The delay Watch is ba_delay_watch.
+%% each where anybody can read it. The delay Watch is swarm_delay_watch.
 -module(swarm_watch).
 -behaviour(gen_server).
 -export([start_link/0,valid/1,watched/3,answer/4,ask/3,rows/1,renew/5]).
@@ -16,30 +16,30 @@
 -define(ASKERS,4).
 -define(WITHIN_MS,2000).
 
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 valid(#{<<"interval_ms">> := I,<<"expires_ms">> := End}=V)
         when map_size(V)=:=2,is_integer(I),I>0,is_integer(End),End>0 -> ok.
 
 watched(Asker,Id,Value) -> cast({watched,Asker,Id,Value}).
 answer(Author,Id,N,Value) -> cast({answer,Author,Id,N,Value}).
-cast(Message) -> gen_server:cast(ba_session_scope:ref(?MODULE),Message).
+cast(Message) -> gen_server:cast(swarm_session_scope:ref(?MODULE),Message).
 
 %% Ask for reports for Lease ms more. The same Id comes back while a Watch of that interval runs.
-ask(Interval,Lease,Session) -> gen_server:call(ba_session_scope:ref(?MODULE),{ask,Interval,Lease,Session}).
+ask(Interval,Lease,Session) -> gen_server:call(swarm_session_scope:ref(?MODULE),{ask,Interval,Lease,Session}).
 
 %% What the Devices have reported for Id so far, [{Device,Report,AgeMs}]; the owner is not called.
 rows(Id) ->
-    case ba_session_scope:table(?MODULE) of
+    case swarm_session_scope:table(?MODULE) of
         undefined -> [];
         Table -> Now=erlang:monotonic_time(millisecond),
                  [{Device,Report,Now-At} || [Device,Report,At] <- ets:match(Table,{{Id,'$1'},'$2','$3'})]
     end.
 
 init([]) ->
-    Table=ba_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
+    Table=swarm_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     erlang:send_after(?TICK_MS,self(),tick),
-    {ok,#{table => Table,self => ba_authentication:device_id(),held => #{},asking => #{},blocks => #{}}}.
+    {ok,#{table => Table,self => swarm_authentication:device_id(),held => #{},asking => #{},blocks => #{}}}.
 
 %% ---- A Device holding a Watch ----
 handle_cast({watched,Asker,Id,#{<<"interval_ms">> := Interval,<<"expires_ms">> := Until}},
@@ -74,7 +74,7 @@ handle_call({ask,Interval,Lease,Session},_,#{asking := Asking}=S) ->
     Every=min(max(Interval,?MIN_MS),?MAX_MS),
     Id=case [K || {K,#{interval := I}} <- maps:to_list(Asking),I=:=Every] of
         [Same|_] -> Same;
-        [] -> ba_hex:random(16)
+        [] -> swarm_hex:random(16)
     end,
     #{published := Published}=Entry=maps:get(Id,Asking,#{interval => Every,session => Session,published => undefined}),
     Granted=min(?LEASE_MS,Lease),
@@ -105,7 +105,7 @@ offset(Self,Interval,Now) -> (erlang:phash2(Self,Interval)-(Now rem Interval)+In
 %% A Watch is renewed when half the lease granted is gone, and only while asking goes on.
 renew(Topic,Value,Published,Now,Granted) ->
     case Published=:=undefined orelse Published-Now<Granted div 2 of
-        true -> ba_gossip:promise(Topic,Value),Now+Granted;
+        true -> swarm_gossip:promise(Topic,Value),Now+Granted;
         false -> Published
     end.
 

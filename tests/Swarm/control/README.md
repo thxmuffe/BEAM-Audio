@@ -32,7 +32,7 @@ to the other 9,999 vertices. A direct path counts as one hop. Subtract
 one for the number of intermediate relays. The furthest columns describe
 each source's longest shortest path. The maximum is the graph diameter.
 
-The joining model approximates ba_neighbours admission and ba_gossip
+The joining model approximates swarm_neighbours admission and swarm_gossip
 introductions. New arrivals try random contacts, following two introductions
 per hop up to three hops, with closer callbacks first. Each join tries up to
 eight contacts and retries only if still isolated. Previously joined Devices

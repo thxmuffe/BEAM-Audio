@@ -16,7 +16,7 @@ approvals() ->
 %% Grant holders can ask for any change. An on-air Device can also ask
 %% where to play. Only the local microphone button can open the microphone.
 authorize(Kind,#{id := Self,grant_holders := Hosts,privileges := Mine}) ->
-    case lists:member(Self,Hosts) orelse (Kind=:= <<"speaker">> andalso ba_privileges:has(on_air,Mine)) of
+    case lists:member(Self,Hosts) orelse (Kind=:= <<"speaker">> andalso swarm_privileges:has(on_air,Mine)) of
         true -> ok;
         false -> {error,<<"Only a Device that can give rights can ask everyone to change settings.">>}
     end;
@@ -39,8 +39,8 @@ apply_change(From,<<"volume">>,V,Id) ->
 apply_change(_,<<"speaker">>,To,_) -> use_speaker(To);
 apply_change(_,Kind,Value,_) ->
     Results=case Kind of
-        <<"preset">> -> [ba_device_config:preset(friendly,#{})];
-        <<"approve">> -> [ba_device_config:policy(Key,always,#{}) || {Name,Key} <- approvals(),lists:member(Name,Value)]
+        <<"preset">> -> [swarm_device_config:preset(friendly,#{})];
+        <<"approve">> -> [swarm_device_config:policy(Key,always,#{}) || {Name,Key} <- approvals(),lists:member(Name,Value)]
     end,
     case lists:all(fun(R) -> R=:=ok end,Results) of true -> done;false -> failed end.
 

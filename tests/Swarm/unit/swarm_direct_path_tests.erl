@@ -49,38 +49,38 @@ network_change_offers_a_relay_to_a_working_neighbour_test_() ->
     [{timeout,20,fun() -> network_change(Id,Neighbour) end} ||
         Id <- [binary:copy(<<"0">>,64),binary:copy(<<"F">>,64)],Neighbour <- [true,false]].
 network_change(Id,Neighbour) ->
-    Owned=[T || T <- [ba_turn,ba_turn_need],ets:whereis(T)=:=undefined],
+    Owned=[T || T <- [swarm_turn,swarm_turn_need],ets:whereis(T)=:=undefined],
     [ets:new(T,[named_table,public,set]) || T <- Owned],
-    ok=ba_reception_sup:turn(<<"test">>,[#{host => <<"127.0.0.1">>,port => 9,username => <<"u">>,
+    ok=swarm_reception_sup:turn(<<"test">>,[#{host => <<"127.0.0.1">>,port => 9,username => <<"u">>,
         password => <<"p">>,expires => erlang:system_time(second)+600}]),
     try with_connected_neighbour(fun(Peer,Agent,#{paths := Paths}=S) ->
-        ets:delete(ba_turn_need,Peer),
+        ets:delete(swarm_turn_need,Peer),
         #{Peer := Path}=Paths,
         {noreply,Next}=swarm_direct_path:handle_cast(network_changed,
             S#{id => Id,paths := #{Peer => Path#{neighbour := Neighbour}}}),
         #{Peer := #{agent := Fresh,neighbour := Kept}}=maps:get(paths,Next),
         ?assertNotEqual(Agent,Fresh),
         ?assertEqual(Neighbour,Kept),
-        ?assertEqual(Neighbour,ba_reception_sup:turn_servers(Peer)=/=[]),
+        ?assertEqual(Neighbour,swarm_reception_sup:turn_servers(Peer)=/=[]),
         unlink(Fresh),'Elixir.ExICE.ICEAgent':stop(Fresh)
     end)
     after
-        ets:delete(ba_turn,<<"test">>),ets:delete(ba_turn_need,binary:copy(<<"A">>,64)),
+        ets:delete(swarm_turn,<<"test">>),ets:delete(swarm_turn_need,binary:copy(<<"A">>,64)),
         [ets:delete(T) || T <- Owned]
     end.
 
 with_connected_neighbour(Fun) ->
-    {ok,Graph}=ba_local_graph:start_link(),
-    _=ba_published_state:open(swarm_direct_path_state),
+    {ok,Graph}=swarm_local_graph:start_link(),
+    _=swarm_published_state:open(swarm_direct_path_state),
     Table=ets:new(swarm_direct_path,[named_table,public]),
-    true=register(ba_session,self()),
+    true=register(swarm_session,self()),
     {ok,Agent}=gen_server:start(?MODULE,[],[]),Peer=binary:copy(<<"A">>,64),
     Path=#{agent => Agent,state => connected,neighbour => true,via => reception,
            received => 0,candidates => [],route_request => make_ref()},
     ets:insert(Table,[{Peer,Agent},{{neighbour,Peer},true}]),
     try Fun(Peer,Agent,#{paths => #{Peer => Path},agents => #{Agent => Peer}})
     after
-        unregister(ba_session),ets:delete(Table),
+        unregister(swarm_session),ets:delete(Table),
         gen_server:stop(Graph),
         try gen_server:stop(Agent) catch exit:_ -> ok end,
         receive {path_down,Peer} -> ok after 0 -> ok end
@@ -97,8 +97,8 @@ an_unresponsive_ice_agent_cannot_break_gossip_status_test() ->
     after exit(Agent,kill),ets:delete(Table) end.
 
 old_route_read_cannot_label_a_restarted_path_test() ->
-    {ok,Graph}=ba_local_graph:start_link(),
-    _=ba_published_state:open(swarm_direct_path_state),
+    {ok,Graph}=swarm_local_graph:start_link(),
+    _=swarm_published_state:open(swarm_direct_path_state),
     Table=ets:new(swarm_direct_path,[named_table,public]),
     Peer= <<"peer">>,Old=make_ref(),Current=make_ref(),
     S=#{paths => #{Peer => #{state => connected,route_request => Current}}},
@@ -179,21 +179,21 @@ a_controlled_side_that_starts_over_gets_a_new_offer_test() ->
 %% offered only to a Peer an earlier try failed with: relay ports are scarce.
 turn_servers_reach_ice_test() ->
     Old=application:get_env(ba_device,direct_stun_urls),
-    Owned=case ets:whereis(ba_turn) of undefined -> ets:new(ba_turn,[named_table,public,set]),true;_ -> false end,
-    OwnedNeed=case ets:whereis(ba_turn_need) of undefined -> ets:new(ba_turn_need,[named_table,public,set]),true;_ -> false end,
+    Owned=case ets:whereis(swarm_turn) of undefined -> ets:new(swarm_turn,[named_table,public,set]),true;_ -> false end,
+    OwnedNeed=case ets:whereis(swarm_turn_need) of undefined -> ets:new(swarm_turn_need,[named_table,public,set]),true;_ -> false end,
     try
         application:set_env(ba_device,direct_stun_urls,[<<"stun:stun.example.invalid:19302">>]),
-        ok=ba_reception_sup:turn(<<"test">>,[#{host => <<"turn.example.invalid">>,port => 3478,
+        ok=swarm_reception_sup:turn(<<"test">>,[#{host => <<"turn.example.invalid">>,port => 3478,
             username => <<"user">>,password => <<"secret">>,expires => erlang:system_time(second)+600}]),
         ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>}],swarm_direct_path:ice_servers(<<"peer">>)),
-        ok=ba_reception_sup:relay_needed(<<"peer">>),
+        ok=swarm_reception_sup:relay_needed(<<"peer">>),
         ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>},
                       #{urls => <<"turn:turn.example.invalid:3478?transport=udp">>,username => <<"user">>,credential => <<"secret">>}],
                      swarm_direct_path:ice_servers(<<"peer">>)),
         ?assertEqual([#{urls => <<"stun:stun.example.invalid:19302">>}],swarm_direct_path:ice_servers(<<"other">>))
     after
-        ets:delete(ba_turn,<<"test">>),
-        [ets:delete(ba_turn) || Owned],[ets:delete(ba_turn_need) || OwnedNeed],
+        ets:delete(swarm_turn,<<"test">>),
+        [ets:delete(swarm_turn) || Owned],[ets:delete(swarm_turn_need) || OwnedNeed],
         case Old of {ok,V} -> application:set_env(ba_device,direct_stun_urls,V);
             undefined -> application:unset_env(ba_device,direct_stun_urls) end
     end.
@@ -201,7 +201,7 @@ turn_servers_reach_ice_test() ->
 %% Inject the iPhone's socket event into an actual ExICE owner. A late
 %% notification must not take down a replacement socket.
 udp_disconnect_stops_current_agent_test() ->
-    {ok,A}=ba_ice_agent:start_link([{role,controlling}]),
+    {ok,A}=swarm_ice_agent:start_link([{role,controlling}]),
     Ref=monitor(process,A),
     try
         A!{udp_error,make_ref(),enotconn},

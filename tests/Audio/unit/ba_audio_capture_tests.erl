@@ -147,13 +147,13 @@ output_change_stops_only_the_system_capture_test() ->
     after unlisten(),exit(Engine,kill) end.
 
 %% Stand in for the Device handler: receive the parts' audio_input_changed
-%% events (ba_published_state:notify/1).
+%% events (swarm_published_state:notify/1).
 %% Stops the pg scope again if it started it, so later tests start their own.
 listen() ->
-    case pg:start(ba_published_state) of {ok,Pg} -> put(started_pg,Pg);{error,{already_started,_}} -> ok end,
-    ok=pg:join(ba_published_state,{ba_session_scope:current(),audio_input_changed},self()).
+    case pg:start(swarm_published_state) of {ok,Pg} -> put(started_pg,Pg);{error,{already_started,_}} -> ok end,
+    ok=pg:join(swarm_published_state,{swarm_session_scope:current(),audio_input_changed},self()).
 unlisten() ->
-    _=pg:leave(ba_published_state,{ba_session_scope:current(),audio_input_changed},self()),
+    _=pg:leave(swarm_published_state,{swarm_session_scope:current(),audio_input_changed},self()),
     case erase(started_pg) of undefined -> ok;Pg -> gen_server:stop(Pg) end.
 
 %% Going off air while a listener's route changes must not take the audio worker down.

@@ -6,15 +6,15 @@
 -behaviour(gen_server).
 -export([start_link/0,level_history/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 level_history(From,To) ->
-    try gen_server:call(ba_session_scope:ref(?MODULE),{level_history,From,To},1000)
+    try gen_server:call(swarm_session_scope:ref(?MODULE),{level_history,From,To},1000)
     catch exit:_ -> {error,unavailable} end.
 
 init([]) ->
     process_flag(trap_exit,true),
-    Owner=ba_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new(),load => #{},sync_seen => {none,none}}}.
+    Owner=swarm_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new(),load => #{},sync_seen => {none,none}}}.
 handle_call({level_history,From,To},_,#{history := H}=S) ->
     {reply,{ok,ba_level_history:page(H,From,To)},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
@@ -46,7 +46,7 @@ handle_info(Message,#{level_request := {Request,Timer,Engine}}=S) ->
             Next=finish_levels(Timer,S),
             %% The machine's load comes with the levels but is only for the history.
             Levels=maps:remove(machine,Reply),
-            case ba_session_scope:whereis(ba_audio_engine) of
+            case swarm_session_scope:whereis(ba_audio_engine) of
                 Engine ->
                     {Load,Counters}=ba_machine_load:row(maps:get(machine,Reply,undefined),maps:get(load,Next,#{})),
                     {Sync,Seen}=sync(maps:get(sync_seen,Next,{none,none})),
@@ -62,8 +62,8 @@ handle_info(_,S) -> {noreply,S}.
 %% The gossip lanes, and the Session process that works for two of them
 %% (Device and Session): its queue is not a lane's.
 queues() ->
-    Lanes=ba_gossip_owners:waiting(),
-    case ba_session_scope:whereis(ba_session) of
+    Lanes=swarm_gossip_owners:waiting(),
+    case swarm_session_scope:whereis(swarm_session) of
         undefined -> Lanes;
         Pid -> case process_info(Pid,message_queue_len) of
             {_,N} -> Lanes#{<<"session_process">> => N};
@@ -77,7 +77,7 @@ queues() ->
 %% ahead), the sender's clock minus this one's, and the fastest round trip of
 %% that measurement, which can be wrong by half of it.
 sync(Before) ->
-    case ba_published_state:read(ba_audio_connection_stats) of
+    case swarm_published_state:read(ba_audio_connection_stats) of
         {ok,#{observed_at_ms := At}} when At=:=element(1,Before) -> {undefined,Before};
         {ok,#{observed_at_ms := At,value := #{audio := #{speakers := Speakers,callbacks := Callbacks}}}} ->
             Worst=fun(Key) -> case [V/1000 || #{Key := V} <- Speakers,is_number(V)] of
@@ -95,7 +95,7 @@ sync(Before) ->
 clock_sync(S) ->
     Before=maps:get(clock,S,undefined),
     Us=fun(K,C) -> case C of #{K := Ns} when is_integer(Ns) -> Ns div 1000;_ -> undefined end end,
-    case ba_clock:status() of
+    case swarm_clock:status() of
         #{last_sync := At,source := Source,last_error := Error}=C when {At,Error}=/=Before ->
             case Before of
                 {At,_} when Error=/=null -> ba_stream_history:event(clock_sync_failed,if is_tuple(Error) -> element(1,Error);true -> Error end,#{});
@@ -115,7 +115,7 @@ read_diagnostics(S) ->
     case ba_audio_diagnostics:enabled(analysis) of
         false -> maps:remove(diagnostic_snapshot,S);
         true ->
-            {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() ->
+            {Pid,Ref}=swarm_session_scope:spawn_link_monitor(fun() ->
                 View=ba_stream_host:diagnostic_snapshot(),
                 exit({diagnostics,ba_audio_diagnostics:snapshot(View,ba_response_time:clock_status()),
                       ba_audio_diagnostics:trace(View),now_ms()})
@@ -126,7 +126,7 @@ read_diagnostics(S) ->
 %% One request in flight, including while the native engine is waiting for
 %% hardware permissions. Both local UI and remote Inspect use the same cache.
 read_levels(S) ->
-    read_levels(ba_session_scope:whereis(ba_audio_engine),S).
+    read_levels(swarm_session_scope:whereis(ba_audio_engine),S).
 read_levels(Engine,#{level_request := {_,_,Engine}}=S) -> S;
 read_levels(Engine,#{level_request := {Request,Timer,_}}=S) ->
     _=gen_server:receive_response(Request,0),

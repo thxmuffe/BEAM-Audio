@@ -10,10 +10,10 @@ components() ->
     #{runtime_children => #{},stop_before_runtime => [],device_apis => [swarm_device_state],
       device_state => swarm_device_state,measurement_sources => swarm_measurement_sources,
       network_events => swarm_network_events,
-      gossip_lanes => [{ba_gossip,none,[ba_requests]},
-                       {ba_chat_lane,none,[ba_chat]},
-                       {ba_session_lane,none,[ba_session_records,ba_privileges]},
-                       {ba_graph_lane,none,[ba_graph_gossip]}]}.
+      gossip_lanes => [{swarm_gossip,none,[swarm_requests]},
+                       {swarm_chat_lane,none,[swarm_chat]},
+                       {swarm_session_lane,none,[swarm_session_records,swarm_privileges]},
+                       {swarm_graph_lane,none,[swarm_graph_gossip]}]}.
 
 init([]) ->
     %% If pg dies, discard its dependent Devices and their permission tokens.

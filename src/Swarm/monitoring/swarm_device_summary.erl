@@ -10,8 +10,8 @@ current(#{<<"neighbours">> := Neighbours}=Row) ->
       <<"build">> => maps:get(<<"version">>,maps:get(<<"build">>,Row,#{}),null)}.
 
 latest_join() ->
-    Scope=ba_session_scope:current(),
-    case events(fun(B) -> ba_join_history:page(Scope,B) end,fun(_) -> true end) of
+    Scope=swarm_session_scope:current(),
+    case events(fun(B) -> swarm_join_history:page(Scope,B) end,fun(_) -> true end) of
         {error,_} -> null;
         {Rows,_} -> joining(Rows)
     end.
@@ -27,7 +27,7 @@ joining([#{<<"attempt">> := Attempt}=Last|_]=Rows) ->
     (maps:with([<<"target">>,<<"half_ms">>,<<"full_ms">>,<<"started_ms">>],Last))#{<<"first_neighbour_ms">> => First}.
 
 %% Newest first, until Wanted ends or the history does: {Rows,Rolled}.
-events(Page,Wanted) -> events(Page,Wanted,ba_json:max_count(),[]).
+events(Page,Wanted) -> events(Page,Wanted,swarm_json:max_count(),[]).
 events(Page,Wanted,Before,Acc) ->
     case Page(Before) of
         {ok,#{<<"events">> := Rows,<<"more">> := More,<<"rolled">> := Rolled}} ->

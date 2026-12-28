@@ -58,7 +58,7 @@ watched(Interval,Lease) ->
     end.
 
 assemble(Graph,Present,Status) ->
-    with_local_levels(with_presence(Graph,maps:from_list(Present),maps:get(participants,Status,[])),ba_authentication:device_id()).
+    with_local_levels(with_presence(Graph,maps:from_list(Present),maps:get(participants,Status,[])),swarm_authentication:device_id()).
 
 %% A caller can request a fixed collection window. Every call starts from
 %% empty collector state; no Session-wide reports are retained between calls.
@@ -137,7 +137,7 @@ graph(Session,Snapshots) ->
                     || {{A,B},Reports} <- lists:sort(maps:to_list(Neighbours))],
     StreamEdges=[stream_edge(Key,Endpoints) || {Key,Endpoints} <- lists:sort(maps:to_list(Media))],
     Nodes=maps:keys(Devices),
-    #{session => Session,devices => Devices,join_graph => ba_join_metrics:from_reports(Session,Devices),
+    #{session => Session,devices => Devices,join_graph => swarm_join_metrics:from_reports(Session,Devices),
       neighbour_graph => #{nodes => lists:usort(Nodes++[D || {A,B} <- maps:keys(Neighbours),D <- [A,B]]),
                            edges => NeighbourEdges},
       stream_graph => #{nodes => lists:usort(Nodes++[D || {A,B,_} <- maps:keys(Media),D <- [A,B]]),

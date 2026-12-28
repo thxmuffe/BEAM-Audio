@@ -11,7 +11,7 @@
 %% the new volume, never the step, so the newest record stands.
 -module(ba_session_volume).
 -behaviour(gen_server).
--behaviour(ba_gossip_owners).
+-behaviour(swarm_gossip_owners).
 -export([start_link/0,current/0,start_at/1,step/1]).
 -export([gossip_topic/1,gossip_event/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
@@ -21,13 +21,13 @@
 %% One volume key press, in percent: Apple's 16 steps over the whole range.
 -define(STEP,6.25).
 
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% In percent; none before the first sound.
 -spec current() -> 0..100 | none.
 current() -> {_,V}=newest(),V.
 newest() ->
-    case ba_gossip:records(<<"volume_step">>) of
+    case swarm_gossip:records(<<"volume_step">>) of
         [] -> {0,none};
         Records -> {R,_,V}=lists:max([{R,A,V} || #{revision := R,author := A,value := V} <- Records]),{R,V}
     end.
@@ -35,12 +35,12 @@ newest() ->
 %% This Device is about to start a sound, with its own volume at V: the
 %% Session's from now on, unless it has one.
 -spec start_at(0..100) -> ok.
-start_at(V) when is_integer(V),V>=0,V=<100 -> gen_server:call(ba_session_scope:ref(?MODULE),{start_at,V}).
+start_at(V) when is_integer(V),V>=0,V=<100 -> gen_server:call(swarm_session_scope:ref(?MODULE),{start_at,V}).
 
 %% A volume key on this Device: Direction 1 up, -1 down.
 -spec step(1 | -1) -> ok.
 step(Direction) when Direction=:=1;Direction=:=-1 ->
-    gen_server:cast(ba_session_scope:ref(?MODULE),{step,Direction}).
+    gen_server:cast(swarm_session_scope:ref(?MODULE),{step,Direction}).
 
 %% Where one step from the standing volume goes: the next of the 16 steps up
 %% or down, so presses never drift and 16 take full volume to silence. A volume
@@ -54,11 +54,11 @@ stepped(V,Direction) ->
 gossip_topic(<<"volume_step">>) ->
     {volume_step,promise,infinity,fun(V) when is_integer(V),V>=0,V=<100 -> ok end};
 gossip_topic(_) -> undefined.
-gossip_event({delivered,_}) -> gen_server:cast(ba_session_scope:ref(?MODULE),changed);
+gossip_event({delivered,_}) -> gen_server:cast(swarm_session_scope:ref(?MODULE),changed);
 gossip_event(_) -> ok.
 
 init([]) ->
-    _=ba_published_state:open(?MODULE),
+    _=swarm_published_state:open(?MODULE),
     self() ! look,
     {ok,#{sent => none,own => {0,none}}}.
 handle_call({start_at,V},_,#{own := Own}=S) ->
@@ -83,14 +83,14 @@ handle_info(_,S) -> {noreply,S}.
 tell(V,#{own := Own}=S) ->
     {Before,_}=max(Own,newest()),
     Rev=max(erlang:system_time(millisecond),Before+1),
-    ok=ba_gossip:observe(self,<<"volume_step">>,V,Rev),
+    ok=swarm_gossip:observe(self,<<"volume_step">>,V,Rev),
     mix(S#{own := {Rev,V}}).
 
 %% Tells the engine and the UI once per change.
 mix(#{sent := Sent,own := Own}=S) ->
     {_,V}=max(Own,newest()),
-    ok=ba_published_state:publish(?MODULE,V),
-    case ba_session_scope:whereis(ba_audio_engine) of
+    ok=swarm_published_state:publish(?MODULE,V),
+    case swarm_session_scope:whereis(ba_audio_engine) of
         undefined -> S#{sent := none};
         Engine when Sent=:={Engine,V} -> S;
         Engine -> gen_server:cast(Engine,{session_volume,case V of none -> -1.0;_ -> V/100 end}),S#{sent := {Engine,V}}

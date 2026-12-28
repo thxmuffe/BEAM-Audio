@@ -12,7 +12,7 @@ rates_test() ->
 
 row_test() ->
     ?assertEqual({undefined,#{at => 1}},ba_machine_load:row(undefined,#{at => 1})),
-    Table=ets:new(ba_gossip,[named_table,public,set]),
+    Table=ets:new(swarm_gossip,[named_table,public,set]),
     try
         {First,Counters}=ba_machine_load:row(#{memory_pct => 60.5,audio_sent_bytes => 10,audio_received_bytes => 20},#{}),
         ?assertMatch(#{memory_pct := 60.5,runtime_mb := _},First),

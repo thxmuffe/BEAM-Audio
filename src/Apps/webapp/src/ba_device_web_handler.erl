@@ -30,7 +30,7 @@ local_request(Req,_) ->
                  [<<"same-origin">>,<<"none">>]).
 
 route(<<"GET">>,<<"/api/session">>,Req,#{mode := Mode}=State) ->
-    reply(200,#{mode => Mode,device_name => ba_device_label:display(ba_device_label:name()),token => ba_device_web_sup:token(),
+    reply(200,#{mode => Mode,device_name => swarm_device_label:display(swarm_device_label:name()),token => ba_device_web_sup:token(),
                 ai => ai_handler(State)=/=none},Req);
 route(<<"POST">>,<<"/api/command">>,Req,State) ->
     case token(Req) of
@@ -144,8 +144,8 @@ device_request(Command,#{record := Path}) ->
     Result;
 device_request(Command,_) ->
     %% The service is optional: it never creates a Device or enables audio.
-    true=is_pid(whereis(ba_device_sup)),
-    ba_sessions:request(Command).
+    true=is_pid(whereis(swarm_device_sup)),
+    swarm_sessions:request(Command).
 
 %% What the window shows, pushed when it changes (ba_view_stream). A closed
 %% connection ends this process (Cowboy stops the stream), so there is

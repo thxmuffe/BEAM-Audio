@@ -26,10 +26,10 @@
 
 %% An Inspector plays nothing, and a null output only pretends to. The Linux
 %% engine has no other output (adapters/Linux/adapter.cpp).
-can_play() -> can_play(host(),application:get_env(ba_device,session_observer,false),ba_settings:app(audio_output,device)).
+can_play() -> can_play(host(),application:get_env(ba_device,session_observer,false),swarm_settings:app(audio_output,device)).
 %% Android is Linux to Erlang, but its engine has a real output (adapters/Android).
 host() ->
-    case ba_settings:env("BA_PLATFORM")=:="android" andalso ba_audio_engine:available() of
+    case swarm_settings:env("BA_PLATFORM")=:="android" andalso ba_audio_engine:available() of
         true -> android;
         false -> os:type()
     end.
@@ -47,7 +47,7 @@ sound(_) -> sweep.
 
 %% Another Device's round names this one.
 invited(Author,Members) ->
-    case ba_session:published_status() of
+    case swarm_session:published_status() of
         #{state := authorized,id := Self} when Author=/=Self ->
             case lists:member(Self,Members) andalso can_play() of true -> {ok,Self}; false -> no end;
         _ -> no
@@ -58,9 +58,9 @@ join(Module,Role,#{id := Id,self := Self,members := [Starter|_]}=S) ->
     From=case Starter of Self -> <<"local">>;_ -> Starter end,
     maybe
         ok ?= check(can_play(),<<"This Device has no speaker to calibrate.">>),
-        ok ?= check(ba_session_scope:whereis(ba_local_calibration)=:=undefined,<<"Calibration is already running.">>),
+        ok ?= check(swarm_session_scope:whereis(ba_local_calibration)=:=undefined,<<"Calibration is already running.">>),
         ok ?= check(Role=/=skip,<<"Calibration is disabled.">>),
-        ok ?= check([]=:=[R || K <- permissions(Role),{error,R} <- [ba_requests:approve(K,From)]],
+        ok ?= check([]=:=[R || K <- permissions(Role),{error,R} <- [swarm_requests:approve(K,From)]],
                     <<"Check calibration permissions in Notifications and Settings, then calibrate again.">>),
         {started,{ok,_}} ?= {started,ba_audio_sup:start_analysis(Id,Module,[S#{role => Role}])},
         ok
@@ -78,7 +78,7 @@ decline(Id,Self,Reason) ->
 %% The engine, watched by the round's process, with the permissions in use.
 acquire(Self,Role) ->
     maybe
-        true ?= lists:all(fun(K) -> element(1,ba_device_permission:enter(K))=:=ok end,permissions(Role)),
+        true ?= lists:all(fun(K) -> element(1,swarm_device_permission:enter(K))=:=ok end,permissions(Role)),
         {ok,E} ?= ba_audio_engine:ensure(),
         monitor(process,E),
         notice(Self,<<"is preparing for Session calibration.">>),
@@ -92,7 +92,7 @@ patience(Place) -> ?WAIT+?TURN*Place.
 
 %% A record for the round running here, if any.
 forward(Author,Id,Value) ->
-    case ba_session_scope:whereis(ba_local_calibration) of
+    case swarm_session_scope:whereis(ba_local_calibration) of
         undefined -> ok;
         Pid -> Pid ! {round,Id,Author,Value},ok
     end.
@@ -106,7 +106,7 @@ open(E,Role,Sound) ->
 %% What this Device tells the round: it is ready now, and what it will play.
 %% No outputs: it does not take part.
 entry(#{output_channels := N}=Format) ->
-    {ok,Now}=ba_clock:session_time(erlang:monotonic_time(nanosecond)),
+    {ok,Now}=swarm_clock:session_time(erlang:monotonic_time(nanosecond)),
     #{<<"ready_ms">> => Now div 1000000,<<"outputs">> => N,<<"onboard">> => maps:get(onboard,Format,(1 bsl N)-1),
       <<"switch">> => maps:get(switch_after,Format,0),<<"reach_mm">> => reach_mm(maps:get(device_type,Format,<<>>)),
       <<"bluetooth">> => maps:get(bluetooth,Format,0) band ((1 bsl N)-1)}.
@@ -161,7 +161,7 @@ schedule(E,Sound,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers)
         ok ?= check(K=<N,io_lib:format("The plan has ~B outputs for this Device, but its audio device now has ~B.",[K,N])),
         {ok,#{internal_ns := Host,session_ns := Now}} ?= ba_audio_engine:command(E,#{op => clock}),
         ok ?= check(is_integer(Now),"The audio clock has no Session time yet."),
-        {ok,Mine} ?= ba_clock:session_time(erlang:monotonic_time(nanosecond)),
+        {ok,Mine} ?= swarm_clock:session_time(erlang:monotonic_time(nanosecond)),
         ok ?= audio_clock(E,Now-Mine),
         Remaining=Start-Now div 1000000,
         ok ?= check(Remaining>300 andalso Remaining=<5000,
@@ -180,7 +180,7 @@ schedule(E,Sound,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers)
 volume() -> case ba_session_volume:current() of none -> 100;V -> V end.
 %% The volume the starter named for this round, or as this Device knows it.
 volume(Id,Starter) ->
-    case ba_gossip:newest(Starter,<<"calibration_volume">>) of
+    case swarm_gossip:newest(Starter,<<"calibration_volume">>) of
         #{value := #{<<"round">> := Id,<<"volume">> := V}} -> V;
         _ -> volume()
     end.
@@ -220,19 +220,19 @@ close(_) -> ok.
 %% until it ends, also when it takes no part or fails. First for as long as the
 %% members may take to agree on the plan, then through the plan.
 hush(Value) ->
-    case {hush_ms(Value),ba_session_scope:whereis(ba_audio_engine)} of
+    case {hush_ms(Value),swarm_session_scope:whereis(ba_audio_engine)} of
         {{Ms,Extend},E} when is_pid(E) -> gen_server:cast(E,{hush,Ms,Extend});
         _ -> ok
     end.
 hush_ms(#{<<"members">> := _}=Invitation) -> case sound(Invitation) of sweep -> {?PLANNING,false};solfeggio -> none end;
 hush_ms(#{<<"start_ms">> := Start,<<"stack">> := Stack}) ->
-    case ba_clock:session_time(erlang:monotonic_time(nanosecond)) of
+    case swarm_clock:session_time(erlang:monotonic_time(nanosecond)) of
         {ok,Now} -> {max(0,Start-Now div 1000000+lists:last(starts(sweep,Stack))+?LENGTH(sweep)),true};
         _ -> none
     end;
 hush_ms(_) -> none.
 
-publish(Id,Value) -> hush(Value),ba_gossip:promise(<<"calibrate:",Id/binary>>,Value).
+publish(Id,Value) -> hush(Value),swarm_gossip:promise(<<"calibrate:",Id/binary>>,Value).
 %% The end of a round without recording: an empty result.
 played(Id,Self) ->
     publish(Id,#{<<"detected">> => 0,<<"total">> => 0,<<"clipped">> => 0,<<"arrivals">> => []}),
@@ -243,8 +243,8 @@ failed(Id,Self,Reason) ->
     problem(Self,["Calibration failed. ",Text]),
     event(failed,Id,#{error => brief(Text)}),
     publish(Id,#{<<"failed">> => unicode:characters_to_binary(string:slice(Text,0,160))}).
-notice(Self,Text) -> ba_chat:notice(calibration,Self,iolist_to_binary(Text),info).
-problem(Self,Text) -> ba_chat:notice(calibration,Self,iolist_to_binary(Text),error).
+notice(Self,Text) -> swarm_chat:notice(calibration,Self,iolist_to_binary(Text),info).
+problem(Self,Text) -> swarm_chat:notice(calibration,Self,iolist_to_binary(Text),error).
 %% For the report: the history keeps texts of up to 64 bytes.
 event(What,Id,Details) -> ba_stream_history:event(calibration,What,Details#{round => Id}).
 brief(Text) when is_binary(Text),byte_size(Text)=<64 -> Text;

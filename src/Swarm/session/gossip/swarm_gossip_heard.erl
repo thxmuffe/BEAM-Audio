@@ -1,7 +1,7 @@
 %% What this Device has heard through gossip, and how much: when each
 %% neighbour last sent anything, how recently each author was active, the
 %% last few topics, and counters per topic family and per network direction.
-%% ba_gossip writes these as it receives and sends; readers never wait on it.
+%% swarm_gossip writes these as it receives and sends; readers never wait on it.
 %% Everything lives in the Session gossip's table, so it ends with the Session.
 -module(swarm_gossip_heard).
 -export([heard/0,authored/0,connections/0,view_expiry/0,device_activity/0,recent_trace/0,trace_stats/0,
@@ -13,7 +13,7 @@
 -endif.
 -define(TRACE_SEEN_LIMIT,512).
 
-table() -> ba_session_scope:table(ba_gossip).
+table() -> swarm_session_scope:table(swarm_gossip).
 utc() -> erlang:system_time(millisecond).
 mono() -> erlang:monotonic_time(millisecond).
 
@@ -131,7 +131,7 @@ append_trace(Table,Topic,Value) ->
     %% "! " marks an error; the monitor paints it red.
     Text=case {Topic,Value} of
         {<<"calibrate:",_/binary>>,#{<<"failed">> := Why}} -> <<"! Calibration failed. ",Why/binary>>;
-        _ -> ba_gossip_owners:text(Topic,Value)
+        _ -> swarm_gossip_owners:text(Topic,Value)
     end,
     Previous=case ets:lookup(Table,recent_trace) of [{_,Lines}] -> Lines;[] -> [] end,
     ets:insert(Table,{recent_trace,lists:sublist([Text|Previous],4)}).
@@ -142,7 +142,7 @@ remember_message(Peer,Route) ->
     ets:insert(Table,{Key,{Now,Route}}),
     case Previous of
         [{_,{At,Route}}] when Now-At<10000 -> ok;
-        _ -> ba_published_state:notify(ba_gossip_view)
+        _ -> swarm_published_state:notify(swarm_gossip_view)
     end.
 remember_river_activity(Author,Rev) ->
     Table=table(),Key={river_activity,Author},
@@ -151,9 +151,9 @@ remember_river_activity(Author,Rev) ->
         [{_,Previous}] when Previous>=At -> ok;
         [{_,Previous}] ->
             ets:insert(Table,{Key,At}),
-            [ba_published_state:notify(ba_gossip_view) || activity(Now-Previous)=/=activity(Now-At)],ok;
+            [swarm_published_state:notify(swarm_gossip_view) || activity(Now-Previous)=/=activity(Now-At)],ok;
         [] ->
-            ets:insert(Table,{Key,At}),ba_published_state:notify(ba_gossip_view)
+            ets:insert(Table,{Key,At}),swarm_published_state:notify(swarm_gossip_view)
     end.
 
 %% Counts are gossip-envelope handoffs, including forwards and duplicates;
@@ -192,7 +192,7 @@ measure_gossip(Action,Scope,Topic,Packet,Copies) ->
             Row=#{action => Action,scope => Scope,topic => Family,
                   copies => Copies,bytes => byte_size(Packet)*Copies},
             %% Match the same signed record across Inspect-approved recorders.
-            Value=case ba_gossip_record:topic(Topic) of
+            Value=case swarm_gossip_record:topic(Topic) of
                 #{tracked := true} -> Row#{fingerprint => binary:encode_hex(swarm_gossip_river:fingerprint(Packet))};
                 _ -> Row
             end,

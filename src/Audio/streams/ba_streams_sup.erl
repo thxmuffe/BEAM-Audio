@@ -6,14 +6,14 @@
 -behaviour(supervisor).
 -export([start_link/0,ensure_started/0,init/1]).
 
-start_link() -> supervisor:start_link(ba_session_scope:registration(?MODULE),?MODULE,[]).
+start_link() -> supervisor:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[]).
 
 ensure_started() ->
     %% Stream setup travels as gossip: no Session runtime, no streams.
-    case ba_session_scope:whereis(ba_gossip) of
+    case swarm_session_scope:whereis(swarm_gossip) of
         undefined -> {error,session_not_started};
         _ ->
-            case supervisor:start_child(ba_session_scope:ref(ba_session_runtime_sup),
+            case supervisor:start_child(swarm_session_scope:ref(swarm_session_runtime_sup),
                     #{id => ?MODULE,start => {?MODULE,start_link,[]},type => supervisor,shutdown => infinity}) of
                 {ok,_} -> ok;
                 {error,{already_started,_}} -> ok;

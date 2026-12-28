@@ -30,7 +30,7 @@ For anyone, person or AI, who asks why a Session behaved as it did.
   can be estimates. Respect `session_specific`, queue-unit flags and trace
   omission counts; absence of a rate-limited event cannot establish no stall.
 
-- For a UDP `enotconn` flood, check the installed build includes `ba_ice_agent`.
+- For a UDP `enotconn` flood, check the installed build includes `swarm_ice_agent`.
   ExICE 0.16.1's default handler keeps logging the disconnected socket. The
   project adapter closes the agent on its first owned-socket error and logs
   `ICE UDP socket disconnected (enotconn), retiring path`. Follow the direct

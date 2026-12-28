@@ -38,7 +38,7 @@ offer_is_published_before_automation_wakes_test() ->
         Parent=self(),Key= <<"microphone">>,
         listen(),
         Publisher=spawn(fun() ->
-            ok=ba_published_state:open(ba_stream_host_state),
+            ok=swarm_published_state:open(ba_stream_host_state),
             Parent ! publisher_ready,
             receive publish ->
                 {noreply,_}=ba_stream_host:handle_info(
@@ -47,7 +47,7 @@ offer_is_published_before_automation_wakes_test() ->
                 receive stop -> ok end
             end
         end),
-        Graph=whereis(ba_local_graph),
+        Graph=whereis(swarm_local_graph),
         try
             receive publisher_ready -> ok after 1000 -> error(no_publisher) end,
             ok=sys:suspend(Graph),Publisher ! publish,
@@ -127,12 +127,12 @@ orderly_end_promises_off_air_test() ->
         end
     end).
 
-%% A publication whose "not kept" went unanswered (ba_gossip) has
+%% A publication whose "not kept" went unanswered (swarm_gossip) has
 %% lapsed: no offer until the publisher promises again.
 a_lapsed_publication_has_no_offer_until_promised_again_test() ->
     fixture(fun(S,Peer) ->
         Key= <<"microphone">>,Topic= <<"publication:",Key/binary>>,
-        Table=ets:new(ba_gossip,[named_table,public,set]),
+        Table=ets:new(swarm_gossip,[named_table,public,set]),
         Observer=binary:copy(<<"B">>,64),
         Observe=fun(Rev,Kept,At) ->
             true=ets:insert(Table,{{Observer,Peer,<<"kept:",Topic/binary>>},#{author => Observer,
@@ -172,9 +172,9 @@ a_lapsed_publication_has_no_offer_until_promised_again_test() ->
 not_kept_is_answered_by_the_source_still_on_air_or_off_air_test() ->
     fixture(fun(S,_) ->
         Parent=self(),
-        Gossip=whereis(ba_gossip),unregister(ba_gossip),
+        Gossip=whereis(swarm_gossip),unregister(swarm_gossip),
         Stub=spawn(fun Loop() -> receive {'$gen_cast',M} -> Parent ! {gossip,M},Loop() end end),
-        true=register(ba_gossip,Stub),
+        true=register(swarm_gossip,Stub),
         try
             Key= <<"microphone">>,
             {noreply,_}=ba_stream_host:handle_info({not_kept,Key,7},S#{sources := #{Key => #{}}}),
@@ -190,10 +190,10 @@ not_kept_is_answered_by_the_source_still_on_air_or_off_air_test() ->
             {noreply,After}=ba_stream_host:handle_info(Own,Mine),
             ?assertEqual(#{},maps:get(offers,After)),
             receive {gossip,{make,self,<<"publication:microphone">>,#{<<"offer">> := null}}} -> ok after 1000 -> error(still_on_air) end
-        after unregister(ba_gossip),exit(Stub,kill),register(ba_gossip,Gossip) end
+        after unregister(swarm_gossip),exit(Stub,kill),register(swarm_gossip,Gossip) end
     end).
 
-%% As ba_gossip delivers it: the record's value plus its source and revision.
+%% As swarm_gossip delivers it: the record's value plus its source and revision.
 publication(Key,Revision,Wire) ->
     #{<<"source">> => Key,<<"revision">> => Revision,<<"offer">> => Wire,<<"refresh_levels">> => false}.
 wire(Key) ->
@@ -208,30 +208,30 @@ nothing_promised() -> receive {promised,_,_}=M -> error({unexpected_promise,M}) 
 
 %% This Device holds on_air. Gossip is a stand-in that reports this Device's promises.
 fixture(F) ->
-    {ok,Graph}=ba_local_graph:start_link(),
+    {ok,Graph}=swarm_local_graph:start_link(),
     %% The host subscribes to clock_ready at start, as on a Device.
-    Pg=case pg:start(ba_published_state) of {ok,P} -> P;{error,{already_started,_}} -> undefined end,
+    Pg=case pg:start(swarm_published_state) of {ok,P} -> P;{error,{already_started,_}} -> undefined end,
     Peer=binary:copy(<<"A">>,64),Parent=self(),
     OldSeed=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$E)),
-    View=#{local_permissions => [ba_privileges:wire(on_air)]},
+    View=#{local_permissions => [swarm_privileges:wire(on_air)]},
     Membership=spawn(fun Loop() -> receive {'$gen_call',From,current} -> gen_server:reply(From,{ok,View}),Loop() end end),
     Gossip=spawn(fun Loop() -> receive {'$gen_cast',{make,self,Topic,Value}} -> Parent ! {promised,Topic,Value},Loop() end end),
-    true=register(ba_session,Membership),true=register(ba_gossip,Gossip),
+    true=register(swarm_session,Membership),true=register(swarm_gossip,Gossip),
     S=#{sources => #{},offers => #{},subscriptions => #{},providers => #{},publications => #{},lapses => #{},contracts => #{},suspended => false},
     try F(S,Peer) after
         receive reconcile -> ok after 0 -> ok end,
-        unregister(ba_session),unregister(ba_gossip),gen_server:stop(Graph),
+        unregister(swarm_session),unregister(swarm_gossip),gen_server:stop(Graph),
         [gen_server:stop(Pg) || is_pid(Pg)],
         [exit(P,kill) || P <- [Membership,Gossip]],
         case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end
     end.
 
 %% Stand in for the Device handler: receive the parts' audio_input_changed
-%% events (ba_published_state:notify/1).
+%% events (swarm_published_state:notify/1).
 %% Stops the pg scope again if it started it, so later tests start their own.
 listen() ->
-    case pg:start(ba_published_state) of {ok,Pg} -> put(started_pg,Pg);{error,{already_started,_}} -> ok end,
-    ok=pg:join(ba_published_state,{ba_session_scope:current(),audio_input_changed},self()).
+    case pg:start(swarm_published_state) of {ok,Pg} -> put(started_pg,Pg);{error,{already_started,_}} -> ok end,
+    ok=pg:join(swarm_published_state,{swarm_session_scope:current(),audio_input_changed},self()).
 unlisten() ->
-    _=pg:leave(ba_published_state,{ba_session_scope:current(),audio_input_changed},self()),
+    _=pg:leave(swarm_published_state,{swarm_session_scope:current(),audio_input_changed},self()),
     case erase(started_pg) of undefined -> ok;Pg -> gen_server:stop(Pg) end.

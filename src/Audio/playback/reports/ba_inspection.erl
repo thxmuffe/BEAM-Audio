@@ -24,18 +24,18 @@ state() ->
     Wire=json:decode(iolist_to_binary(json:encode(View))),
     try ok=validate_state(Wire),{ok,Wire} catch error:_ -> {error,unavailable} end.
 validate_state(V) ->
-    ba_json:exact(V,[<<"device">>,<<"device_name">>,<<"observed_at_ms">>,<<"session">>,<<"devices">>,
+    swarm_json:exact(V,[<<"device">>,<<"device_name">>,<<"observed_at_ms">>,<<"session">>,<<"devices">>,
                      <<"direct">>,<<"excluded">>,<<"clock">>,<<"audio">>]),
-    true=ba_hex:valid(maps:get(<<"device">>,V),64),
+    true=swarm_hex:valid(maps:get(<<"device">>,V),64),
     true=is_list(maps:get(<<"devices">>,V)) andalso length(maps:get(<<"devices">>,V))=<128,
     true=lists:all(fun(K) -> is_map(maps:get(K,V)) end,[<<"session">>,<<"direct">>,<<"clock">>,<<"audio">>]),
     true=iolist_size(json:encode(V))=<32768,ok.
 
 validate_request(P) ->
-    ba_json:exact(P,[<<"log">>,<<"offset">>,<<"length">>]++
+    swarm_json:exact(P,[<<"log">>,<<"offset">>,<<"length">>]++
         case maps:is_key(<<"version">>,P) of true -> [<<"version">>];false -> [] end),
     true=lists:member(maps:get(<<"log">>,P),logs()),
-    true=ba_json:count(maps:get(<<"offset">>,P)),
+    true=swarm_json:count(maps:get(<<"offset">>,P)),
     N=maps:get(<<"length">>,P),true=is_integer(N) andalso N>0 andalso N=< swarm_inspection:chunk_size(),
     case maps:find(<<"version">>,P) of {ok,V} -> swarm_inspection:version(V);error -> ok end,ok.
 logs() -> [<<"runtime.log">>,<<"runtime.log.0">>,<<"runtime.log.1">>,<<"runtime.log.2">>,
@@ -43,7 +43,7 @@ logs() -> [<<"runtime.log">>,<<"runtime.log.0">>,<<"runtime.log.1">>,<<"runtime.
 error(R) -> lists:member(R,[<<"forbidden">>,<<"refused">>,<<"waiting_for_approval">>,<<"declined">>,
                           <<"unavailable">>,<<"log_rotated">>]).
 read_log(#{<<"log">> := Name}=P) ->
-    case ba_settings:env("BA_STATE_DIR") of
+    case swarm_settings:env("BA_STATE_DIR") of
         false -> {error,unavailable};
         Dir ->
             case file:open(filename:join(Dir,binary_to_list(Name)),[read,binary,raw]) of
@@ -74,27 +74,27 @@ reply(Data,Offset,Size,Version) ->
 %% The one consent check of every read. Public capabilities need none, and log
 %% files always the full Inspect gate; Strict permits the other diagnostics.
 access(#{<<"read">> := <<"capabilities">>,<<"metrics">> := false},_) -> ok;
-access(#{<<"read">> := <<"inspect">>},Requester) -> ba_requests:approve(inspect,Requester);
+access(#{<<"read">> := <<"inspect">>},Requester) -> swarm_requests:approve(inspect,Requester);
 access(_,Requester) ->
-    case ba_device_config:snapshot() of
+    case swarm_device_config:snapshot() of
         #{preset := strict} -> ok;
-        _ -> ba_requests:approve(inspect,Requester)
+        _ -> swarm_requests:approve(inspect,Requester)
     end.
 
 %% ---- Reads of this Device by another (swarm_reads carries them) ----
 valid_read(#{<<"read">> := <<"joins">>}=Read) -> swarm_inspection:valid_joins(Read);
 valid_read(#{<<"read">> := <<"streams">>,<<"before">> := B}=R) when map_size(R)=:=2 ->
-    true=ba_json:count(B) andalso B>0,ok;
+    true=swarm_json:count(B) andalso B>0,ok;
 valid_read(#{<<"read">> := Type,<<"from_ms">> := F,<<"to_ms">> := T}=R) when map_size(R)=:=3,(Type=:=<<"levels">> orelse Type=:=<<"summary">>) ->
-    true=ba_json:count(F) andalso ba_json:count(T) andalso F=<T,ok;
+    true=swarm_json:count(F) andalso swarm_json:count(T) andalso F=<T,ok;
 valid_read(#{<<"read">> := Type}=R) when map_size(R)=:=1,(Type=:=<<"state">> orelse Type=:=<<"endpoints">>) -> ok;
 valid_read(#{<<"read">> := <<"capabilities">>,<<"metrics">> := M}=R) when is_boolean(M),map_size(R)=:=2 -> ok;
 valid_read(#{<<"read">> := <<"inspect">>}=R) -> validate_request(maps:remove(<<"read">>,R)).
 
 %% Measured histories are read on the Graph lane; what the Device itself is,
 %% its state, capabilities and logs, on its own.
-read_lane(#{<<"read">> := Type}) when Type=:= <<"joins">>;Type=:= <<"streams">>;Type=:= <<"levels">>;Type=:= <<"summary">>;Type=:= <<"endpoints">> -> ba_graph_lane;
-read_lane(_) -> ba_gossip.
+read_lane(#{<<"read">> := Type}) when Type=:= <<"joins">>;Type=:= <<"streams">>;Type=:= <<"levels">>;Type=:= <<"summary">>;Type=:= <<"endpoints">> -> swarm_graph_lane;
+read_lane(_) -> swarm_gossip.
 
 %% The verified requester determines consent. Swarm owns the return path.
 -spec handle_read(map(),binary(),swarm:request()) -> ok.
@@ -134,12 +134,12 @@ check_reply(#{<<"read">> := <<"capabilities">>},#{<<"ok">> := V}) -> ok=valid_ca
 %% Session-wide replies are limited to the public capability fields.
 valid_public_capabilities(Caps) ->
     true=maps:without([<<"device_name">>,<<"instance">>,<<"revision">>,<<"playback_control">>,<<"audio">>],Caps)=:=#{},
-    maps:foreach(fun(_,Row) -> ba_json:exact(Row,[<<"consent">>,<<"state">>,<<"available">>]) end,maps:get(<<"audio">>,Caps,#{})),
+    maps:foreach(fun(_,Row) -> swarm_json:exact(Row,[<<"consent">>,<<"state">>,<<"available">>]) end,maps:get(<<"audio">>,Caps,#{})),
     valid_capabilities(Caps).
 
 %% Capabilities with their bounded diagnostics (was the link protocol's check).
 valid_capabilities(P) ->
-    ba_json:exact(P,[<<"instance">>,<<"revision">>]++[K || K <- [<<"audio">>,<<"device_name">>,<<"audio_diagnostics">>,
+    swarm_json:exact(P,[<<"instance">>,<<"revision">>]++[K || K <- [<<"audio">>,<<"device_name">>,<<"audio_diagnostics">>,
         <<"audio_trace">>,<<"audio_meters">>,<<"playback_control">>],maps:is_key(K,P)]),
     case maps:find(<<"playback_control">>,P) of error -> ok;{ok,Offer} -> true=lists:member(Offer,[<<"always">>,<<"ask">>]) end,
     case maps:find(<<"audio_meters">>,P) of error -> ok;{ok,Meters} -> ba_audio_diagnostics:validate_meters(Meters) end,
@@ -148,12 +148,12 @@ valid_capabilities(P) ->
     case maps:find(<<"device_name">>,P) of error -> ok;{ok,Name} -> text(Name,256) end,
     case maps:find(<<"audio">>,P) of
         {ok,Audio} ->
-            ba_json:exact(Audio,[<<"speaker">>,<<"microphone">>,<<"broadcast">>]),
+            swarm_json:exact(Audio,[<<"speaker">>,<<"microphone">>,<<"broadcast">>]),
             maps:foreach(fun(_,Entry) ->
                 Extra=[<<"error">>,<<"peak_db">>,<<"rms_db">>,<<"meter_age_ms">>,<<"meter_stage">>,<<"blocks">>,<<"frames">>,<<"dropped">>],
-                ba_json:exact(Entry,[<<"consent">>,<<"state">>,<<"available">>]++[K || K <- Extra,maps:is_key(K,Entry)]),
+                swarm_json:exact(Entry,[<<"consent">>,<<"state">>,<<"available">>]++[K || K <- Extra,maps:is_key(K,Entry)]),
                 [begin V=maps:get(K,Entry),true=is_number(V) andalso V>= -96 andalso V=<48 end || K <- [<<"peak_db">>,<<"rms_db">>],maps:is_key(K,Entry)],
-                [true=ba_json:count(maps:get(K,Entry)) || K <- [<<"meter_age_ms">>,<<"blocks">>,<<"frames">>,<<"dropped">>],maps:is_key(K,Entry)],
+                [true=swarm_json:count(maps:get(K,Entry)) || K <- [<<"meter_age_ms">>,<<"blocks">>,<<"frames">>,<<"dropped">>],maps:is_key(K,Entry)],
                 case maps:find(<<"meter_stage">>,Entry) of error -> ok;{ok,Stage} -> true=lists:member(Stage,[<<"capture">>,<<"receive_max">>,<<"output_submitted">>]) end,
                 case maps:find(<<"error">>,Entry) of error -> ok;{ok,Error} -> text(Error,256) end,
                 true=is_boolean(maps:get(<<"consent">>,Entry)),true=is_boolean(maps:get(<<"available">>,Entry)),
@@ -161,5 +161,5 @@ valid_capabilities(P) ->
             end,Audio);
         error -> ok
     end,
-    true=ba_hex:valid(maps:get(<<"instance">>,P),32),true=ba_json:count(maps:get(<<"revision">>,P)),ok.
+    true=swarm_hex:valid(maps:get(<<"instance">>,P),32),true=swarm_json:count(maps:get(<<"revision">>,P)),ok.
 text(B,N) -> true=is_binary(B) andalso byte_size(B)>0 andalso byte_size(B)=<N,true=is_list(unicode:characters_to_list(B)),ok.

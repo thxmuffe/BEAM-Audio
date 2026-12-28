@@ -9,7 +9,7 @@ start_media(Args) -> ba_audio_sup:start_media(Args).
 ready() -> ba_audio_sup:ensure_started().
 media() -> ba_audio_sup:media().
 available() -> ba_audio_engine:available().
-engine() -> ba_session_scope:whereis(ba_audio_engine).
+engine() -> swarm_session_scope:whereis(ba_audio_engine).
 hold_output(Engine,Hold,Keep) -> ba_audio_engine:send_command(Engine,#{op => hold_output,hold => Hold,keep => Keep}).
 measure(Engine) -> ba_audio_engine:send_command(Engine,#{op => response}).
 output_correction_ms() -> ba_audio_engine:output_correction_ms()+ba_session_alignment:ms().

@@ -73,7 +73,7 @@ history_target(A) ->
     {Name,Id}.
 
 inspect_events(joins,A) ->
-    Build=fun(Id,_,Rows) -> ba_join_metrics:graph([R#{<<"device">> => Id} || R <- Rows]) end,
+    Build=fun(Id,_,Rows) -> swarm_join_metrics:graph([R#{<<"device">> => Id} || R <- Rows]) end,
     inspect_events({<<"joins_before">>,<<"joins">>,<<"join_graph">>,Build},A);
 inspect_events({_,Read,_,_}=Type,A) ->
     {Name,Id}=history_target(A),
@@ -81,12 +81,12 @@ inspect_events({_,Read,_,_}=Type,A) ->
         {error,error} -> #{};
         {{ok,N},{ok,H}} when Read=:=<<"joins">> ->
             History=string:uppercase(unicode:characters_to_binary(H)),
-            ba_hex:valid(History,16) orelse fail(2,<<"Invalid history ID.">>),
+            swarm_hex:valid(History,16) orelse fail(2,<<"Invalid history ID.">>),
             #{<<"after_seq">> => N,<<"history_id">> => History};
         _ -> fail(2,<<"Use --after-seq and --history-id together.">>)
     end,
     Since=case map_size(Cursor) of 0 -> maps:get(since_ms,A);_ -> 0 end,
-    event_pages(Type,Name,Id,maps:get(before_seq,A,ba_json:max_count()),Since,undefined,Cursor,
+    event_pages(Type,Name,Id,maps:get(before_seq,A,swarm_json:max_count()),Since,undefined,Cursor,
                 maps:get(max_pages,A,infinity)).
 
 remaining(infinity) -> infinity;
@@ -139,7 +139,7 @@ inspect_origin(_) ->
     end.
 inspect_id(Name,Text) ->
     Prefix=unicode:characters_to_binary(string:uppercase(Text)),Size=byte_size(Prefix),
-    case ba_hex:valid(Prefix,Size) andalso Size=<64 of
+    case swarm_hex:valid(Prefix,Size) andalso Size=<64 of
         true when Size=:=64 -> Prefix;
         true ->
             R=request(Name,#{<<"method">> => <<"snapshot">>}),
@@ -213,7 +213,7 @@ open_sessions(Name) ->
     #{<<"sessions">> := Tabs}=request(Name,#{<<"method">> => <<"list_sessions">>}),
     [Tab || #{<<"session">> := Id}=Tab <- Tabs,is_binary(Id)].
 session_id(<<"beamaudio://",_/binary>>=Link) ->
-    try ba_invitation:parse_invitation(Link) of {_,#{<<"session">> := Id}} -> Id
+    try swarm_invitation:parse_invitation(Link) of {_,#{<<"session">> := Id}} -> Id
     catch _:_ -> fail(2,<<"Invalid Session link.">>) end;
 session_id(Id) -> string:uppercase(Id).
 
@@ -235,18 +235,18 @@ join(A) ->
 new_session(A) ->
     N=one_name(A),
     request(N,#{<<"method">> => <<"create_session">>,<<"name">> => list_to_binary(maps:get(sessionname,A)),
-                <<"receptions">> => [ba_invitation:default_reception()]}),
+                <<"receptions">> => [swarm_invitation:default_reception()]}),
     R=request(N,#{<<"method">> => <<"invitation">>}),
     scalar(maps:get(<<"result">>,R),A).
 history_action(A,Method) ->
     N=one_name(A),R=request(N,#{<<"method">> => <<"snapshot">>}),
     emit(request(N,#{<<"method">> => Method,
         <<"expected_revision">> => maps:get(<<"revision">>,maps:get(<<"configuration">>,R)),
-        <<"request_id">> => ba_hex:random(16)})).
+        <<"request_id">> => swarm_hex:random(16)})).
 
 forget_session(A) ->
     Id=list_to_binary(maps:get(sessionid,A)),
-    case ba_hex:valid(Id,32) of
+    case swarm_hex:valid(Id,32) of
         true -> emit(request(one_name(A),#{<<"method">> => <<"forget_saved_session">>,<<"entry">> => Id}));
         false -> fail(2,<<"Supply a Session ID of 32 hexadecimal characters.">>)
     end.

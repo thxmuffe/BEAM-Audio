@@ -6,7 +6,7 @@
 -export([session_activity/3]).
 -endif.
 configure() ->
-    case ba_settings:env("BA_PLATFORM") of
+    case swarm_settings:env("BA_PLATFORM") of
         "mac" -> configure(#{platform => mac});
         "ios" -> configure(#{platform => ios});
         "windows" -> configure(#{platform => windows});
@@ -16,7 +16,7 @@ configure() ->
 %% An Android app may run without the audio engine's library: then there is no
 %% capture, and no audio Worker, so the speaker is reported as unsupported.
 configure(#{platform := android}) ->
-    Audio=ba_settings:env("BA_AUDIO_ENGINE_SOCKET")=/=false,
+    Audio=swarm_settings:env("BA_AUDIO_ENGINE_SOCKET")=/=false,
     application:set_env(ba_device,audio_automation,Audio),
     application:set_env(ba_device,audio_capture_sources,[microphone || Audio]);
 configure(#{platform := Platform}) ->
@@ -35,9 +35,9 @@ configure(#{platform := Platform}) ->
 snapshot() ->
     #{broadcast := Broadcast}=Join=swarm_join:published(),
     Network=swarm_device_state:network(Join),
-    Config=ba_device_config:published(),
+    Config=swarm_device_config:published(),
     Base=Network#{profile => session_control,
-        live => #{microphone => ba_settings:get(mic_live,false)=:=true,muted => ba_settings:get(muted,false)=:=true},
+        live => #{microphone => swarm_settings:get(mic_live,false)=:=true,muted => swarm_settings:get(muted,false)=:=true},
         configuration => Config,consent => (maps:get(consent,Config,#{}))#{broadcast => Broadcast},
         audio_diagnostics => ba_audio_diagnostics:options(),audio => #{},clock => #{state => idle},
         unavailable_capabilities => ba_audio_controls:unavailable(),session_volume => null},
@@ -52,8 +52,8 @@ with_audio(Peers,#{device := Id,session := Session,devices := Rows}=Base) ->
     Clock=ba_response_time:clock_status(),
     LocalName=maps:get(<<"device_name">>,maps:get(capabilities,Handler,#{}),maps:get(device_name,Base)),
     Playback=ba_response_time:playback_states(),
-    Ratings=ba_gossip:values(<<"rating">>),
-    Facts=ba_device_facts:get([D || #{id := D,local := false} <- Rows]),
+    Ratings=swarm_gossip:values(<<"rating">>),
+    Facts=swarm_device_facts:get([D || #{id := D,local := false} <- Rows]),
     Devices=[Row#{name => case D=:=Id of true -> LocalName;false -> maps:get(<<"name">>,maps:get(D,Facts,#{}),<<>>) end,
         rating => ba_rating:words(maps:get(D,Ratings,#{})),
         playback => maps:get(D,Playback,#{playing => false,failed => false}),

@@ -57,7 +57,7 @@ struct Engine {
     std::atomic<float> output_gain{1.0f}, output_limit{1.0f};  // the mix's share, its deepest limit
     Mix mix;  // audio thread only
     std::atomic<uint64_t> callbacks{0}, oversized{0};
-    // Where time goes missing (ba_stall.erl shows it in chat): the longest gap
+    // Where time goes missing (swarm_stall.erl shows it in chat): the longest gap
     // between speaker callbacks and between packet-loop turns since the last
     // report, and how long the report waited for the packet thread. Each has one
     // writer; the reporter reads and clears them.

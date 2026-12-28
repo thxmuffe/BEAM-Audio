@@ -1,7 +1,7 @@
 # What a Swarm read costs
 
 **Relays and responders now keep one compact return hop per incoming peer read.**
-The [gossip owner](../src/Swarm/session/gossip/swarm_gossip.erl) manages a private
+The [gossip owner](../src/Swarm/session/gossip/swarm_gossip_server.erl) manages a private
 table in each swarm. The [paired experiment](#compact-storage-experiment)
 measured 65% less relay ETS growth. The origin, collections and watches keep
 their existing storage. The baseline below describes the earlier relay path.
@@ -32,7 +32,7 @@ about 2.9 kB each. All original workers exited and every sampled timer was
 inactive at timeout. This case had no partial blocks. [swarm_reads](../src/Swarm/session/requests/swarm_reads.erl)
 also holds received blocks while a reply is incomplete.
 
-**B.** The [table](../src/Swarm/session/gossip/ba_gossip_table.erl) filters expired
+**B.** The [table](../src/Swarm/session/gossip/swarm_gossip_table.erl) filters expired
 observations on read. Physical cleanup runs on the first store when a scan
 is due, then sets the next scan 60 seconds ahead. A quiet relay can retain
 expired entries indefinitely until another store or shutdown. With frequent
@@ -101,7 +101,7 @@ answer block. Deleting it after the first block would break larger replies.
 
 | Location | What needs to survive |
 |---|---|
-| A, origin | [make and sign_own](../src/Swarm/session/gossip/swarm_gossip.erl) consult prior values and revisions. The [reads server](../src/Swarm/session/requests/swarm_reads.erl) separately owns timers, callers and incomplete answers. Origin behaviour stays unchanged, including looped-back requests from A. |
+| A, origin | [make and sign_own](../src/Swarm/session/gossip/swarm_gossip_server.erl) consult prior values and revisions. The [reads server](../src/Swarm/session/requests/swarm_reads.erl) separately owns timers, callers and incomplete answers. Origin behaviour stays unchanged, including looped-back requests from A. |
 | B, relay | [keep and applied](../src/Swarm/session/gossip/swarm_gossip_receive.erl) compare revisions before forwarding. Equal or older revisions cannot replace the first hop. A newer revision can. [send_answer](../src/Swarm/session/gossip/swarm_gossip_send.erl) needs both endpoints and the request topic to recover that hop. |
 | C, responder | The Device handler consumes the validated payload. The reply handle binds the requester and request ID. C needs the same return lookup as B, including the case where the incoming hop is unavailable. |
 | Diagnostics | [trace_received](../src/Swarm/session/gossip/swarm_gossip_heard.erl) runs once when the private store accepts a new revision. Duplicates remain suppressed after the trace ring wraps. |
@@ -143,7 +143,7 @@ p99 latency was measured.
 
 ### Paired forwarding check
 
-The [gossip fixture](../tests/Swarm/unit/swarm_gossip_tests.erl) ran each case with general
+The [gossip fixture](../tests/Swarm/unit/swarm_gossip_server_tests.erl) ran each case with general
 storage and again with private routes. The reader A kept its ordinary store.
 B and C each had a distinct private table in compact runs. The test checked
 that the request key was absent from their general record maps and that the
@@ -201,7 +201,7 @@ fixture observations, not timing guarantees.
 
 The [timer tests](../tests/Swarm/unit/swarm_read_routes_tests.erl) exercise two bursts,
 stale references, a surviving retry, and legacy ID expiry. The [forwarding
-fixture](../tests/Swarm/unit/swarm_gossip_tests.erl) checks that neither a responder nor a
+fixture](../tests/Swarm/unit/swarm_gossip_server_tests.erl) checks that neither a responder nor a
 relay sends a fresh answer to an expired request before or after a sweep.
 The `relay_owner_releases_idle_routes_test` case sends a signed read near
 expiry through the GenServer and checks that its own timer releases the

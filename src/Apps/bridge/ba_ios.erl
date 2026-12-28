@@ -23,7 +23,7 @@ main() ->
     Proof = #{status => <<"running">>, otp => list_to_binary(erlang:system_info(otp_release)),
               erts => list_to_binary(erlang:system_info(version)),
               os_pid => list_to_binary(os:getpid()), node => atom_to_binary(node())},
-    case ba_settings:env("BA_PROOF_PATH") of
+    case swarm_settings:env("BA_PROOF_PATH") of
         false -> ok;
         Path -> ok = file:write_file(Path, json:encode(Proof))
     end,
@@ -37,8 +37,8 @@ main() ->
 %% All Android apps share 127.0.0.1, so there the host listens on a socket file
 %% in its private folder, which no other app can open.
 bridge() ->
-    case ba_settings:env("BA_BRIDGE_SOCKET") of
-        false -> {{127,0,0,1}, list_to_integer(ba_settings:env("BA_BRIDGE_PORT"))};
+    case swarm_settings:env("BA_BRIDGE_SOCKET") of
+        false -> {{127,0,0,1}, list_to_integer(swarm_settings:env("BA_BRIDGE_PORT"))};
         Path -> {{local, Path}, 0}
     end.
 
@@ -66,7 +66,7 @@ serve(Socket) ->
         {error, _} ->
             %% Do not call init:stop: the VM shares the native app process.
             gen_tcp:close(Socket),
-            ba_sessions:disconnect_all(),
+            swarm_sessions:disconnect_all(),
             ok
     end.
 

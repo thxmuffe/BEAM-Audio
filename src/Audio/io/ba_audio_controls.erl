@@ -7,14 +7,14 @@
 %% What this Device's owner allows its audio to do. Device-local: no remote
 %% caller can enable it.
 consent() ->
-    case ba_device_config:published() of
+    case swarm_device_config:published() of
         #{consent := Consent} -> Consent#{broadcast => maps:get(broadcast,swarm_join:published(),false)};
         _ -> #{speaker => false,microphone => false,broadcast => false,
                calibrate_microphone => false,calibrate_speaker => false,dsp => false}
     end.
 capability(broadcast,B) when is_boolean(B) -> swarm_join:broadcast(B);
 capability(Key,B) when (Key=:=speaker orelse Key=:=microphone),is_boolean(B) ->
-    ba_device_config:change(#{Key => B},#{});
+    swarm_device_config:change(#{Key => B},#{});
 capability(_,_) -> {error,invalid_capability}.
 
 %% What this Device cannot do here, with why: capture sources the platform
@@ -22,17 +22,17 @@ capability(_,_) -> {error,invalid_capability}.
 %% iPhone shares audio but cannot).
 unavailable() ->
     Capture=ba_audio_capture:unavailable(),
-    Audio=case ba_settings:app(audio_automation,true) of
+    Audio=case swarm_settings:app(audio_automation,true) of
         false -> Capture#{<<"speaker">> => <<"This Device cannot play sound.">>};
         _ -> Capture
     end,
-    case {os:type(),ba_settings:env("BA_PLATFORM","")=/="ios",maps:is_key(<<"broadcast">>,Audio)} of
+    case {os:type(),swarm_settings:env("BA_PLATFORM","")=/="ios",maps:is_key(<<"broadcast">>,Audio)} of
         {{unix,darwin},true,false} -> Audio;
         _ -> Audio#{<<"playback_control">> => <<"Playback control is available when broadcasting Music on macOS.">>}
     end.
 
 submit(Control,Desired,Id) ->
-    case ba_session_scope:whereis(ba_session_device_handler) of
+    case swarm_session_scope:whereis(ba_session_device_handler) of
         undefined -> {error,audio_controls_unavailable};
         Handler ->
             Deadline=erlang:monotonic_time(millisecond)+2000,
@@ -40,7 +40,7 @@ submit(Control,Desired,Id) ->
     end.
 
 published() ->
-    ba_published_state:get(ba_audio_control_state,[],#{}).
+    swarm_published_state:get(ba_audio_control_state,[],#{}).
 
 current(Control,Id) ->
     case maps:get(Control,maps:get(current,published(),#{}),undefined) of
@@ -57,12 +57,12 @@ apply_request(broadcast,false) ->
     try ba_audio_capture:stop_confirmed(broadcast)
     after ok=capability(broadcast,false) end;
 apply_request(microphone,Desired) ->
-    ok=ba_device_config:take_control(microphone,Desired),
-    ok=ba_settings:put(mic_live,Desired),
+    ok=swarm_device_config:take_control(microphone,Desired),
+    ok=swarm_settings:put(mic_live,Desired),
     stop_capture(microphone,Desired);
 apply_request(speaker,Desired) ->
-    ok=ba_device_config:take_control(speaker,Desired),
-    ok=ba_settings:put(muted,not Desired).
+    ok=swarm_device_config:take_control(speaker,Desired),
+    ok=swarm_settings:put(muted,not Desired).
 
 stop_capture(_,true) -> ok;
 stop_capture(Kind,false) -> ba_audio_capture:stop_confirmed(Kind).
@@ -71,7 +71,7 @@ stop_capture(Kind,false) -> ba_audio_capture:stop_confirmed(Kind).
 %% until the engine has processed the stops, without holding the audio worker.
 confirm_mute() -> confirm_mute(erlang:monotonic_time(millisecond)+2000).
 confirm_mute(Deadline) ->
-    case ba_session_scope:whereis(ba_audio_engine) of
+    case swarm_session_scope:whereis(ba_audio_engine) of
         undefined -> completed;
         Engine ->
             Remaining=Deadline-erlang:monotonic_time(millisecond),

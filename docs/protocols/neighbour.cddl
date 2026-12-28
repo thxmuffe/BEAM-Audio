@@ -1,4 +1,4 @@
-; Current v4 signed records emitted by ba_gossip_record:sign/5.
+; Current v4 signed records emitted by swarm_gossip_record:sign/5.
 ; Untagged COSE_Sign1 inside the sealed frame. Maximum 1090 encoded bytes.
 ; Verify the original bytes with the Session-specific external AAD.
 signed-record = [

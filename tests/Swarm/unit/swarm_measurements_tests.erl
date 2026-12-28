@@ -5,7 +5,7 @@ init([]) -> {ok,{#{strategy => one_for_one,intensity => 1,period => 5},[]}}.
 
 request(Action,More) -> swarm_measurements:request(More#{<<"action">> => Action},swarm_measurement_sources).
 fixture(F) -> ba_test_consent:with(#{inspect => true},fun() ->
-    {ok,Sup}=supervisor:start_link({local,ba_device_sup},?MODULE,[]),unlink(Sup),
+    {ok,Sup}=supervisor:start_link({local,swarm_device_sup},?MODULE,[]),unlink(Sup),
     try F() after
         Ref=monitor(process,Sup),exit(Sup,shutdown),receive {'DOWN',Ref,process,Sup,_} -> ok end
     end
@@ -16,10 +16,10 @@ disabled_until_approved_and_stop_keeps_results_test() -> fixture(fun() ->
     swarm_measurements:record(<<"ignored">>,#{count => 1}),
     {ok,#{state := not_started}}=request(<<"status">>,#{}),
     ?assertEqual(undefined,whereis(swarm_measurements)),
-    ok=ba_device_config:policy(inspect,ask,#{}),
+    ok=swarm_device_config:policy(inspect,ask,#{}),
     ?assertEqual({error,waiting_for_approval},request(<<"start">>,#{})),
     ?assertEqual(undefined,whereis(swarm_measurements)),
-    ok=ba_device_config:answer(inspect,true,#{}),
+    ok=swarm_device_config:answer(inspect,true,#{}),
     {ok,#{id := Run}}=request(<<"start">>,#{<<"interval_ms">> => 10,<<"sources">> => [<<"runtime">>]}),
     {error,_}=request(<<"start">>,#{}),
     {ok,#{sequence := Marker}}=request(<<"record">>,#{<<"name">> => <<"calibration.reference">>,<<"value">> => #{<<"samples">> => 123}}),
@@ -51,10 +51,10 @@ end).
 
 revocation_stops_sampling_and_requires_new_start_test() -> fixture(fun() ->
     {ok,#{id := Run}}=request(<<"start">>,#{<<"interval_ms">> => 10,<<"sources">> => [<<"runtime">>]}),
-    ok=ba_device_config:policy(inspect,no,#{}),
+    ok=swarm_device_config:policy(inspect,no,#{}),
     ?assertNot(swarm_measurements:enabled()),
     ?assertEqual({error,refused},request(<<"read">>,#{})),
-    ok=ba_device_config:policy(inspect,always,#{}),
+    ok=swarm_device_config:policy(inspect,always,#{}),
     {ok,#{state := stopped,runs := [#{id := Run,state := consent_revoked}]}}=request(<<"status">>,#{}),
     {error,_}=request(<<"record">>,#{<<"name">> => <<"not_recording">>,<<"value">> => 1})
 end).
@@ -63,7 +63,7 @@ sampling_validation_and_runtime_lifetime_test() -> fixture(fun() ->
     [{error,_}=request(<<"start">>,Patch) || Patch <- [#{<<"interval_ms">> => 0},#{<<"sources">> => [<<"eval">>]}]],
     ?assertEqual(undefined,whereis(swarm_measurements)),
     {ok,_}=request(<<"start">>,#{<<"sources">> => [<<"runtime">>]}),
-    ok=supervisor:terminate_child(ba_device_sup,swarm_measurements),
+    ok=supervisor:terminate_child(swarm_device_sup,swarm_measurements),
     ?assertEqual(undefined,ets:whereis(swarm_measurements)),
     ?assertEqual(undefined,whereis(swarm_measurements)),
     {ok,#{state := not_started,runs := []}}=request(<<"status">>,#{})

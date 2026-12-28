@@ -40,13 +40,13 @@ cancellation_token_survives_a_changed_request_id_test() ->
 
 reply_uses_receiving_scope_test() ->
     Owner=self(),
-    Request=ba_session_scope:run(<<"home">>,fun() ->
+    Request=swarm_session_scope:run(<<"home">>,fun() ->
         swarm:reply_handle(fun(Result) ->
-            Owner ! {ba_session_scope:current(),Result},ok
+            Owner ! {swarm_session_scope:current(),Result},ok
         end)
     end),
-    ba_session_scope:run(<<"concert">>,fun() ->
+    swarm_session_scope:run(<<"concert">>,fun() ->
         ok=swarm:reply(Request,{error,refused}),
-        ?assertEqual(<<"concert">>,ba_session_scope:current())
+        ?assertEqual(<<"concert">>,swarm_session_scope:current())
     end),
     receive {<<"home">>,{error,refused}} -> ok after 1000 -> error(wrong_scope) end.

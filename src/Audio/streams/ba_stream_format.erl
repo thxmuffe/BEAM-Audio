@@ -10,7 +10,7 @@
 
 wire_profile() -> ?WIRE_PROFILE.
 validate(#{<<"kind">> := <<"catalog.offer">>} = P) ->
-    ba_json:exact(P,[<<"kind">>,<<"source">>,<<"incarnation">>,<<"name">>,<<"rate">>,<<"channels">>,<<"clock">>,<<"paused">>,<<"transport">>]),
+    swarm_json:exact(P,[<<"kind">>,<<"source">>,<<"incarnation">>,<<"name">>,<<"rate">>,<<"channels">>,<<"clock">>,<<"paused">>,<<"transport">>]),
     identity(P),text(maps:get(<<"name">>,P),128),
     true = is_boolean(maps:get(<<"paused">>,P)),_ = descriptor(P),ok.
 
@@ -52,7 +52,7 @@ flow(Attempt,Held) ->
     V=#{<<"attempt">> => Attempt,<<"held">> => Held},ok=check_flow(V),V.
 check_flow(#{<<"attempt">> := Attempt,<<"held">> := Held}=V)
         when map_size(V)=:=2,is_boolean(Held) ->
-    true=ba_hex:valid(Attempt,32),ok.
+    true=swarm_hex:valid(Attempt,32),ok.
 
 -spec observation_kind(binary()) -> duplicate | needed.
 observation_kind(<<"duplicate">>) -> duplicate;
@@ -62,7 +62,7 @@ observation_kind(<<"needed">>) -> needed.
 observation(Attempt,Kind) ->
     V=#{<<"attempt">> => Attempt,<<"observation">> => atom_to_binary(Kind)},ok=check_observation(V),V.
 check_observation(#{<<"attempt">> := Attempt,<<"observation">> := Kind}=V) when map_size(V)=:=2 ->
-    true=ba_hex:valid(Attempt,32),
+    true=swarm_hex:valid(Attempt,32),
     _=observation_kind(Kind),ok.
 
 seek(Origin,Inc,Search,Depth) ->
@@ -70,9 +70,9 @@ seek(Origin,Inc,Search,Depth) ->
     ok=check_seek(V),V.
 check_seek(#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> := Search,<<"depth">> := Depth}=V)
         when map_size(V)=:=4,is_integer(Depth),Depth>=0,Depth=<8 ->
-    true=ba_hex:valid(Origin,64),
-    true=ba_hex:valid(Inc,32),
-    true=ba_hex:valid(Search,32),ok.
+    true=swarm_hex:valid(Origin,64),
+    true=swarm_hex:valid(Inc,32),
+    true=swarm_hex:valid(Search,32),ok.
 
 -type feed_status() :: confirmed | capacity.
 -spec feed_status(binary()) -> feed_status().
@@ -88,32 +88,32 @@ feed(Origin,Inc,Search,Status,Path) ->
     V=(feed(Origin,Inc,Search,Status))#{<<"path">> => Path},ok=check_feed(V),V.
 check_feed(#{<<"path">> := Path,<<"origin">> := Origin}=V) ->
     true=is_list(Path) andalso length(Path)=<8,
-    true=lists:all(fun(P) -> ba_hex:valid(P,64) end,Path),
+    true=lists:all(fun(P) -> swarm_hex:valid(P,64) end,Path),
     true=length(Path)=:=length(lists:usort(Path)),
     true=(Path=:=[] orelse hd(Path)=:=Origin),
     check_feed(maps:remove(<<"path">>,V));
 check_feed(#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> := Search,<<"status">> := Status}=V)
         when map_size(V)=:=4 ->
-    true=ba_hex:valid(Origin,64),
-    true=ba_hex:valid(Inc,32),
-    true=ba_hex:valid(Search,32),
+    true=swarm_hex:valid(Origin,64),
+    true=swarm_hex:valid(Inc,32),
+    true=swarm_hex:valid(Search,32),
     _=feed_status(Status),ok.
 
 check_listen(null) -> ok;
 check_listen(#{<<"held">> := true}=V) -> check_listen(maps:remove(<<"held">>,V));
 check_listen(V) ->
-    ba_json:exact(V,[<<"incarnation">>,<<"attempt">>,<<"public">>,<<"ice">>]),
-    true = ba_hex:valid(maps:get(<<"incarnation">>,V),32) andalso ba_hex:valid(maps:get(<<"attempt">>,V),32),
-    true = ba_hex:valid(maps:get(<<"public">>,V),64),
+    swarm_json:exact(V,[<<"incarnation">>,<<"attempt">>,<<"public">>,<<"ice">>]),
+    true = swarm_hex:valid(maps:get(<<"incarnation">>,V),32) andalso swarm_hex:valid(maps:get(<<"attempt">>,V),32),
+    true = swarm_hex:valid(maps:get(<<"public">>,V),64),
     ice(maps:get(<<"ice">>,V)).
 check_stream(#{<<"refused">> := Reason}=V) ->
-    ba_json:exact(V,[<<"attempt">>,<<"refused">>]),true = ba_hex:valid(maps:get(<<"attempt">>,V),32),
+    swarm_json:exact(V,[<<"attempt">>,<<"refused">>]),true = swarm_hex:valid(maps:get(<<"attempt">>,V),32),
     _=refusal(Reason),ok;
 check_stream(V) ->
-    ba_json:exact(V,[<<"attempt">>,<<"public">>,<<"wrapped">>,<<"ssrc">>,<<"rate">>,<<"position">>,<<"packet_index">>,<<"ice">>]),
-    true = ba_hex:valid(maps:get(<<"attempt">>,V),32),
-    true = ba_hex:valid(maps:get(<<"public">>,V),64),
-    true = ba_hex:valid(maps:get(<<"wrapped">>,V),92),
+    swarm_json:exact(V,[<<"attempt">>,<<"public">>,<<"wrapped">>,<<"ssrc">>,<<"rate">>,<<"position">>,<<"packet_index">>,<<"ice">>]),
+    true = swarm_hex:valid(maps:get(<<"attempt">>,V),32),
+    true = swarm_hex:valid(maps:get(<<"public">>,V),64),
+    true = swarm_hex:valid(maps:get(<<"wrapped">>,V),92),
     Ssrc = maps:get(<<"ssrc">>,V),true = is_integer(Ssrc) andalso Ssrc>=0 andalso Ssrc<16#100000000,
     Index=maps:get(<<"packet_index">>,V),true=is_integer(Index) andalso Index>=0 andalso Index<16#1000000000000,
     true = rate(maps:get(<<"rate">>,V)),
@@ -174,7 +174,7 @@ ip(<<A:16,B:16,C:16,D:16,E:16,F:16,G:16,H:16>>) -> list_to_binary(inet:ntoa({A,B
 index(X,[X|_],N) -> N;
 index(X,[_|T],N) -> index(X,T,N+1).
 
-identity(P) -> text(maps:get(<<"source">>,P),128),true = ba_hex:valid(maps:get(<<"incarnation">>,P),32),ok.
+identity(P) -> text(maps:get(<<"source">>,P),128),true = swarm_hex:valid(maps:get(<<"incarnation">>,P),32),ok.
 text(B,N) -> true = is_binary(B) andalso byte_size(B)>0 andalso byte_size(B)=<N,ok.
 offer(Key,Inc,#{name := Name,paused := Paused,profiles := #{channel := D}}) ->
     P = #{<<"kind">> => <<"catalog.offer">>,<<"source">> => Key,<<"incarnation">> => Inc,

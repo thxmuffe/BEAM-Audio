@@ -38,14 +38,14 @@ report(Report) ->
         nomatch -> [];
         {match,[Reason]} ->
             Error=#{<<"reason">> => Reason,<<"frames">> => frames(Report)},
-            case re:run(Report,<<"\\b(?:ba|swarm)_[a-z0-9_]{1,80}\\b">>,[{capture,first,binary}]) of
+            case re:run(Report,<<"\\b(?:ba|swarm|avoin)_[a-z0-9_]{1,80}\\b">>,[{capture,first,binary}]) of
                 nomatch -> [Error];
                 {match,[Module]} -> [Error#{<<"module">> => Module}]
             end
     end.
 
 frames(Report) ->
-    Pattern = <<"\\b((?:ba|swarm)_[a-z0-9_]{1,80}\\.erl)[\"}]?}?[,:\\s]+(?:[{]line,\\s*|line\\s+)?([0-9]{1,6})\\b">>,
+    Pattern = <<"\\b((?:ba|swarm|avoin)_[a-z0-9_]{1,80}\\.erl)[\"}]?}?[,:\\s]+(?:[{]line,\\s*|line\\s+)?([0-9]{1,6})\\b">>,
     case re:run(Report,Pattern,[global,{capture,[1,2],binary}]) of
         nomatch -> [];
         {match,Matches} -> [<<File/binary,":",Line/binary>> || [File,Line] <- lists:sublist(Matches,6)]

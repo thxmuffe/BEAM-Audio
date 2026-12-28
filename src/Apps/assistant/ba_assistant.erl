@@ -210,7 +210,7 @@ spec(#{<<"spec">> := #{<<"instructions">> := I,<<"tools">> := Tools}})
 spec(_) -> #{instructions => <<"You help with ",(name())/binary,", a shared audio Session. Keep answers short.">>,tools => []}.
 
 %% What sign-in pages and the model call this program. A product sets its own.
-name() -> ba_settings:app(assistant_name,<<"BEAM Audio">>).
+name() -> swarm_settings:app(assistant_name,<<"BEAM Audio">>).
 
 chat_tools(#{tools := Tools}) ->
     [#{<<"type">> => <<"function">>,<<"function">> => #{<<"name">> => N,<<"description">> => D,<<"parameters">> => S}}
@@ -267,13 +267,13 @@ call(Provider,Path,Key,Body) ->
     end.
 
 resolve(Host) ->
-    case ba_settings:app(reception_resolver) of
+    case swarm_settings:app(reception_resolver) of
         {ok,{Module,Function}} -> {ok,_}=Module:Function(Host);
         undefined -> ok
     end.
 
 tls() ->
-    CA=case ba_settings:app(reception_cacertfile) of
+    CA=case swarm_settings:app(reception_cacertfile) of
         {ok,File} -> [{cacertfile,File}];
         undefined -> [{cacerts,public_key:cacerts_get()}]
     end,
@@ -396,6 +396,6 @@ models() ->
         _ -> #{}
     end.
 models_file() ->
-    Dir=ba_settings:env("BA_STATE_DIR"),
+    Dir=swarm_settings:env("BA_STATE_DIR"),
     is_list(Dir) orelse stop(<<"The assistant needs the Device's state folder.">>),
     filename:join(Dir,"ai-models.json").

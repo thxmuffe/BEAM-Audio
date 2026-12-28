@@ -54,7 +54,7 @@ helper_environment_does_not_receive_seed_test() ->
     Old=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED","must-stay-in-parent"),
     try
         Python=case os:find_executable("python3") of false -> os:find_executable("python");P -> P end,
-        Port=open_port({spawn_executable,Python},[binary,exit_status,{env,ba_native_env:without_secrets()},
+        Port=open_port({spawn_executable,Python},[binary,exit_status,{env,swarm_native_env:without_secrets()},
             {args,["-c","import os; assert 'BA_IDENTITY_SEED' not in os.environ; print('scrubbed')"]}]),
         %% Windows Python ends the line with \r\n.
         receive {Port,{data,<<"scrubbed",_/binary>>}} -> ok after 3000 -> error(helper_environment_failed) end,

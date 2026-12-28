@@ -207,10 +207,10 @@ not explained in the code or design are marked **rationale unrecorded**.
 | Reception lookup | 3 s | Bounds one lookup response. Exact value's rationale is unrecorded. |
 | Reception connection | 5 s DNS/connect/TLS; 10 s handshake | Bound connection setup; retries use exponential backoff from 500 ms to 10 s plus up to 250 ms jitter. See [Reception boundary](#4-reception-boundary). |
 
-Source: [neighbour discovery](../src/Swarm/session/ba_neighbours.erl),
+Source: [neighbour discovery](../src/Swarm/session/swarm_neighbours.erl),
 [direct path](../src/Swarm/network/swarm_direct_path.erl),
-[gossip](../src/Swarm/session/gossip/swarm_gossip.erl), and
-[Reception connection](../src/Swarm/network/reception/ba_reception_connection.erl).
+[gossip](../src/Swarm/session/gossip/swarm_gossip_server.erl), and
+[Reception connection](../src/Swarm/network/reception/swarm_reception_connection.erl).
 
 ### Reads and graph collection
 
@@ -253,7 +253,7 @@ work and native commands can still delay teardown. Sources:
 [stream host](../src/Audio/streams/ba_stream_host.erl) and [builder](../src/Audio/streams/ba_stream_builder.erl),
 [media session](../src/Audio/io/ba_media_session.erl),
 [capture](../src/Audio/io/ba_audio_capture.erl), and
-[gossip](../src/Swarm/session/gossip/swarm_gossip.erl).
+[gossip](../src/Swarm/session/gossip/swarm_gossip_server.erl).
 
 ### Regression time limit
 

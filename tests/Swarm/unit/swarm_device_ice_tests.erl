@@ -14,8 +14,8 @@ shared_address() ->
     {ok,Port}=inet:port(Socket),
     URL = <<"stun:127.0.0.1:",(integer_to_binary(Port))/binary>>,
     Options=[{role,controlling},{if_discovery_module,?MODULE},{ice_servers,[#{urls => URL}]}],
-    {ok,A}=ba_ice_agent:start_link(Options),
-    {ok,B}=ba_ice_agent:start_link(Options),
+    {ok,A}=swarm_ice_agent:start_link(Options),
+    {ok,B}=swarm_ice_agent:start_link(Options),
     try
         ?assertNotEqual(?ICE:get_local_credentials(A),?ICE:get_local_credentials(B)),
         PortA=binding(A,Socket),

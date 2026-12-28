@@ -1,7 +1,7 @@
 # The Device runtime (ba_device)
 
 The runtime uses local OTP supervision and authenticated scoped messages.
-The `network/ba_ice_agent` adapter delegates to the pinned ExICE implementation
+The `network/swarm_ice_agent` adapter delegates to the pinned ExICE implementation
 and retires an agent when its UDP socket reports `enotconn`. The existing path
 owner handles reconnection. Keep its delegated callbacks and socket-state
 assumption covered when updating ExICE.
@@ -55,7 +55,7 @@ a local `create_session` or `join_session` Device API command at startup.
 Tests can use `beamaudio:start_clean(Directory)` before starting a Device in
 the VM. It creates a new directory and identity and starts idle. The test owns
 the directory and its cleanup.
-`swarm_join:create/3`, `join/1` and `leave/0` control participation; `ba_session:ban/2` and
+`swarm_join:create/3`, `join/1` and `leave/0` control participation; `swarm_session:ban/2` and
 `forget/1` act on another Device. Membership provides
 `request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `swarm_device_api`;
 frontends submit commands and display snapshots, without owning policy.
@@ -144,8 +144,8 @@ and collection workers, Session trees and Reception supervisor. The usual app an
 false = swarm_device:id(A) =:= swarm_device:id(B),
 #{device := IdA} = swarm_device:request(A, #{<<"method">> => <<"snapshot">>}),
 IdA = swarm_device:id(A),
-ok = swarm_device:run(A, fun() -> ba_settings:put(marker, first) end),
-missing = swarm_device:run(B, fun() -> ba_settings:get(marker, missing) end),
+ok = swarm_device:run(A, fun() -> swarm_settings:put(marker, first) end),
+missing = swarm_device:run(B, fun() -> swarm_settings:get(marker, missing) end),
 ok = swarm_device:stop(A),
 ok = swarm_device:stop(B),
 ok = gen_server:stop(Host).
@@ -158,7 +158,7 @@ running instance and expires on stop. Only use a storage root in one VM.
 
 `swarm_device:run/2` selects a Device in the calling process and restores
 the previous context on return or exception. Use the scoped spawn helpers
-in `ba_session_scope` to pass that context to a child. Ordinary Erlang
+in `swarm_session_scope` to pass that context to a child. Ordinary Erlang
 `spawn` does not inherit it. Use `swarm_device:request/2` for local Device API
 commands. Session IDs are local to each Device. Sessions on one Device
 share its Reception connection per URL and its TURN credentials. The host
@@ -174,7 +174,7 @@ The Device's local tab/router process owns temporary request, restore and
 close jobs using links and monitors. Results are handled by that same owner;
 its shutdown cancels jobs, and closed scopes reject late results.
 
-`ba_sessions:request/1` accepts `list_sessions`, `new_session`, `close_session`,
+`swarm_sessions:request/1` accepts `list_sessions`, `new_session`, `close_session`,
 and the existing Device API commands with an optional `session` field. Replies
 include `session_id` and `sessions`. Omitting the field targets the first open
 Session. Native hosts continue to use the default single-Session API.

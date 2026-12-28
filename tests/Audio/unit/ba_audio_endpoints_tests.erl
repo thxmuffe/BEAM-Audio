@@ -23,7 +23,7 @@ one_form_test() ->
     [?assertEqual(maps:keys(L),maps:keys(Row)) || Row <- [Mic|Speakers]].
 
 travels_test() ->
-    Sent=ba_cose:decode(ba_cose:encode(#{<<"ok">> => rows()})),
+    Sent=swarm_cose:decode(swarm_cose:encode(#{<<"ok">> => rows()})),
     Read=#{<<"read">> => <<"endpoints">>},
     ok=ba_inspection:valid_read(Read),
     {ok,#{<<"speakers">> := [Row|_]}=V}=ba_inspection:check_reply(Read,Sent),

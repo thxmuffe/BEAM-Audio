@@ -17,7 +17,7 @@
 %% analysis.cpp) plus arrival_ms: where the signal (for a sweep, its direct
 %% sound) starts after StartNs, by the recording's Session time.
 start(Path,Signal,StartNs) ->
-    Id=ba_hex:random(8),
+    Id=swarm_hex:random(8),
     case ba_audio_sup:start_analysis(Id,?MODULE,[Path,Signal,StartNs]) of
         {ok,_} -> {ok,Id};
         Error -> Error

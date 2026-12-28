@@ -36,12 +36,12 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Pe
         provider -> {ok,Kind}=gen_server:call(maps:get(source_pid,Args),{stream,kind},1000),Kind;
         receiver -> playback
     end,
-    case ba_device_permission:enter(Permission) of
+    case swarm_device_permission:enter(Permission) of
         {ok,Token} ->
             Watch=[Owner|[P || P <- [maps:get(source_pid,Args,undefined)],is_pid(P)]],
             [monitor(process,P) || P <- Watch],
             %% ba_audio_sup:start_media started the engine before this worker.
-            Engine=ba_session_scope:whereis(ba_audio_engine),
+            Engine=swarm_session_scope:whereis(ba_audio_engine),
             monitor(process,Engine),
             {Public,Private}=crypto:generate_key(ecdh,x25519),
             S=#{owner => Owner,role => Role,descriptor => D,attempt => Attempt,peer => Peer,
@@ -56,7 +56,7 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Pe
                 %% engine (2026-11-30: with the network gone a connect took 5 s,
                 %% and the receiver and every window waited with it).
                 receiver ->
-                    case ba_local_ip:address() of
+                    case swarm_local_ip:address() of
                         undefined -> erlang:send_after(?NETWORK_CHECK,self(),network_check);
                         _ -> ok
                     end,
@@ -231,7 +231,7 @@ format_status(Status) ->
     maps:map(fun(state,S) -> maps:with([role,open,ssrc,path],S);(log,_) -> [];(_,_) -> redacted end,Status).
 
 %% A failed or timed-out attempt: the next one to this Peer may use TURN relays.
-relay_needed(#{peer := Peer}) -> ba_reception_sup:relay_needed(Peer);
+relay_needed(#{peer := Peer}) -> swarm_reception_sup:relay_needed(Peer);
 relay_needed(_) -> ok.
 
 %% ---- Connections ------------------------------------------------------------------
@@ -303,7 +303,7 @@ ice_state(State,E,#{peer := Peer}=S) when State=:= <<"connected">>;State=:= <<"c
         Path -> S;
         _ ->
             logger:notice("Audio route: ICE ~ts via ~ts (~ts)",[State,Path,maps:get(remote_address,E,<<"?">>)]),
-            ba_session:media_connected(Peer),
+            swarm_session:media_connected(Peer),
             send_routes(S#{path := Path}),
             %% Timings settle again from the moment audio returns.
             case maps:take(reconnecting,S) of
@@ -418,7 +418,7 @@ unwrap(<<Cipher:30/binary,Tag:16/binary>>,Secret,Attempt) ->
     end.
 
 %% ---- Helpers --------------------------------------------------------------------------
-live(S) -> ba_device_permission:valid(maps:get(permission,S),maps:get(token,S)).
+live(S) -> swarm_device_permission:valid(maps:get(permission,S),maps:get(token,S)).
 %% The engine's own counters for this stream, as bounded integers for
 %% diagnostics, with the path ICE chose. The scheduling error covers the time
 %% since the previous read.

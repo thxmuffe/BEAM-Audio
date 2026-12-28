@@ -11,7 +11,7 @@ coverage(#{<<"devices">> := Devices,<<"coverage">> := Coverage}=Graph,Expect) ->
     Complete=Count>0 andalso Missing=:=[] andalso Count=:=Expected,
     Joins=case maps:find(<<"join_graph">>,Graph) of
         {ok,J} -> J;
-        error -> ba_join_metrics:from_reports(maps:get(<<"session">>,Graph,null),Devices)
+        error -> swarm_join_metrics:from_reports(maps:get(<<"session">>,Graph,null),Devices)
     end,
     Measured=[Id || #{<<"device">> := Id} <- maps:get(<<"observations">>,Joins)],
     Graph#{<<"join_graph">> => Joins,<<"coverage">> := Coverage#{
@@ -34,7 +34,7 @@ joined(G,C) ->
 %% converged and stopped), one group over direct links, every clock synchronized.
 settled(G,C) ->
     {_,Devices,Expected}=parts(G,C),
-    Target=min(maps:get(target,C,ba_neighbours:default_target()),Expected-1),
+    Target=min(maps:get(target,C,swarm_neighbours:default_target()),Expected-1),
     Short=[fmt("~ts: ~b",[label(G,D),length(N)]) || {D,R} <- maps:to_list(Devices),
            N <- [maps:get(<<"neighbours">>,R,[])],length(N)<Target],
     Direct=[{A,B} || #{<<"a">> := A,<<"b">> := B,<<"route">> := <<"direct">>} <- edges(<<"neighbour_graph">>,G)],

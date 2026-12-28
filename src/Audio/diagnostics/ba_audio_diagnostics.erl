@@ -11,7 +11,7 @@ options() ->
 enabled(microphone) -> allowed(inspect);
 enabled(meters) -> allowed(inspect);
 enabled(analysis) -> allowed(inspect).
-allowed(Key) -> try ba_device_permission:allowed(Key) catch _:_ -> false end.
+allowed(Key) -> try swarm_device_permission:allowed(Key) catch _:_ -> false end.
 validate_options(P) ->
     true=is_map(P) andalso map_size(P)>0 andalso map_size(P)=<2,
     maps:foreach(fun(K,V) -> true=lists:member(K,[<<"meters">>,<<"analysis">>]),true=is_boolean(V) end,P),ok.
@@ -22,7 +22,7 @@ configure(P) -> configure(P,<<"local">>).
 configure(P,From) ->
     ok=validate_options(P),
     case lists:member(true,maps:values(P)) of
-        true -> case ba_requests:approve(inspect,From) of ok -> {ok,options()};Error -> Error end;
+        true -> case swarm_requests:approve(inspect,From) of ok -> {ok,options()};Error -> Error end;
         false -> {ok,options()}
     end.
 snapshot(Audio,Clock) ->
@@ -145,7 +145,7 @@ validate_trace(Events) ->
         Age=maps:get(<<"age_ms">>,E),true=is_integer(Age) andalso Age>=0 andalso scalar(Age)
     end,maps:values(Events)),ok.
 fields(Prefix,Keys,View,Acc) -> lists:foldl(fun(K,A) ->
-    case maps:find(K,View) of {ok,V} -> A#{key(Prefix,K) => ba_json:value(V)};error -> A end
+    case maps:find(K,View) of {ok,V} -> A#{key(Prefix,K) => swarm_json:value(V)};error -> A end
 end,Acc,Keys).
 key(Prefix,K) -> <<Prefix/binary,".",(atom_to_binary(K))/binary>>.
 failures(Prefix,D,Acc) ->
@@ -156,7 +156,7 @@ failures(Prefix,D,Acc) ->
     lists:foldl(fun({K,V},A) ->
         Name=atom_to_binary(K),A#{<<Prefix/binary,".failure.",Name/binary>> => V}
     end,WithLast,lists:sublist(lists:sort(maps:to_list(maps:get(counts,D,#{}))),32)).
-scalar(V) when is_integer(V) -> ba_json:count(abs(V));
+scalar(V) when is_integer(V) -> swarm_json:count(abs(V));
 scalar(V) when is_boolean(V) -> true;
 scalar(V) when is_binary(V),byte_size(V)>0,byte_size(V)=<64 ->
     re:run(V,<<"^[a-z][a-z0-9_]*$">>,[{capture,none}])=:=match;

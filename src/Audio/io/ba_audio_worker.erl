@@ -17,7 +17,7 @@ control(Pid,Control,Desired,Id) -> gen_server:cast(Pid,{control,Control,Desired,
 %% This prototype restarts streams; it does not migrate native buffers/ICE.
 %% `changed` tells the caller (ba_session_device_handler:refresh/0) to re-reconcile.
 restart_host() ->
-    Engine=ba_session_scope:whereis(ba_audio_engine),
+    Engine=swarm_session_scope:whereis(ba_audio_engine),
     Current=case Engine of
         undefined -> undefined;
         _ -> try gen_server:call(Engine,target) catch exit:_ -> undefined end
@@ -26,11 +26,11 @@ restart_host() ->
         true -> ok;
         false ->
             [ba_audio_capture:stop(K) || K <- [microphone,broadcast]],
-            case ba_session_scope:whereis(ba_audio_engine) of
+            case swarm_session_scope:whereis(ba_audio_engine) of
                 undefined -> ok;
-                _ -> ok=supervisor:terminate_child(ba_session_scope:ref(ba_audio_sup),ba_audio_engine)
+                _ -> ok=supervisor:terminate_child(swarm_session_scope:ref(ba_audio_sup),ba_audio_engine)
             end,
-            ba_trace:emit(<<"engine_host_changed">>,#{stage => <<"control">>}),
+            swarm_trace:emit(<<"engine_host_changed">>,#{stage => <<"control">>}),
             changed
     end.
 
@@ -100,20 +100,20 @@ reconcile(S) ->
     Gates=ba_audio_controls:consent(),
     %% The mic button is on but Recording is not allowed: with Ask, raise a
     %% request this Device's user answers in Requests (deduplicated there).
-    case ba_settings:get(mic_live,false)=:=true andalso not maps:get(microphone,Gates,false) of
-        true -> ba_device_config:request_async(microphone,<<"local">>);
+    case swarm_settings:get(mic_live,false)=:=true andalso not maps:get(microphone,Gates,false) of
+        true -> swarm_device_config:request_async(microphone,<<"local">>);
         false -> ok
     end,
     %% Likewise the speaker: unmuted while Playback is not allowed.
-    case ba_settings:get(muted,false)=/=true andalso not maps:get(speaker,Gates,false) of
-        true -> ba_device_config:request_async(speaker,<<"local">>);
+    case swarm_settings:get(muted,false)=/=true andalso not maps:get(speaker,Gates,false) of
+        true -> swarm_device_config:request_async(speaker,<<"local">>);
         false -> ok
     end,
-    Requested=Gates#{microphone := maps:get(microphone,Gates) andalso ba_settings:get(mic_live,false) =:= true,
-                     speaker := maps:get(speaker,Gates) andalso ba_settings:get(muted,false) =/= true},
-    {OnAir,Current}=ba_session:audio_view(),
+    Requested=Gates#{microphone := maps:get(microphone,Gates) andalso swarm_settings:get(mic_live,false) =:= true,
+                     speaker := maps:get(speaker,Gates) andalso swarm_settings:get(muted,false) =/= true},
+    {OnAir,Current}=swarm_session:audio_view(),
     Desired=Requested#{broadcast := maps:get(broadcast,Requested) andalso OnAir},
-    Consent=case ba_settings:app(audio_suspended,false) of
+    Consent=case swarm_settings:app(audio_suspended,false) of
         true -> maps:map(fun(_,_) -> false end,Desired);false -> Desired
     end,
     [ba_audio_capture:stop(K) || K <- [microphone,broadcast],not maps:get(K,Consent),maps:get(state,ba_audio_capture:status(K))=/=stopped],
@@ -127,15 +127,15 @@ reconcile(S) ->
             Connected=S,
             Captured=lists:foldl(fun(K,Acc) -> capture(K,maps:get(K,Consent),Acc) end,Connected,[microphone,broadcast]),
             View=ba_stream_host:published_snapshot(),
-            Self=ba_authentication:device_id(),
+            Self=swarm_authentication:device_id(),
             Local=[ba_audio:describe(P) || P <- ba_audio:sources()],
             Publish=[{publish,P,maps:get(source_key,O),ba_subscription:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
-                || P <- Contacts,not ba_exclusions:blocked(P),O <- Local],
-            Offers=[O || O <- maps:get(offers,View,[]),not ba_exclusions:blocked(maps:get(device,O))],
+                || P <- Contacts,not swarm_exclusions:blocked(P),O <- Local],
+            Offers=[O || O <- maps:get(offers,View,[]),not swarm_exclusions:blocked(maps:get(device,O))],
             %% "Open your speakers": an ON AIR Device's offer asks this Device's
             %% Playback consent; with Ask, its user sees which Device asks.
             case maps:get(speaker,Gates) of
-                false -> [ba_device_config:request_async(speaker,maps:get(device,O)) || O <- Offers];
+                false -> [swarm_device_config:request_async(speaker,maps:get(device,O)) || O <- Offers];
                 true -> ok
             end,
             Receive=case maps:get(speaker,Consent) of
@@ -148,7 +148,7 @@ reconcile(S) ->
             Forward=case maps:get(speaker,Consent) of
                 true -> [{publish,P,maps:get(source_key,O),
                     ba_subscription:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
-                    || P <- Contacts,not ba_exclusions:blocked(P),O <- Offers,P=/=maps:get(device,O)];
+                    || P <- Contacts,not swarm_exclusions:blocked(P),O <- Offers,P=/=maps:get(device,O)];
                 false -> []
             end,
             Existing=Publish++Receive,
@@ -157,7 +157,7 @@ reconcile(S) ->
             [ba_stream_host:set_contract(D,P,K,C,1) || {D,P,K,C} <- Wanted],
             Subs=maps:get(subscriptions,View,#{}),
             [ba_stream_host:stop(Id) || {Id,I} <- maps:to_list(Subs),
-                not maps:get(speaker,Consent) orelse ba_exclusions:blocked(maps:get(device,I))],
+                not maps:get(speaker,Consent) orelse swarm_exclusions:blocked(maps:get(device,I))],
             Playback=case maps:get(speaker,Consent) of
                 false -> [];
                 true ->
@@ -217,7 +217,7 @@ report_audio(Audio,#{owner := Owner}=S) ->
 %% Each change becomes a local chat line; the chat process owns the wording.
 announce_on_air(Now,S) ->
     Before=maps:get(on_air,S,[]),
-    case ba_session_scope:whereis(ba_chat) of
+    case swarm_session_scope:whereis(swarm_chat) of
         undefined -> ok;
         Chat -> [Chat ! {on_air,D,true} || D <- Now--Before],[Chat ! {on_air,D,false} || D <- Before--Now]
     end,
@@ -252,7 +252,7 @@ printable(R) -> iolist_to_binary(io_lib:format("~p",[R])).
 %% Both kinds of temporary work belong to this worker. Abnormal owner death
 %% propagates through links; normal shutdown explicitly cancels and joins them.
 start_job(Work) ->
-    ba_session_scope:spawn_link_monitor(fun() -> exit(Work()) end).
+    swarm_session_scope:spawn_link_monitor(fun() -> exit(Work()) end).
 
 confirmation_done(Ref,Outcome,S) ->
     case maps:take(Ref,maps:get(confirmations,S,#{})) of
@@ -269,4 +269,4 @@ terminate(_,#{actions := Actions}=S) ->
     [exit(Pid,kill) || {_,Pid} <- Jobs],
     [receive {'DOWN',Ref,process,_,_} -> ok end || {Ref,_} <- Jobs],
     [try ba_audio_capture:stop(K) catch exit:_ -> ok end || K <- [microphone,broadcast]],
-    case ba_session_scope:whereis(ba_stream_host) of undefined -> ok;_ -> try ba_stream_host:stop() catch exit:_ -> ok end end,ok.
+    case swarm_session_scope:whereis(ba_stream_host) of undefined -> ok;_ -> try ba_stream_host:stop() catch exit:_ -> ok end end,ok.

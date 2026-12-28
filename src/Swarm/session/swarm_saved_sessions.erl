@@ -17,7 +17,7 @@ start_link() -> swarm_device_scope:start_link(?MODULE).
 list() -> gen_server:call(swarm_device_scope:ref(?MODULE),list).
 %% What the UI shows. fresh: this Device has never known a Session, so its app
 %% may start the first one; a person who forgot them all does not get a new one.
-view() -> view(ba_settings:get(saved_sessions,#{})).
+view() -> view(swarm_settings:get(saved_sessions,#{})).
 view(S) ->
     Sessions=maps:get(sessions,S,#{}),
     #{sessions => Sessions,fresh => map_size(Sessions)=:=0 andalso map_size(maps:get(forgotten_sessions,S,#{}))=:=0}.
@@ -25,18 +25,18 @@ link(Link) -> gen_server:cast(swarm_device_scope:ref(?MODULE),{link,Link}).
 forget_session(Session) -> gen_server:call(swarm_device_scope:ref(?MODULE),{forget_session,Session}).
 %% Keep only the ID of a forgotten Session, so background updates and
 %% saved return records cannot recreate it. An explicit link remembers it again.
-forgotten(Session) -> forgotten(Session,ba_settings:get(saved_sessions,#{})).
+forgotten(Session) -> forgotten(Session,swarm_settings:get(saved_sessions,#{})).
 forgotten(Session,S) -> maps:is_key(Session,maps:get(forgotten_sessions,S,#{})).
 %% What a part of this Device keeps for one Session, by its invitation ID.
-%% ba_device_store:forget_session/1 deletes it with the Session.
+%% swarm_device_store:forget_session/1 deletes it with the Session.
 load_profile(Session,Name) ->
-    try ba_session_scope:run(Session,fun() -> ba_device_store:load(Name,undefined) end)
+    try swarm_session_scope:run(Session,fun() -> swarm_device_store:load(Name,undefined) end)
     catch error:Reason -> logger:warning("Cannot read ~p: ~p",[Name,Reason]),undefined end.
 save_profile(Session,Name,Data) ->
     case forgotten(Session) of
         true -> {error,<<"Session was forgotten.">>};
         false ->
-            try ba_session_scope:run(Session,fun() -> ba_device_store:save(Name,Data) end)
+            try swarm_session_scope:run(Session,fun() -> swarm_device_store:save(Name,Data) end)
             catch error:Reason ->
                 logger:warning("Cannot save ~p: ~p",[Name,Reason]),
                 {error,<<"Cannot save Session placement.">>}
@@ -44,15 +44,15 @@ save_profile(Session,Name,Data) ->
     end.
 init(Device) ->
     ok=swarm_device_scope:enter(Device,?MODULE),
-    S=prune(maps:merge(#{sessions => #{}},ba_settings:get(saved_sessions,#{}))),
-    ok=ba_settings:put(saved_sessions,S),{ok,S}.
+    S=prune(maps:merge(#{sessions => #{}},swarm_settings:get(saved_sessions,#{}))),
+    ok=swarm_settings:put(saved_sessions,S),{ok,S}.
 handle_call(list,_,S) -> {reply,maps:with([sessions],S),S};
 handle_call({forget_session,Session},_,S) ->
     Sessions=maps:get(sessions,S,#{}),
     case maps:is_key(Session,Sessions) of
         true -> Forgotten=maps:get(forgotten_sessions,S,#{}),
             Next=prune(S#{sessions := maps:remove(Session,Sessions),forgotten_sessions => Forgotten#{Session => true}}),
-            ok=ba_settings:put(saved_sessions,Next),{reply,ok,Next};
+            ok=swarm_settings:put(saved_sessions,Next),{reply,ok,Next};
         false -> {reply,{error,unknown_session},S}
     end;
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
@@ -65,7 +65,7 @@ handle_cast({touch,Session,Name},S) ->
 %% The first link known for a Session is kept: it is the Session's permanent invitation.
 handle_cast({link,Link},S) ->
     try
-        {_,I}=ba_invitation:parse_invitation(Link),
+        {_,I}=swarm_invitation:parse_invitation(Link),
         Session=maps:get(<<"session">>,I),Sessions=maps:get(sessions,S,#{}),
         E=maps:get(Session,Sessions,#{link => null}),
         Linked=case maps:get(link,E) of null -> E#{link := Link};_ -> E end,
@@ -76,7 +76,7 @@ handle_cast(_,S) -> {noreply,S}.
 named(undefined,E) -> E;
 named(Name,E) -> E#{name => Name}.
 persist(S,S) -> {noreply,S};
-persist(Next,_) -> ok=ba_settings:put(saved_sessions,Next),{noreply,Next}.
+persist(Next,_) -> ok=swarm_settings:put(saved_sessions,Next),{noreply,Next}.
 %% When this Device last took part, for listing Sessions most recent first.
 now_s() -> erlang:system_time(second).
 %% Older settings kept Device names and the Devices seen per Session: drop them.

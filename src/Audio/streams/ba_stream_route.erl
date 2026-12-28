@@ -58,7 +58,7 @@ switch_to_standby(#{held := Held,inputs := Inputs,primary := Primary}=S,Now) ->
 
 observe(_,_,#{mode := standby}=S) -> {S,[]};
 observe(Rows,Now,S) ->
-    case ba_settings:app(stream_routing_optimizer,true) andalso
+    case swarm_settings:app(stream_routing_optimizer,true) andalso
          code:ensure_loaded(ba_stream_routing_optimizer) =:= {module,ba_stream_routing_optimizer} of
         true ->
             {Sampled,Keep,Hold}=ba_stream_routing_optimizer:suggest(Rows,S),

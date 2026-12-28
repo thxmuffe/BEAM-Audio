@@ -2,7 +2,7 @@
 -include_lib("eunit/include/eunit.hrl").
 
 silence_selects_current_publications_test() ->
-    {ok,PubSub}=pg:start_link(ba_published_state),
+    {ok,PubSub}=pg:start_link(swarm_published_state),
     Peer= <<"peer">>,Mic={Peer,<<"microphone">>},Music={Peer,<<"default-output">>},
     Inc=binary:copy(<<"A">>,32),
     Pub=#{<<"offer">> => #{<<"incarnation">> => Inc}},
@@ -31,9 +31,9 @@ silence_selects_current_publications_test() ->
     after gen_server:stop(PubSub) end.
 
 published_connections_do_not_wait_for_media_workers_test() ->
-    {ok,PubSub}=pg:start_link(ba_published_state),
-    {ok,Graph}=ba_local_graph:start_link(),
-    _=ba_published_state:open(ba_stream_host_state),
+    {ok,PubSub}=pg:start_link(swarm_published_state),
+    {ok,Graph}=swarm_local_graph:start_link(),
+    _=swarm_published_state:open(ba_stream_host_state),
     Worker=spawn(fun() -> receive stop -> ok end end),
     Sub=#{intent => #{},source => <<"microphone">>,state => active,media => Worker},
     S=#{offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},
@@ -41,7 +41,7 @@ published_connections_do_not_wait_for_media_workers_test() ->
     Info=#{role => receiver,peer => <<"peer">>,attempt => <<"attempt">>,
         open => true,connected => true,held => false,path => direct},
     try
-        _=ba_published_state:subscribe(ba_media_topology),
+        _=swarm_published_state:subscribe(ba_media_topology),
         {noreply,S1}=ba_stream_host:handle_info({media_connection,Worker,Info},S),
         receive {published_state,_,ba_media_topology,_} -> ok after 100 -> ?assert(false) end,
         %% Neither this worker nor the owner needs to answer a read request.
@@ -71,7 +71,7 @@ waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->
         feeds => #{{stream,1} => ba_stream_route:new(1)},
         peer_paths => #{{A,Key,Inc} => #{B => [A,B]}},
         contracts => #{{publish,C,Key} => #{id => Search,revision => 1}}},
-    true=register(ba_gossip,self()),
+    true=register(swarm_gossip,self()),
     try
         Seek=ba_stream_format:seek(A,Inc,Search,0),
         {noreply,S1}=ba_stream_host:handle_info({stream_setup,C,1,{seek,Wire,Seek}},S),
@@ -100,7 +100,7 @@ waiting_neighbours_cannot_confirm_without_fresh_audio_test() ->
         after 20 -> ok
         end
     after
-        unregister(ba_gossip),Worker ! stop
+        unregister(swarm_gossip),Worker ! stop
     end.
 
 search_dedup_and_depth_limit_test() ->
@@ -164,7 +164,7 @@ capacity_refusal_sends_the_listener_to_another_neighbour_test() ->
     Sub=#{intent => #{device => A,source_key => Key,playing => false},upstream => B,incarnation => Inc,
           attempt => Attempt,descriptor => #{},state => opening,media => Worker,retry_at => 0},
     S=#{offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},self_id => binary:copy(<<"D">>,64)},
-    true=register(ba_gossip,self()),
+    true=register(swarm_gossip,self()),
     try
         Refusal=ba_stream_format:refused(Attempt,capacity),
         {noreply,S1}=ba_stream_host:handle_info({stream_setup,B,1,{stream,ba_stream_format:wire(Key,Inc),Refusal}},S),
@@ -172,7 +172,7 @@ capacity_refusal_sends_the_listener_to_another_neighbour_test() ->
         Until=maps:get({sub,B},maps:get(refused,S1)),
         ?assert(Until>erlang:monotonic_time(millisecond))
     after
-        unregister(ba_gossip),Worker ! stop
+        unregister(swarm_gossip),Worker ! stop
     end.
 
 first_connected_neighbour_becomes_the_subscription_and_survives_failure_test() ->
@@ -185,7 +185,7 @@ first_connected_neighbour_becomes_the_subscription_and_survives_failure_test() -
     Other=First#{upstream := C,attempt := binary:copy(<<"2">>,32),media := Worker2,monitor := M2},
     S=#{offers => #{},sources => #{},subscriptions => #{sub => First},providers => #{},
         standbys => #{{sub,C} => Other}},
-    true=register(ba_gossip,self()),
+    true=register(swarm_gossip,self()),
     try
         {noreply,S1}=ba_stream_host:handle_info({media_transport,Worker2,open},S),
         ?assertMatch(#{subscriptions := #{sub := #{media := Worker2,state := active}},
@@ -193,7 +193,7 @@ first_connected_neighbour_becomes_the_subscription_and_survives_failure_test() -
         {noreply,S2}=ba_stream_host:handle_info({'DOWN',M2,process,Worker2,normal},S1),
         ?assertMatch(#{subscriptions := #{sub := #{media := Worker1,state := opening}}},S2)
     after
-        unregister(ba_gossip),demonitor(M1,[flush]),demonitor(M2,[flush]),
+        unregister(swarm_gossip),demonitor(M1,[flush]),demonitor(M2,[flush]),
         Worker1 ! stop,Worker2 ! stop
     end.
 
@@ -206,7 +206,7 @@ failed_ice_ends_only_the_current_attempt_test() ->
     ?assertEqual({noreply,S},ba_media_session:handle_info(Event(41),S)),
     {stop,Reason,Closed}=ba_media_session:handle_info(Event(42),S),
     ?assertEqual({shutdown,ice_failed},Reason),
-    ?assertEqual(ice_failed,ba_diagnostics:reason(Reason)),
+    ?assertEqual(ice_failed,swarm_diagnostics:reason(Reason)),
     ?assertEqual(failed,maps:get(path,Closed)),
     ?assertEqual(1,maps:get(ice_failures,Closed)).
 
@@ -332,7 +332,7 @@ promotion_replaces_stale_source_and_prunes_circular_input_test() ->
         feeds => #{{stream,1} => #{mode => standby,primary => 2}},
         route_inputs => #{self() => {1,1,{B,Wire,Inc},false},Worker => {1,2,{C,Wire,Inc},true}},
         peer_paths => #{Pub => #{B => [Origin,B],C => [Origin,C]}}},
-    true=register(ba_gossip,self()),
+    true=register(swarm_gossip,self()),
     try
         ?assertEqual([Origin,C,Self],ba_stream_routing:source_path(Pub,S)),
         Loop=S#{peer_paths := #{Pub => #{B => [Origin,Self,B],C => [Origin,C]}}},
@@ -342,7 +342,7 @@ promotion_replaces_stale_source_and_prunes_circular_input_test() ->
         ?assertEqual([Origin,C,Self],ba_stream_routing:source_path(Pub,Next)),
         receive {'$gen_cast',{direct,B,_,null}} -> ok after 100 -> error(loop_not_withdrawn) end,
         receive {'$gen_cast',close} -> ok after 100 -> error(loop_not_closed) end
-    after unregister(ba_gossip),Worker ! stop end.
+    after unregister(swarm_gossip),Worker ! stop end.
 
 prefer_another_provider_after_setup_timeout_test() ->
     S=ba_stream_routing:after_exit(sub,b,engine_setup_timeout,#{}),

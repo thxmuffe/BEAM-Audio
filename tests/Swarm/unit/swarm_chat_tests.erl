@@ -6,10 +6,10 @@
 
 texts(#{messages := M}) -> [{maps:get(sender,E),maps:get(text,E)} || E <- lists:reverse(M)].
 debug_texts(#{debug := D}) -> [{maps:get(sender,E),maps:get(text,E)} || E <- lists:reverse(D)].
-step(Message,S) -> {noreply,Next}=ba_chat:handle_info(Message,S),Next.
+step(Message,S) -> {noreply,Next}=swarm_chat:handle_info(Message,S),Next.
 
 visible_notices_test() ->
-    {ok,Graph}=ba_local_graph:start_link(),
+    {ok,Graph}=swarm_local_graph:start_link(),
     try visible_notices()
     after unlink(Graph),exit(Graph,shutdown) end.
 visible_notices() ->
@@ -33,16 +33,16 @@ visible_notices() ->
 %% A long line goes in parts of at most 800 bytes, never cut inside a character.
 parts_test() ->
     Text=binary:copy(<<"ä"/utf8>>,500),
-    Parts=ba_chat:parts(Text,800),
+    Parts=swarm_chat:parts(Text,800),
     ?assertEqual(2,length(Parts)),
     ?assert(lists:all(fun(P) -> byte_size(P)=<800 andalso is_binary(unicode:characters_to_binary(P)) end,Parts)),
     ?assertEqual(Text,iolist_to_binary(Parts)),
-    ?assertEqual([<<"short">>],ba_chat:parts(<<"short">>,800)).
+    ?assertEqual([<<"short">>],swarm_chat:parts(<<"short">>,800)).
 
 %% Parts arrive in any order; the line is shown once, whole, when all are in.
 %% A debug line goes to the debug entries; a part that disagrees is dropped.
 long_and_debug_lines_test() ->
-    {ok,Graph}=ba_local_graph:start_link(),
+    {ok,Graph}=swarm_local_graph:start_link(),
     try
         Id=binary:copy(<<"C">>,32),
         S0=#{messages => [],debug => [],present => [],privileges => undefined},
@@ -63,7 +63,7 @@ long_and_debug_lines_test() ->
 %% The gossip process only hands a chat record over; this process reads it.
 %% A replay brings lines again, and in any order: none is shown twice.
 gossip_records_test() ->
-    {ok,Graph}=ba_local_graph:start_link(),
+    {ok,Graph}=swarm_local_graph:start_link(),
     try
         Id=fun(C) -> binary:copy(<<C>>,32) end,
         R=fun(Topic,V,Rev) -> {gossip,#{author => <<"A">>,subject => <<"S">>,topic => Topic,value => V,revision => Rev}} end,
@@ -84,18 +84,18 @@ gossip_records_test() ->
 
 %% Errors stay in the ordinary list, marked: a notice, and a crash summary from any Device.
 errors_are_marked_test() ->
-    {ok,Graph}=ba_local_graph:start_link(),
+    {ok,Graph}=swarm_local_graph:start_link(),
     try
         S0=#{messages => [],debug => [],present => [],privileges => undefined},
-        _=ba_published_state:open(ba_chat_state),
-        {noreply,S1}=ba_chat:handle_cast({notice,calibration,<<"A">>,<<"failed">>,error},S0),
+        _=swarm_published_state:open(swarm_chat_state),
+        {noreply,S1}=swarm_chat:handle_cast({notice,calibration,<<"A">>,<<"failed">>,error},S0),
         S2=step({chat_line,<<"B">>,binary:copy(<<"D">>,32),<<"System: ba_x stopped (badmatch).">>,message,1},S1),
         ?assertMatch([#{level := error,sender := <<"B">>},#{level := error,topic := calibration,sender := <<"A">>}],maps:get(messages,S2))
     after unlink(Graph),exit(Graph,shutdown) end.
 
 %% A plain message or an unrecognized command reaches the chat owner unchanged.
 local_text_test() ->
-    true=register(ba_chat,self()),
+    true=register(swarm_chat,self()),
     try
         lists:foreach(fun(Text) ->
             {Pid,Ref}=spawn_monitor(fun() -> ok=swarm_chat_command:submit(Text) end),
@@ -104,4 +104,4 @@ local_text_test() ->
             after 1000 -> error(no_chat_message) end,
             receive {'DOWN',Ref,process,Pid,normal} -> ok after 1000 -> error(no_reply) end
         end,[<<" plain text  ">>,<<" /unknown command  ">>])
-    after unregister(ba_chat) end.
+    after unregister(swarm_chat) end.

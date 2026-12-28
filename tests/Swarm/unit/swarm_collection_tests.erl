@@ -3,18 +3,18 @@
 
 device_names_without_an_audio_handler_test() ->
     Old=os:getenv("BA_IDENTITY_SEED"),
-    {ok,Graph}=ba_local_graph:start_link(),
-    {ok,PubSub}=pg:start_link(ba_published_state),
+    {ok,Graph}=swarm_local_graph:start_link(),
+    {ok,PubSub}=pg:start_link(swarm_published_state),
     try
-        os:putenv("BA_IDENTITY_SEED",binary_to_list(ba_hex:random(32))),
-        Expected=fun(Id) -> #{<<"name">> => ba_device_label:local(Id)} end,
-        ?assertEqual(Expected(ba_authentication:device_id()),swarm_collection:local_value(devices)),
-        Instance=ba_hex:random(16),
-        ok=ba_published_state:open(swarm_label_instance),
-        ok=ba_published_state:publish(swarm_label_instance,Instance),
+        os:putenv("BA_IDENTITY_SEED",binary_to_list(swarm_hex:random(32))),
+        Expected=fun(Id) -> #{<<"name">> => swarm_device_label:local(Id)} end,
+        ?assertEqual(Expected(swarm_authentication:device_id()),swarm_collection:local_value(devices)),
+        Instance=swarm_hex:random(16),
+        ok=swarm_published_state:open(swarm_label_instance),
+        ok=swarm_published_state:publish(swarm_label_instance,Instance),
         ?assertEqual(Expected(Instance),swarm_collection:local_value(devices)),
-        ba_session_scope:run(<<"other">>,fun() ->
-            ?assertEqual(Expected(ba_authentication:device_id()),swarm_collection:local_value(devices))
+        swarm_session_scope:run(<<"other">>,fun() ->
+            ?assertEqual(Expected(swarm_authentication:device_id()),swarm_collection:local_value(devices))
         end)
     after
         case Old of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",Old) end,

@@ -8,8 +8,8 @@
 
 new(Name,Dir,Components) ->
     Seed=case Dir of
-        false -> ba_hex:random(32);
-        _ -> ok=ba_device_store:private_dir(Dir),ba_device_store:identity(Dir)
+        false -> swarm_hex:random(32);
+        _ -> ok=swarm_device_store:private_dir(Dir),swarm_device_store:identity(Dir)
     end,
     Index=ets:new(device,[public,set,{read_concurrency,true}]),
     Env=ets:new(environment,[protected,set]),
@@ -80,7 +80,7 @@ enter({device,_,Index}=Device,Module) ->
 ref(Role) ->
     case current() of
         default -> Role;
-        {device,Pid,_} when Role=:=ba_device_sup -> Pid;
+        {device,Pid,_} when Role=:=swarm_device_sup -> Pid;
         {device,_,Index} -> ets:lookup_element(Index,{worker,Role},2,undefined)
     end.
 

@@ -1,7 +1,7 @@
-%% The streams part's gossip records (ba_gossip_owners): a Device's
+%% The streams part's gossip records (swarm_gossip_owners): a Device's
 %% publications, and stream setup sent straight between two Devices.
 -module(ba_stream_gossip).
--behaviour(ba_gossip_owners).
+-behaviour(swarm_gossip_owners).
 -export([send/3,gossip_topic/1,gossip_event/1]).
 -define(SOURCE(S),byte_size(S)>0,byte_size(S)=<161).
 
@@ -41,7 +41,7 @@ publication(Source,#{<<"offer">> := Offer,<<"refresh_levels">> := Refresh}=V) wh
     end.
 
 receiver(Message) ->
-    case ba_session_scope:whereis(ba_stream_host) of
+    case swarm_session_scope:whereis(ba_stream_host) of
         undefined -> ok;
         Pid -> Pid ! Message,ok
     end.
@@ -50,5 +50,5 @@ receiver(Message) ->
 %% cannot be built (an endpoint without usable candidates): logged, and the
 %% attempt times out.
 send(Peer,Topic,Value) ->
-    try V=Value(),ba_gossip:direct(Peer,Topic,V),V
+    try V=Value(),swarm_gossip:direct(Peer,Topic,V),V
     catch _:Why -> logger:warning("Stream setup ~ts not sent: ~p",[Topic,Why]),undefined end.

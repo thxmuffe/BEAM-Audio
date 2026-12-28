@@ -18,30 +18,30 @@ standalone_snapshots_reach_their_owner_without_a_session_publication_test() ->
     ?assertEqual(undefined,ets:whereis(ba_audio_connection_stats)).
 
 session_engine_still_publishes_its_statistics_test() ->
-    {ok,PubSub}=pg:start_link(ba_published_state),unlink(PubSub),
+    {ok,PubSub}=pg:start_link(swarm_published_state),unlink(PubSub),
     Key=ba_audio_connection_stats,
-    {ok,Graph}=ba_local_graph:start_link(),
-    _=ba_published_state:open(Key),
+    {ok,Graph}=swarm_local_graph:start_link(),
+    _=swarm_published_state:open(Key),
     try
         Port=make_ref(),S=#{port => Port,owner => undefined},
         E=#{event => <<"connection_snapshot">>,connections => [#{conn => 7}],audio => #{packets => 12}},
         {noreply,#{port := Port,owner := undefined}}=ba_audio_engine:handle_info({Port,{data,term_to_binary(E)}},S),
         ?assertMatch({ok,#{value := #{engine := _,connections := [#{conn := 7}],audio := #{packets := 12}}}},
-                     ba_published_state:read(Key))
+                     swarm_published_state:read(Key))
     after gen_server:stop(Graph),gen_server:stop(PubSub) end.
 
 late_share_covers_only_the_time_since_the_last_push_test() ->
-    {ok,PubSub}=pg:start_link(ba_published_state),unlink(PubSub),
+    {ok,PubSub}=pg:start_link(swarm_published_state),unlink(PubSub),
     Key=ba_audio_connection_stats,
-    {ok,Graph}=ba_local_graph:start_link(),
-    _=ba_published_state:open(Key),
+    {ok,Graph}=swarm_local_graph:start_link(),
+    _=swarm_published_state:open(Key),
     try
         Port=make_ref(),
         Push=fun({Late,Packets,Share},S) ->
             E=#{event => <<"connection_snapshot">>,connections => [],
                 audio => #{speakers => [#{ssrc => 7,late => Late,packets => Packets}]}},
             {noreply,Next}=ba_audio_engine:handle_info({Port,{data,term_to_binary(E)}},S),
-            {ok,#{value := #{audio := #{speakers := [Row]}}}}=ba_published_state:read(Key),
+            {ok,#{value := #{audio := #{speakers := [Row]}}}}=swarm_published_state:read(Key),
             ?assertEqual(Share,maps:get(late_share,Row)),Next
         end,
         %% All late, recovered, partly late, no packets, then a restarted player.
@@ -59,8 +59,8 @@ chosen_speaker_reaches_the_engine_test() ->
     {ok,Engine}=gen_tcp:accept(Listen),
     Sent=fun() -> {ok,B}=gen_tcp:recv(Engine,0,1000),binary_to_term(B) end,
     Get=fun(E) -> ba_audio_device:handle_info({tcp,Port,term_to_binary(E)},#{kind => loopback,port => Port,clients => #{self() => {make_ref(),5}}}) end,
-    ets:new(ba_settings,[named_table,public]),
-    ets:insert(ba_settings,{speaker_output,<<"hdmi-1">>}),
+    ets:new(swarm_settings,[named_table,public]),
+    ets:insert(swarm_settings,{speaker_output,<<"hdmi-1">>}),
     try
         {noreply,_}=Get(#{op => <<"hello">>,event => <<"ok">>,context => 5}),
         ?assertEqual(Mine,Sent()),
@@ -76,7 +76,7 @@ chosen_speaker_reaches_the_engine_test() ->
         ?assertEqual(Mine#{output := <<>>},Sent()),
         {noreply,_}=Get(#{op => <<"choose_output">>,event => <<"error">>,error => <<"busy">>,context => 0}),
         receive choose_speaker -> ok after 1500 -> error(not_tried_again) end
-    after ets:delete(ba_settings) end,
+    after ets:delete(swarm_settings) end,
     [gen_tcp:close(X) || X <- [Port,Engine,Listen]].
 
 session_events_follow_context_even_with_identical_stream_ids_test() ->

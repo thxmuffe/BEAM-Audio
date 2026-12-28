@@ -8,7 +8,7 @@
 %% Automatic Response time and may ask it for more detail.
 -module(ba_rating).
 -behaviour(gen_server).
--behaviour(ba_gossip_owners).
+-behaviour(swarm_gossip_owners).
 -export([start_link/0,rate/1,wire/1,valid/1,words/1]).
 -export([gossip_topic/1,gossip_event/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
@@ -19,10 +19,10 @@
 -define(DELAY,[quick,average,slow]).
 -define(AVAILABILITY,[free,working,busy]).
 
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 
-%% Its gossip record (ba_gossip_owners): how this Device is doing, told to its
-%% neighbours only. Read on demand (ba_gossip:values/1); nothing reacts to it.
+%% Its gossip record (swarm_gossip_owners): how this Device is doing, told to its
+%% neighbours only. Read on demand (swarm_gossip:values/1); nothing reacts to it.
 gossip_topic(<<"rating">>) -> {rating,neighbour_promise,infinity,fun(V) -> true=valid(V),ok end};
 gossip_topic(_) -> undefined.
 gossip_event(_) -> ok.
@@ -68,7 +68,7 @@ code(List,Word) -> length(lists:takewhile(fun(W) -> W=/=Word end,List)).
 %% ---- The process -----------------------------------------------------------------
 init([]) ->
     process_flag(priority,low),
-    ba_published_state:open(ba_rating_state),
+    swarm_published_state:open(ba_rating_state),
     {ok,tick(#{lags => [],due => undefined,sent => undefined})}.
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
@@ -78,9 +78,9 @@ handle_info(tick,#{lags := Lags,due := Due,sent := Sent}=S) ->
     Late=max(0,erlang:monotonic_time(millisecond)-Due),
     Recent=lists:sublist([Late|Lags],?HISTORY),
     Wire=wire(rate(inputs(Recent))),
-    ba_published_state:publish(ba_rating_state,Wire),
+    swarm_published_state:publish(ba_rating_state,Wire),
     %% Neighbours hear it only when it changes.
-    [ba_gossip:promise(<<"rating">>,Wire) || Wire=/=Sent],
+    [swarm_gossip:promise(<<"rating">>,Wire) || Wire=/=Sent],
     {noreply,tick(S#{lags := Recent,sent := Wire})};
 handle_info(_,S) -> {noreply,S}.
 
@@ -90,15 +90,15 @@ tick(S) ->
 
 inputs(Lags) ->
     View=ba_response_time:view(),
-    Self=ba_authentication:device_id(),
+    Self=swarm_authentication:device_id(),
     Reports=ba_response_time:delay_reports(),
     Own=case maps:find(Self,Reports) of {ok,#{reported_delay_ms := Ms}} -> Ms;error -> none end,
     %% The group is what the writer says the listeners add up to, else what other Devices flooded.
-    Group=case maps:values(ba_gossip:values(<<"delays">>)) of
+    Group=case maps:values(swarm_gossip:values(<<"delays">>)) of
         [#{<<"mean">> := Mean}|_] -> [Mean];
         [] -> [D || {Device,#{reported_delay_ms := D}} <- maps:to_list(Reports),Device=/=Self]
     end,
     #{delay => Own,others => Group,
       response => case maps:get(ready,View,false) of true -> maps:get(offset_ms,View);false -> none end,
       lag => lists:max(Lags),
-      queue => ba_gossip_owners:longest_queue()}.
+      queue => swarm_gossip_owners:longest_queue()}.

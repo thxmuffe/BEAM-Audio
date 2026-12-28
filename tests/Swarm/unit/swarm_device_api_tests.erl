@@ -24,9 +24,9 @@ callers_test() ->
     ?assert(lists:member(<<"record_speaker">>,Owner--Host)).
 
 %% Check each declaration against its own provider. Session tabs are
-%% intercepted by ba_sessions before local command dispatch.
+%% intercepted by swarm_sessions before local command dispatch.
 handled_test() ->
-    Providers=ba_settings:component(device_apis),
+    Providers=swarm_settings:component(device_apis),
     [begin
         Names=[N || {N,_,_,_,_} <- Module:commands()],
         ?assertEqual([],Names--handlers(Module,[command]))

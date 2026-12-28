@@ -1,6 +1,6 @@
 %% What arrives: a sealed message from a neighbour (UDP) or through
 %% Reception, opened, its record checked, kept if its topic is kept, handed to
-%% the part that owns its meaning (ba_gossip_events) and passed on as its
+%% the part that owns its meaning (swarm_gossip_events) and passed on as its
 %% delivery says. Anything that fails a check is counted as rejected and
 %% dropped. Runs inside the gossip process, on its state.
 -module(swarm_gossip_receive).
@@ -12,7 +12,7 @@ datagram(Via,Peer,Sealed,S) ->
     decode_datagram(Via,Peer,Sealed,S).
 
 decode_datagram(Via,Peer,Sealed,#{context := #{session := Session},envelope := Key}=S) ->
-    try ba_gossip_seal:open(Key,Session,Sealed) of
+    try swarm_gossip_seal:open(Key,Session,Sealed) of
         Payload ->
             case swarm_gossip_work:payload(Payload) of
                 immediate -> opened(Via,Peer,Payload,S);
@@ -73,8 +73,8 @@ accept(Channel,Peer,Packet,#{context := C}=S) ->
         {ok,#{author := Author}} when Author=/=map_get(id,S) andalso is_map_key(Author,map_get(banned,S)) ->
             rejected(S);
         {ok,#{topic := Topic}=Record} ->
-            Definition=ba_gossip_record:topic(Topic),
-            Next=receive_record(Channel,ba_gossip_record:delivery(Definition),Peer,Packet,Record,Definition,S),
+            Definition=swarm_gossip_record:topic(Topic),
+            Next=receive_record(Channel,swarm_gossip_record:delivery(Definition),Peer,Packet,Record,Definition,S),
             case maps:get(rejected,Next)=:=maps:get(rejected,S) of
                 true ->
                     swarm_gossip_heard:measure_received(Channel,Record,Packet,S),
@@ -92,11 +92,11 @@ accept(Channel,Peer,Packet,#{context := C}=S) ->
 %% Reuse verification only for the exact packet still retained in this Session.
 checked_record(river,Packet,_,Now,#{river_packets := Packets,records := Records}) when is_map_key(Packet,Packets) ->
     Record=maps:get(maps:get(Packet,Packets),Records),
-    case ba_gossip_record:valid_time(Record,Now) of
+    case swarm_gossip_record:valid_time(Record,Now) of
         true -> {ok,Record};
         false -> error
     end;
-checked_record(_,Packet,C,Now,_) -> ba_gossip_record:check(Packet,C,Now).
+checked_record(_,Packet,C,Now,_) -> swarm_gossip_record:check(Packet,C,Now).
 
 receive_record(river,river,Peer,Packet,Record,Definition,S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
@@ -123,16 +123,16 @@ receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Peer
         false -> rejected(S)
     end;
 receive_record({introduce,Hops},introduction,Peer,Packet,Record,_,S) ->
-    case Hops=<ba_gossip_introduction:max_hops() of
-        true -> ba_gossip_introduction:heard(Peer,Hops,Packet,Record,S);
+    case Hops=<swarm_gossip_introduction:max_hops() of
+        true -> swarm_gossip_introduction:heard(Peer,Hops,Packet,Record,S);
         false -> rejected(S)
     end;
 receive_record(_,_,_,_,_,_,S) -> rejected(S).
 
 receive_local(Peer,Packet,Record,Definition,Via,S) ->
-    case ba_gossip_record:retained(Definition) of
+    case swarm_gossip_record:retained(Definition) of
         true -> keep(Peer,Packet,Record,Definition,Via,S);
-        false -> ba_gossip_events:deliver(Record,Via),S
+        false -> swarm_gossip_events:deliver(Record,Via),S
     end.
 
 %% Store before delivery or forwarding so that duplicates do not act twice.
@@ -159,17 +159,17 @@ keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=R
         _ ->
             %% The first accepted request defines a loop-free reverse path.
             Routed=case maps:is_key(route,Definition) of true -> Record#{reply_via => Peer};false -> Record end,
-            Stored=ba_gossip_table:store(Key,Routed#{packet => Packet},S),
+            Stored=swarm_gossip_table:store(Key,Routed#{packet => Packet},S),
             applied(Peer,Key,Packet,Record,Definition,Via,Stored)
     end.
 
 applied(_,_,_,#{author := Id},_,_,#{id := Id}=S) -> S;
 applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Record,Definition,Via,#{id := Id}=S) ->
-    Delivery=ba_gossip_record:delivery(Definition),
+    Delivery=swarm_gossip_record:delivery(Definition),
     [swarm_gossip_heard:remember_river_activity(Author,Rev) || Delivery=:=river],
-    case {Delivery,ba_gossip_record:forwarding(Definition)} of
+    case {Delivery,swarm_gossip_record:forwarding(Definition)} of
         {river,until_handled} ->
-            [ba_gossip_owners:offer(Record,Peer) || swarm_gossip_river:should_forward(Record,Definition)],S;
+            [swarm_gossip_owners:offer(Record,Peer) || swarm_gossip_river:should_forward(Record,Definition)],S;
         {_,_} ->
             Next=case Delivery of
                 river ->
@@ -182,7 +182,7 @@ applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Reco
                 neighbours -> remember_neighbour(Peer,Key,S);
                 _ -> S
             end,
-            [ba_gossip_events:deliver(Record#{from => Peer},Via) ||
+            [swarm_gossip_events:deliver(Record#{from => Peer},Via) ||
                 (maps:get(subject,Definition)=/=device orelse Subj=:=Id),for_now(Definition,Rev,S)],
             Next
     end.
@@ -198,11 +198,11 @@ for_now(Definition,Rev,S) ->
 heard_from(Peer,S) ->
     case swarm_direct_path:connected(Peer) of true -> record_heard(Peer,S);false -> S end.
 record_heard(Peer,#{heard := Heard}=S) ->
-    ets:insert(ba_gossip_table:table(),{{heard,Peer},mono()}),
+    ets:insert(swarm_gossip_table:table(),{{heard,Peer},mono()}),
     case maps:is_key(Peer,Heard) of
         true -> S;
         false ->
-            gen_server:cast(ba_session_scope:ref(ba_session),{encountered,Peer,0}),
+            gen_server:cast(swarm_session_scope:ref(swarm_session),{encountered,Peer,0}),
             S#{heard := Heard#{Peer => true}}
     end.
 
@@ -212,9 +212,9 @@ remember_neighbour(Peer,Key,#{neighbour_records := Neighbours}=S) ->
 
 forget_neighbour(Peer,#{neighbour_records := Neighbours,records := Records,heard := Heard}=S) ->
     Keys=maps:get(Peer,Neighbours,[]),
-    Table=ba_gossip_table:table(),
+    Table=swarm_gossip_table:table(),
     [ets:delete(Table,Key) || Key <- [{heard,Peer}|Keys]],
-    ba_gossip_events:path_closed(Peer),
+    swarm_gossip_events:path_closed(Peer),
     S#{neighbour_records := maps:remove(Peer,Neighbours),records := maps:without(Keys,Records),
        heard := maps:remove(Peer,Heard)}.
 rejected(S) ->

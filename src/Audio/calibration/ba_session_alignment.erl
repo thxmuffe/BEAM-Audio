@@ -18,34 +18,34 @@
                    round,pairs,slot,detected,output_device,output_channel,onboard,bluetooth,arrival_ms,ir_snr_db,
                    reference_input,input_channel,level_db,volumes,clock_ms]).
 
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 -type output() :: #{id := binary() | unknown,name := binary()}.
 %% Ms is all that this Device should correct by on that output (unknown: the
 %% one playing); what the hardware correction already does is subtracted here,
 %% once. Round tells where it came from. Other outputs keep theirs.
 -spec set([{output(),number()}],binary()) -> ok.
-set(Delays,Round) -> gen_server:call(ba_session_scope:ref(?MODULE),{set,Delays,Round}).
+set(Delays,Round) -> gen_server:call(swarm_session_scope:ref(?MODULE),{set,Delays,Round}).
 
 %% What a round measured, remembered without playing by it.
 -spec measured([{output(),number()}],binary()) -> ok.
-measured(Delays,Round) -> gen_server:call(ba_session_scope:ref(?MODULE),{measured,Delays,Round}).
+measured(Delays,Round) -> gen_server:call(swarm_session_scope:ref(?MODULE),{measured,Delays,Round}).
 
 %% The output this Device plays on now, for every open Session.
 -spec output(binary(),binary()) -> ok.
-output(Id,Name) -> [gen_server:cast(Pid,{output,Id,Name}) || Pid <- ba_session_scope:all(?MODULE)],ok.
+output(Id,Name) -> [gen_server:cast(Pid,{output,Id,Name}) || Pid <- swarm_session_scope:all(?MODULE)],ok.
 
-ms() -> ba_published_state:get(?MODULE,[ms],0).
+ms() -> swarm_published_state:get(?MODULE,[ms],0).
 settings() ->
     Hardware=ba_audio_engine:output_correction_ms(),
     Relative=ms(),
     #{ms => Hardware+Relative,hardware_ms => Hardware,alignment_ms => Relative,
-      round => ba_published_state:get(?MODULE,[round],null),
-      outputs => [O#{ms := Hardware+Ms} || #{ms := Ms}=O <- ba_published_state:get(?MODULE,[outputs],[])]}.
+      round => swarm_published_state:get(?MODULE,[round],null),
+      outputs => [O#{ms := Hardware+Ms} || #{ms := Ms}=O <- swarm_published_state:get(?MODULE,[outputs],[])]}.
 
 init([]) ->
-    _=ba_published_state:open(?MODULE),
-    S=case ba_session:published_status() of
+    _=swarm_published_state:open(?MODULE),
+    S=case swarm_session:published_status() of
         #{session := Session,id := Self} -> load(Session,Self);
         _ -> #{output => unknown,outputs => #{}}
     end,
@@ -64,7 +64,7 @@ handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast({output,Id,Name},#{output := unknown,outputs := #{unknown := Delay}=Outputs}=S) ->
     {noreply,change(S#{output := Id,outputs := maps:merge(#{Id => Delay#{name := Name}},maps:remove(unknown,Outputs))},S)};
 handle_cast({output,Id,Name},#{output := Old,outputs := Outputs}=S) when Id=/=Old ->
-    [ba_chat:notice(calibration,maps:get(device,S,<<>>),
+    [swarm_chat:notice(calibration,maps:get(device,S,<<>>),
         <<"is now playing on ",Name/binary,", which is not calibrated in this Session, so it may be out of sync until the next calibration.">>,info)
      || map_size(Outputs)>0,not is_map_key(Id,Outputs)],
     {noreply,change(S#{output := Id},S)};
@@ -80,7 +80,7 @@ change(S,S) -> S;
 change(Next,_) -> _=save(Next),activate(Next),Next.
 
 load(Session,Self) ->
-    case ba_settings:get(output_delays,#{}) of
+    case swarm_settings:get(output_delays,#{}) of
         #{Session := #{output := Now,outputs := Outputs}} -> #{session => Session,device => Self,output => Now,outputs => Outputs};
         _ -> S=earlier(Session,Self),[save(S) || #{outputs := Outputs} <- [S],map_size(Outputs)>0],S
     end.
@@ -107,15 +107,15 @@ old_round(_) -> null.
 save(#{session := Session}=S) ->
     case swarm_saved_sessions:forgotten(Session) of
         true -> ok;
-        false -> _=ba_settings:update(output_delays,fun(All) -> All#{Session => maps:with([output,outputs],S)} end,#{}),ok
+        false -> _=swarm_settings:update(output_delays,fun(All) -> All#{Session => maps:with([output,outputs],S)} end,#{}),ok
     end;
 save(_) -> ok.
 
 activate(#{output := Now,outputs := Outputs}) ->
     #{ms := Ms,round := Round}=maps:get(Now,Outputs,#{ms => 0,round => null}),
-    ok=ba_published_state:publish(?MODULE,#{ms => Ms,round => Round,
+    ok=swarm_published_state:publish(?MODULE,#{ms => Ms,round => Round,
         outputs => [O#{id => Id,playing => Id=:=Now} || Id := O <- Outputs]}),
-    case ba_session_scope:whereis(ba_audio_engine) of
+    case swarm_session_scope:whereis(ba_audio_engine) of
         undefined -> ok;
         Pid -> gen_server:cast(Pid,{session_alignment,Ms})
     end.

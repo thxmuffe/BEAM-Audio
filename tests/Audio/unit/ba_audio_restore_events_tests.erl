@@ -70,7 +70,7 @@ listener_sends_its_endpoint_until_answered_test() ->
         Old=ba_stream_format:answer(binary:copy(<<"B">>,32),stream_message()),
         {noreply,Stale}=ba_stream_host:handle_info({stream_setup,Peer,3,{stream,<<"music@",Inc/binary>>,Old}},Answered),
         receive {media,_} -> error(stale_answer_forwarded) after 50 -> ok end,
-        ?assertMatch(#{counts := #{stale_media_signal := 1}},ba_diagnostics:view(Stale)),
+        ?assertMatch(#{counts := #{stale_media_signal := 1}},swarm_diagnostics:view(Stale)),
         unlink(Media),Media ! stop
     end).
 
@@ -118,9 +118,9 @@ network_hints_preserve_clock_acquisition_and_live_media_test() ->
 idle_receiver_has_no_periodic_wakeup_test() ->
     %% The receiver reads this Device's identity: give the test its own seed.
     OldSeed=os:getenv("BA_IDENTITY_SEED"),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$A)),
-    {ok,Graph}=ba_local_graph:start_link(),
+    {ok,Graph}=swarm_local_graph:start_link(),
     %% The host subscribes to clock_ready at start, as on a Device.
-    Pg=case pg:start(ba_published_state) of {ok,P} -> P;{error,{already_started,_}} -> undefined end,
+    Pg=case pg:start(swarm_published_state) of {ok,P} -> P;{error,{already_started,_}} -> undefined end,
     try idle_receiver_wakeups()
     after
         unlink(Graph),exit(Graph,shutdown),[gen_server:stop(Pg) || is_pid(Pg)],
@@ -175,17 +175,17 @@ stream_message() ->
       <<"position">> => 480000,<<"packet_index">> => 65540,<<"ice">> => ?ICE}.
 state(Id,S) -> maps:get(state,maps:get(Id,maps:get(subscriptions,S))).
 failure(Id,S) -> maps:get(error,maps:get(Id,maps:get(subscriptions,S)),none).
-%% What this Device sent straight to another through ba_gossip (a stand-in).
+%% What this Device sent straight to another through swarm_gossip (a stand-in).
 sent() -> receive {sent,Subject,Topic,Value} -> {Subject,Topic,Value} after 50 -> none end.
 
 fixture(Fun) ->
     I = ba_subscription_tests:intent(<<"music">>),Id = maps:get(id,I),Peer = maps:get(device,I),
     Parent = self(),
     Gossip = spawn(fun Loop() -> receive {'$gen_cast',{direct,Subject,Topic,Value}} -> Parent ! {sent,Subject,Topic,Value},Loop();_ -> Loop() end end),
-    true = register(ba_gossip,Gossip),
+    true = register(swarm_gossip,Gossip),
     Session = spawn(fun Loop() -> receive {'$gen_call',From,current} ->
         gen_server:reply(From,{ok,#{session => maps:get(session,I),neighbours => [Peer]}}),Loop() end end),
-    true = register(ba_session,Session),
+    true = register(swarm_session,Session),
     Old = application:get_env(ba_device,audio_clock_adapter),application:set_env(ba_device,audio_clock_adapter,?MODULE),
     R = #{intent => I,state => waiting_for_source,media => undefined,retry_at => erlang:monotonic_time(millisecond)-1,packets => 0},
     D = #{sample_rate => 48000,channel_count => 2,clock => <<"test">>},
@@ -197,7 +197,7 @@ fixture(Fun) ->
         publications => #{},lapses => #{},rejected => 0},
     try Fun(S,Id) after
         erase(test_resync),erase(test_clock),flush_wakeups(),
-        [begin exit(P,kill),unregister_if_present(N) end || {N,P} <- [{ba_gossip,Gossip},{ba_session,Session}]],
+        [begin exit(P,kill),unregister_if_present(N) end || {N,P} <- [{swarm_gossip,Gossip},{swarm_session,Session}]],
         case OldPort of false -> os:unsetenv("BA_AUDIO_ENGINE");_ -> os:putenv("BA_AUDIO_ENGINE",OldPort) end,
         case Old of undefined -> application:unset_env(ba_device,audio_clock_adapter);{ok,V} -> application:set_env(ba_device,audio_clock_adapter,V) end
     end.

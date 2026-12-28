@@ -7,7 +7,7 @@
 -define(TICK_MS,100).
 -define(LATE_MS,250).     % a timer this late, or a process running this long
 
-start_link() -> gen_server:start_link({local,ba_stall},?MODULE,[],[]).
+start_link() -> gen_server:start_link({local,swarm_stall},?MODULE,[],[]).
 
 %% Deliberately labelled call sites only. Elapsed time includes waiting and GC.
 %% Never retain arguments, results, process stacks or media data.
@@ -18,7 +18,7 @@ measure({M,F,A},Fun) when is_atom(M),is_atom(F),is_integer(A),A>=0,is_function(F
     after
         Elapsed=erlang:monotonic_time(millisecond)-Mono,
         case Elapsed>=?LATE_MS of
-            true -> graph(ba_session_scope:current(),operation,
+            true -> graph(swarm_session_scope:current(),operation,
                 #{module => atom_to_binary(M),function => atom_to_binary(F),arity => A,
                   started_ms => Started,duration_ms => Elapsed,threshold_ms => ?LATE_MS,
                   queue_before => Before,queue_after => queue_size(self()),queue_includes_deferred => true,
@@ -38,13 +38,13 @@ graph(Scope,Reason,Details) ->
     %% Sent as a message: the history is in a part above this one.
     Stamp={erlang:monotonic_time(millisecond),erlang:system_time(millisecond)},
     try
-        History=ba_settings:component(stall_history),
-        Scopes=case Scope of undefined -> ba_session_scope:scopes(History);_ -> [Scope] end,
-        [gen_server:cast(ba_session_scope:name(Id,History),
+        History=swarm_settings:component(stall_history),
+        Scopes=case Scope of undefined -> swarm_session_scope:scopes(History);_ -> [Scope] end,
+        [gen_server:cast(swarm_session_scope:name(Id,History),
             {event,Stamp,runtime_stall,Reason,Details#{session_specific => Scope=/=undefined}}) || Id <- Scopes],ok
     catch _:_ -> ok end.
 process_scope(Pid) when is_pid(Pid) ->
-    case process_info(Pid,{dictionary,ba_session_scope}) of
+    case process_info(Pid,{dictionary,swarm_session_scope}) of
         {_,no_session} -> undefined;
         {_,Scope} -> Scope;
         _ -> undefined

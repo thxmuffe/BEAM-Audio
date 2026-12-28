@@ -46,7 +46,7 @@
 %% output). Its offer is what listeners subscribe to by default.
 -callback broadcast_source() -> binary().
 
-payload() -> ba_settings:component(stream_payload).
+payload() -> swarm_settings:component(stream_payload).
 
 start_media(Args) -> (payload()):start_media(Args).
 ready() -> (payload()):ready().

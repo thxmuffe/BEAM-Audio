@@ -74,10 +74,10 @@ native_counters_are_summed_and_allowlisted_test() ->
 
 recent_failures_are_bounded_and_payload_free_test() ->
     ba_test_consent:with(#{inspect => true},fun() ->
-    S=lists:foldl(fun(_,Acc) -> ba_diagnostics:count(missed_packet_target,Acc) end,#{},lists:seq(1,100)),
+    S=lists:foldl(fun(_,Acc) -> swarm_diagnostics:count(missed_packet_target,Acc) end,#{},lists:seq(1,100)),
     %% The shared local snapshots also serialize this view, not just the signed projection.
-    ?assert(is_list(json:encode(ba_diagnostics:view(S)))),
-    Trace=ba_audio_diagnostics:trace(#{diagnostics => ba_diagnostics:view(S)}),
+    ?assert(is_list(json:encode(swarm_diagnostics:view(S)))),
+    Trace=ba_audio_diagnostics:trace(#{diagnostics => swarm_diagnostics:view(S)}),
     ?assertEqual(16,map_size(Trace)),?assertEqual(ok,ba_audio_diagnostics:validate_trace(Trace)),
     ?assertMatch(#{<<"1">> := #{<<"stage">> := <<"receiver">>,<<"reason">> := <<"missed_packet_target">>}},Trace),
     ?assertException(error,_,ba_audio_diagnostics:validate_trace(Trace#{<<"17">> => maps:get(<<"1">>,Trace)})),

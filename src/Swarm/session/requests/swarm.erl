@@ -8,7 +8,7 @@
 -opaque peer() :: {peer,swarm(),binary()}.
 
 -spec current() -> swarm().
-current() -> {swarm,swarm_device_scope:current(),ba_session_scope:current()}.
+current() -> {swarm,swarm_device_scope:current(),swarm_session_scope:current()}.
 
 -spec peer(swarm(),binary()) -> peer().
 peer({swarm,_,_}=Swarm,Id) -> {peer,Swarm,Id}.
@@ -84,4 +84,4 @@ reply({reply,{swarm,Device,Scope},Send},Result) ->
     within(Device,Scope,fun() -> Send(Result) end).
 
 within(Device,Scope,Fun) ->
-    swarm_device_scope:run(Device,fun() -> ba_session_scope:run(Scope,Fun) end).
+    swarm_device_scope:run(Device,fun() -> swarm_session_scope:run(Scope,Fun) end).

@@ -37,7 +37,7 @@ merge_test() ->
     V=#{<<"now">> => null,<<"join">> => #{<<"target">> => 7,<<"started_ms">> => 1000},<<"playback">> => P,<<"levels">> => null,<<"older_history_lost">> => [],
         <<"changes">> => ba_device_summary:changes([#{<<"at_ms">> => 5000,<<"action">> => <<"promote">>,<<"reason">> => <<"stalled">>,<<"details">> => #{}},
                                                     #{<<"at_ms">> => 4000,<<"action">> => <<"admit">>,<<"reason">> => <<"ok">>,<<"details">> => #{}}],0)},
-    ok=ba_device_summary:validate(ba_cose:decode(ba_cose:encode(V))),
+    ok=ba_device_summary:validate(swarm_cose:decode(swarm_cose:encode(V))),
     ?assertException(error,_,ba_device_summary:validate(V#{<<"now">> := binary:copy(<<"a">>,20000)})),
     D=fun(N) -> #{name => N,id => N} end,
     R=swarm_session_report:merge([{D(<<"Calm">>),{ok,V#{<<"playback">> := ba_device_summary:playback([],0,1)}}},{D(<<"Bad">>),{ok,V}},

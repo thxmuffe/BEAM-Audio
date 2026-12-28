@@ -9,10 +9,10 @@ with(Consent,Fun) ->
 
 start(Consent) ->
     Dir=os:getenv("BA_STATE_DIR"),os:unsetenv("BA_STATE_DIR"),
-    {ok,Graph}=ba_local_graph:start_link(),unlink(Graph),
-    {ok,PG}=pg:start_link(ba_permission_pg),unlink(PG),
-    {ok,Config}=ba_device_config:start_link(),unlink(Config),
-    ok=ba_device_config:change(Consent,#{}),
+    {ok,Graph}=swarm_local_graph:start_link(),unlink(Graph),
+    {ok,PG}=pg:start_link(swarm_permission_pg),unlink(PG),
+    {ok,Config}=swarm_device_config:start_link(),unlink(Config),
+    ok=swarm_device_config:change(Consent,#{}),
     {Dir,[Config,PG,Graph]}.
 
 stop({Dir,Pids}) ->

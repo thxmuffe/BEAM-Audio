@@ -17,21 +17,21 @@ sums_every_devices_receiving_counters_test() ->
 config_rewrite_puts_runtime_keys_in_the_runtime_map_test() ->
     Path=filename:join(["/tmp","ba_config_set_"++integer_to_list(erlang:unique_integer([positive]))]),
     ok=file:write_file(Path,"{muted,true}.\n{runtime,#{keep => 1}}.\n"),
-    ok=ba_settings:rewrite(Path,<<"audio_packet_wait_experiment">>,true),
-    ok=ba_settings:rewrite(Path,<<"debug">>,true),
+    ok=swarm_settings:rewrite(Path,<<"audio_packet_wait_experiment">>,true),
+    ok=swarm_settings:rewrite(Path,<<"debug">>,true),
     {ok,Terms}=file:consult(Path),
     ?assertEqual({runtime,#{keep => 1,audio_packet_wait_experiment => true}},lists:keyfind(runtime,1,Terms)),
     ?assertEqual({debug,true},lists:keyfind(debug,1,Terms)),
     ?assertEqual({muted,true},lists:keyfind(muted,1,Terms)),
-    ?assertEqual({error,debug_must_be_true_or_false},ba_settings:rewrite(Path,<<"debug">>,1)),
-    ?assertEqual({error,invalid_setting_name},ba_settings:rewrite(Path,<<"Bad Name">>,true)),
+    ?assertEqual({error,debug_must_be_true_or_false},swarm_settings:rewrite(Path,<<"debug">>,1)),
+    ?assertEqual({error,invalid_setting_name},swarm_settings:rewrite(Path,<<"Bad Name">>,true)),
     file:delete(Path).
 
 unknown_setting_stays_binary_test() ->
     Name= <<"custom_", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
     Path=filename:join("/tmp","ba_config_"++binary_to_list(Name)),
     try
-        ok=ba_settings:rewrite(Path,Name,42),
-        ?assertMatch({ok,#{key := Name,value := 42}},ba_settings:lookup_file(Path,Name)),
+        ok=swarm_settings:rewrite(Path,Name,42),
+        ?assertMatch({ok,#{key := Name,value := 42}},swarm_settings:lookup_file(Path,Name)),
         ?assertError(badarg,binary_to_existing_atom(Name))
     after file:delete(Path) end.

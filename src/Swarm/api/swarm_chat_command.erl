@@ -7,9 +7,9 @@
 submit(Text) ->
     case string:trim(Text,leading) of
         <<"/",_/binary>> ->
-            case (ba_settings:component(chat_commands)):command(Text) of
-                unhandled -> ba_chat:send(Text);
+            case (swarm_settings:component(chat_commands)):command(Text) of
+                unhandled -> swarm_chat:send(Text);
                 Result -> Result
             end;
-        _ -> ba_chat:send(Text)
+        _ -> swarm_chat:send(Text)
     end.

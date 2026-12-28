@@ -25,7 +25,7 @@
 
 max_ms() -> ?LIMIT_MS.
 
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 -type kind() :: devices | monitor | monitor_graph.
 -spec decode_kind(binary()) -> kind().
 decode_kind(<<"devices">>) -> devices;
@@ -36,15 +36,15 @@ decode_kind(<<"monitor_graph">>) -> monitor_graph.
 collect(Kind,Idle,Max) -> collect(Kind,Idle,Max,infinity).
 -spec collect(kind(),pos_integer(),pos_integer(),pos_integer() | infinity) -> {ok,list()}.
 collect(Kind,Idle,Max,Limit) when is_integer(Idle),Idle>0,is_integer(Max),Max>0,Max=< ?LIMIT_MS ->
-    ba_collection_limits:run(collection,fun() ->
+    swarm_collection_limits:run(collection,fun() ->
         Value=local_value(Kind),
-        Server=ba_session_scope:ref(?MODULE),Token=make_ref(),
+        Server=swarm_session_scope:ref(?MODULE),Token=make_ref(),
         try gen_server:call(Server,{collect,Kind,Value,Idle,Max,Limit,Token},Max+2000)
         catch exit:Reason -> gen_server:cast(Server,{cancel,Token}),exit(Reason) end
     end).
 %% What the newest running graph and device collections have heard so far; a
 %% collection keeps no state once it has finished.
-partial() -> gen_server:call(ba_session_scope:ref(?MODULE),partial).
+partial() -> gen_server:call(swarm_session_scope:ref(?MODULE),partial).
 %% Answer a question everybody got: at a random moment, so that the answers of a
 %% large Session do not arrive in one burst. Nobody knows its size; the Devices
 %% whose messages came by give an estimate.
@@ -63,7 +63,7 @@ spread(Kind,Devices,Left) ->
     max(0,min(Left div 2,Devices*Packets*1000 div ?ANSWERS_PER_S)).
 
 answer_after(Delay,Author,Id,Kind,Expires) ->
-    _=ba_session_scope:spawn(fun() ->
+    _=swarm_session_scope:spawn(fun() ->
         timer:sleep(Delay()),
         try
             Value=local_value(Kind),
@@ -79,24 +79,24 @@ send_answer(To,monitor_graph,Id,Snapshot,Expires) ->
     case length(Blocks)=< ?GRAPH_BLOCKS of
         true ->
             Last=length(Blocks)-1,
-            [ba_gossip:observe(To,<<"collect_answer:",Id/binary,":",(integer_to_binary(N))/binary>>,
+            [swarm_gossip:observe(To,<<"collect_answer:",Id/binary,":",(integer_to_binary(N))/binary>>,
                 #{<<"expires_ms">> => Expires,<<"data">> => Data,<<"more">> => N<Last})
                 || {N,Data} <- lists:zip(lists:seq(0,Last),Blocks)],ok;
         false -> ok
     end;
 send_answer(To,_,Id,Value,Expires) ->
-    ba_gossip:observe(To,<<"collect_answer:",Id/binary>>,Value#{<<"expires_ms">> => Expires}).
+    swarm_gossip:observe(To,<<"collect_answer:",Id/binary>>,Value#{<<"expires_ms">> => Expires}).
 
 split(Bin) when byte_size(Bin)=< ?GRAPH_BLOCK -> [Bin];
 split(<<Block:?GRAPH_BLOCK/binary,Rest/binary>>) -> [Block|split(Rest)].
 
 %% Device lists need no application capabilities.
-local_value(devices) -> #{<<"name">> => ba_device_label:own()};
+local_value(devices) -> #{<<"name">> => swarm_device_label:own()};
 local_value(Kind) -> (reports()):answer(Kind).
-reports() -> ba_settings:component(session_reports).
+reports() -> swarm_settings:component(session_reports).
 
-answer(Author,Id,Value) -> gen_server:cast(ba_session_scope:ref(?MODULE),{answer,Author,Id,Value}).
-graph_block(Author,Id,N,Value) -> gen_server:cast(ba_session_scope:ref(?MODULE),{graph_block,Author,Id,N,Value}).
+answer(Author,Id,Value) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{answer,Author,Id,Value}).
+graph_block(Author,Id,N,Value) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{graph_block,Author,Id,N,Value}).
 valid_request(#{<<"kind">> := Kind,<<"expires_ms">> := End}=V)
         when map_size(V)=:=2,is_integer(End),End>0 ->
     _=decode_kind(Kind),ok.
@@ -115,8 +115,8 @@ valid_answer(#{<<"name">> := Name,<<"expires_ms">> := End}=V)
 init([]) -> {ok,#{}}.
 handle_call({collect,Kind,Value,Idle,MaxMs,Limit,Token},From,S)
         when Kind=:= devices; Kind=:= monitor; Kind=:= monitor_graph ->
-    Id=ba_hex:random(16),
-    Self=ba_authentication:device_id(),
+    Id=swarm_hex:random(16),
+    Self=swarm_authentication:device_id(),
     Now=erlang:monotonic_time(millisecond),
     Expires=erlang:system_time(millisecond)+MaxMs,
     %% Graph blocks can arrive in bursts under load; use the full existing
@@ -128,7 +128,7 @@ handle_call({collect,Kind,Value,Idle,MaxMs,Limit,Token},From,S)
     First=case Kind of monitor_graph -> MaxMs;_ -> min(max(Idle,?FIRST_MS),MaxMs) end,
     Timer=erlang:start_timer(First,self(),{idle,Id}),
     Max=erlang:start_timer(MaxMs,self(),{deadline,Id}),
-    ba_gossip:observe(session,<<"collect_request:",Id/binary>>,#{<<"kind">> => atom_to_binary(Kind),<<"expires_ms">> => Expires}),
+    swarm_gossip:observe(session,<<"collect_request:",Id/binary>>,#{<<"kind">> => atom_to_binary(Kind),<<"expires_ms">> => Expires}),
     {noreply,S#{Id => #{from => From,token => Token,monitor => monitor(process,element(1,From)),kind => Kind,limit => Limit,rows => #{Self => row(Self,Value)},blocks => #{},
                          timer => Timer,max => Max,idle => Wait,deadline => Now+MaxMs,expires => Expires}}};
 handle_call(partial,_,S) ->

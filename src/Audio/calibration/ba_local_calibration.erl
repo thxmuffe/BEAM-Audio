@@ -22,12 +22,12 @@ start() -> start(collect).
 start(Delivery) ->
     maybe
         ok ?= available(),
-        ok ?= case ba_device_config:calibration_role() of
+        ok ?= case swarm_device_config:calibration_role() of
             measure -> permissions(Delivery);
             _ -> {error,<<"Local measurement requires calibration and microphone access.">>}
         end,
         {ok,Engine} ?= ba_audio_engine:ensure(),
-        Id=ba_hex:random(8),
+        Id=swarm_hex:random(8),
         case ba_audio_sup:start_analysis(Id,?MODULE,[Engine,Id,Delivery]) of
             {ok,_} -> {ok,#{id => Id}};
             {error,{already_started,_}} -> {error,<<"Local calibration is already running.">>};
@@ -37,7 +37,7 @@ start(Delivery) ->
     end.
 
 available() ->
-    case {os:type(),ba_settings:env("BA_PLATFORM")} of
+    case {os:type(),swarm_settings:env("BA_PLATFORM")} of
         {{unix,darwin},Platform} when Platform=/="ios" ->
             case filelib:is_regular(ba_synth:executable()) andalso filelib:is_regular(ba_analysis:executable()) of
                 true -> ok;
@@ -47,13 +47,13 @@ available() ->
     end.
 
 permissions(collect) ->
-    case lists:all(fun ba_device_permission:allowed/1,?PERMISSIONS) of
+    case lists:all(fun swarm_device_permission:allowed/1,?PERMISSIONS) of
         true -> ok;
         false -> {error,<<"Allow both speaker and microphone calibration on this Device.">>}
     end;
 permissions(_) ->
     %% Ask for both resources together. Approval never starts sound by itself.
-    case [Reason || Key <- ?PERMISSIONS, {error,Reason} <- [ba_requests:approve(Key,<<"local">>)]] of
+    case [Reason || Key <- ?PERMISSIONS, {error,Reason} <- [swarm_requests:approve(Key,<<"local">>)]] of
         [] -> ok;
         [waiting_for_approval] -> {error,waiting_for_approval};
         [waiting_for_approval,waiting_for_approval] -> {error,waiting_for_approval};
@@ -62,7 +62,7 @@ permissions(_) ->
 
 -spec start_link(pid(),binary(),delivery()) -> gen_server:start_ret().
 start_link(Engine,Id,Notify) ->
-    gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,{Engine,Id,Notify},[]).
+    gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,{Engine,Id,Notify},[]).
 
 init({Engine,Id,Notify}) ->
     process_flag(trap_exit,true),
@@ -74,7 +74,7 @@ init({Engine,Id,Notify}) ->
     {ok,#{engine => Engine,dir => Dir,notify => Notify,waiting => []},{continue,open}}.
 
 handle_continue(open,#{engine := Engine}=S) ->
-    case [ba_device_permission:enter(K) || K <- ?PERMISSIONS] of
+    case [swarm_device_permission:enter(K) || K <- ?PERMISSIONS] of
         [{ok,_},{ok,_}] ->
             %% macOS may still be asking for permission. Never block the supervisor.
             notify(S,opening),
@@ -141,14 +141,14 @@ save(#{pairs := Pairs,clipped := Clipped}=Result) ->
     case Clipped=:=0 andalso lists:any(fun(#{detected := D}) -> D end,Pairs) of
         false -> {ok,Result#{saved => false}};
         true ->
-            Id=ba_authentication:device_id(),
+            Id=swarm_authentication:device_id(),
             Now=calendar:system_time_to_rfc3339(erlang:system_time(millisecond),[{unit,millisecond},{offset,"Z"}]),
-            Snapshot=Result#{version => 1,device => Id,device_name => ba_device_label:local(Id),
+            Snapshot=Result#{version => 1,device => Id,device_name => swarm_device_label:local(Id),
                               measured_at => list_to_binary(Now)},
             Path=filename:join([os:getenv("HOME"),".beamaudio","calibration.json"]),
             maybe
                 ok ?= filelib:ensure_dir(Path),
-                ok ?= ba_device_store:replace_json(Path,Snapshot),
+                ok ?= swarm_device_store:replace_json(Path,Snapshot),
                 {ok,Snapshot#{saved => true}}
             else
                 {error,Reason} -> {error,iolist_to_binary(["Cannot save calibration. ",file:format_error(Reason)])}

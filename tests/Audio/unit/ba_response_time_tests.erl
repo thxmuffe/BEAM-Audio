@@ -2,19 +2,19 @@
 -include_lib("eunit/include/eunit.hrl").
 
 core_only_keeps_manual_control_test() ->
-    ?assertEqual(undefined,ba_response_setting:controller()),
-    ?assertNot(ba_response_setting:writer(<<"device">>,#{<<"device">> => [<<"grant">>]})),
+    ?assertEqual(undefined,swarm_response_setting:controller()),
+    ?assertNot(swarm_response_setting:writer(<<"device">>,#{<<"device">> => [<<"grant">>]})),
     with_state(fun(S) ->
         {noreply,Next}=report_ms(<<"listener">>,1,2000,now_ms(),S),
         ?assertMatch(#{requested := undefined,analysis := undefined,offset_ms := 1500},Next)
     end).
 
 response_time_limit_test() ->
-    ?assertEqual(ok,ba_response_setting:valid(10000)),
-    ?assertEqual({error,invalid_response_time},ba_response_setting:valid(10001)),
-    [?assertEqual(ok,ba_response_setting:valid_selection(Mode)) || Mode <- [<<"fast">>,<<"automatic">>,<<"safe">>,<<"automatic-4">>,<<"automatic+4">>,0,150,3000,10000]],
-    [?assertEqual({error,invalid_response_time},ba_response_setting:valid_selection(Wrong)) || Wrong <- [<<"slow">>,<<"automatic+5">>,<<"automatic2">>]],
-    ?assertEqual({error,invalid_response_time},ba_response_setting:valid_margin(75)).
+    ?assertEqual(ok,swarm_response_setting:valid(10000)),
+    ?assertEqual({error,invalid_response_time},swarm_response_setting:valid(10001)),
+    [?assertEqual(ok,swarm_response_setting:valid_selection(Mode)) || Mode <- [<<"fast">>,<<"automatic">>,<<"safe">>,<<"automatic-4">>,<<"automatic+4">>,0,150,3000,10000]],
+    [?assertEqual({error,invalid_response_time},swarm_response_setting:valid_selection(Wrong)) || Wrong <- [<<"slow">>,<<"automatic+5">>,<<"automatic2">>]],
+    ?assertEqual({error,invalid_response_time},swarm_response_setting:valid_margin(75)).
 
 %% Fast halves Automatic's margin and may fall to 50 ms, Safe doubles it and stays at 200 ms or more;
 %% no mode exceeds the limit.
@@ -32,47 +32,47 @@ fast_and_safe_scale_automatics_margin_and_floor_test() ->
 
 %% Every step towards safe gives a longer Response time, on a quick network too.
 each_step_is_slower_test() ->
-    Margins=[ba_response_setting:margin_percent({automatic,N}) || N <- lists:seq(-4,4)],
+    Margins=[swarm_response_setting:margin_percent({automatic,N}) || N <- lists:seq(-4,4)],
     ?assertEqual([6,13,25,50,100,200,400,800,1600],Margins),
     [?assertEqual(lists:usort(Times),Times) || Ms <- [5,60,300],Times <- [[ba_response_time:target(ns(Ms),P) || P <- Margins]]].
 
 %% Choosing Fast or Safe keeps the Response time in force and writes its margin; Automatic writes none.
 fast_and_safe_selections_write_the_margin_test() ->
     graph(),
-    true=register(ba_gossip,self()),
+    true=register(swarm_gossip,self()),
     try
         [begin
             S=#{state => authorized,id => <<"writer">>,session => binary:copy(<<"A">>,32),held => [<<"grant">>],
                 settings => #{<<"response_setting">> => {1,#{<<"response_ms">> => 350,<<"automatic">> => false}}}},
-            {ok,Next}=ba_response_setting:select(#{<<"selection">> => Mode},S),
-            {350,true,Revision,true}=ba_response_setting:setting(Next),
-            ?assertMatch({_,_,Percent},ba_response_setting:control(Next)),
+            {ok,Next}=swarm_response_setting:select(#{<<"selection">> => Mode},S),
+            {350,true,Revision,true}=swarm_response_setting:setting(Next),
+            ?assertMatch({_,_,Percent},swarm_response_setting:control(Next)),
             receive {'$gen_cast',{make,session,<<"response_setting">>,#{<<"response_ms">> := 350,<<"automatic">> := true}=Body,Revision}} ->
                 ?assertEqual(Percent=/=100,is_map_key(<<"margin">>,Body)),
                 ?assertEqual(Percent,maps:get(<<"margin">>,Body,100))
             after 100 -> error({setting_not_written,Mode}) end,
-            {ok,Repeated}=ba_response_setting:select(#{<<"selection">> => Mode},Next),
-            {350,true,NewRevision,true}=ba_response_setting:setting(Repeated),
+            {ok,Repeated}=swarm_response_setting:select(#{<<"selection">> => Mode},Next),
+            {350,true,NewRevision,true}=swarm_response_setting:setting(Repeated),
             ?assert(NewRevision>Revision),
             receive {'$gen_cast',{make,session,<<"response_setting">>,#{<<"response_ms">> := 350,<<"automatic">> := true},NewRevision}} -> ok
             after 100 -> error({repeated_selection_not_written,Mode}) end
         end || {Mode,Percent} <- [{<<"fast">>,50},{<<"safe">>,200},{<<"automatic">>,100},{<<"automatic-3">>,13},{<<"automatic+2">>,400}]]
-    after unregister(ba_gossip),ungraph() end.
+    after unregister(swarm_gossip),ungraph() end.
 
 %% The on_air right is enough to set the Response time; without a right nothing is written.
 on_air_sets_the_response_time_itself_test() ->
     graph(),
-    true=register(ba_gossip,self()),
+    true=register(swarm_gossip,self()),
     try
         S=#{state => authorized,id => <<"mac">>,session => binary:copy(<<"A">>,32),held => [<<"on_air">>],settings => #{}},
-        {ok,Next}=ba_response_setting:select(#{<<"selection">> => <<"safe">>},S),
-        ?assertMatch({{1500,true,_,true},false,200},ba_response_setting:control(Next)),
+        {ok,Next}=swarm_response_setting:select(#{<<"selection">> => <<"safe">>},S),
+        ?assertMatch({{1500,true,_,true},false,200},swarm_response_setting:control(Next)),
         receive {'$gen_cast',{make,session,<<"response_setting">>,#{<<"margin">> := 200},_}} -> ok
         after 100 -> error(setting_not_written) end,
         None=S#{held := [<<"ban">>]},
-        ?assertEqual({{error,forbidden},None},ba_response_setting:select(#{<<"selection">> => <<"safe">>},None)),
+        ?assertEqual({{error,forbidden},None},swarm_response_setting:select(#{<<"selection">> => <<"safe">>},None)),
         receive {'$gen_cast',_} -> error(written_without_a_right) after 0 -> ok end
-    after unregister(ba_gossip),ungraph() end.
+    after unregister(swarm_gossip),ungraph() end.
 
 %% Each Device counts once, with its newest batch; batches weigh by their size.
 each_device_counts_once_with_its_newest_batch_test() ->
@@ -102,7 +102,7 @@ own_timing_is_this_devices_fresh_delay_test() ->
     end).
 
 fast_filters_a_single_slow_batch_before_gossip_test() ->
-    true=register(ba_delay_watch,self()),
+    true=register(swarm_delay_watch,self()),
     try with_state(fun(S) ->
         Fast=S#{margin := 50,offset_ms := 60},
         A=local_report_ms(250,10,Fast),
@@ -113,37 +113,37 @@ fast_filters_a_single_slow_batch_before_gossip_test() ->
         _=local_report_ms(250,300,D),
         receive {'$gen_cast',{report,250,Sum}} -> ?assertEqual(ns(250*300),Sum)
         after 0 -> error(sustained_delay_ignored) end
-    end) after unregister(ba_delay_watch) end.
+    end) after unregister(swarm_delay_watch) end.
 
 %% The page gets each new measurement once: a listener's, and the slowest of a summary.
 each_new_measurement_is_shown_once_test() ->
     graph(),
-    Groups=case pg:start_link(ba_published_state) of {ok,P} -> unlink(P),P;_ -> undefined end,
-    _=ba_published_state:subscribe(ba_delay_view),
+    Groups=case pg:start_link(swarm_published_state) of {ok,P} -> unlink(P),P;_ -> undefined end,
+    _=swarm_published_state:subscribe(ba_delay_view),
     try with_state(fun(S) ->
         Now=now_ms(),
         {noreply,One}=report_ms(<<"one">>,10,75,Now,S),
         {noreply,Same}=report_ms(<<"one">>,10,75,Now,One),
-        {noreply,_}=ba_response_time:handle_cast({folded,<<"child">>,ba_fold:merge([ba_fold:batch(1,ns(800),Now),ba_fold:batch(1,ns(300),Now)])},Same),
+        {noreply,_}=ba_response_time:handle_cast({folded,<<"child">>,swarm_fold:merge([swarm_fold:batch(1,ns(800),Now),swarm_fold:batch(1,ns(300),Now)])},Same),
         Shown=fun() -> receive {published_state,_,ba_delay_view,Ms} -> Ms after 0 -> none end end,
         ?assertEqual([75.0,800.0,none],[Shown(),Shown(),Shown()])
-    end) after ba_published_state:unsubscribe(ba_delay_view),[gen_server:stop(Groups) || is_pid(Groups)],ungraph() end.
+    end) after swarm_published_state:unsubscribe(ba_delay_view),[gen_server:stop(Groups) || is_pid(Groups)],ungraph() end.
 
 %% A listener says its latest delay as soon as the parameter changes, without measuring again.
 a_listener_shares_its_latest_delay_on_a_step_test() ->
-    true=register(ba_delay_watch,self()),
+    true=register(swarm_delay_watch,self()),
     try with_state(fun(S) ->
         Quiet=local_report_ms(10,100,S#{writer := false,offset_ms := 500}),
         {noreply,_}=ba_response_time:handle_cast({setting,{500,true,1,true},false,50},Quiet#{active := [one]}),
         Sum=ns(1000),
         receive {'$gen_cast',{report,10,Sum}} -> ok after 0 -> error(latest_delay_not_shared) end
-    end) after unregister(ba_delay_watch) end.
+    end) after unregister(swarm_delay_watch) end.
 
 %% A Device asks for a higher setting when its delay plus the margin is
 %% above the Response time in force. The same cry is not repeated until the delay changes
 %% by 25 ms or 6 s pass.
 a_cry_for_help_is_sent_once_and_repeated_only_on_change_or_refresh_test() ->
-    true=register(ba_delay_watch,self()),
+    true=register(swarm_delay_watch,self()),
     try with_state(fun(S0) ->
         S=S0#{offset_ms := 150},
         A=local_report_ms(10,100,S),
@@ -155,28 +155,28 @@ a_cry_for_help_is_sent_once_and_repeated_only_on_change_or_refresh_test() ->
         {Mean,_,N}=maps:get(last_sent,C),
         _=local_report_ms(10,140,C#{last_sent := {Mean,erlang:monotonic_time(millisecond)-6000,N}}),
         receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(refresh_not_sent) end
-    end) after unregister(ba_delay_watch) end.
+    end) after unregister(swarm_delay_watch) end.
 
 %% With a Watch the cry goes up the neighbour it came through, once, merged with what is below it.
 the_writer_counts_the_listeners_below_a_neighbour_test() ->
     with_state(fun(S) ->
         Now=erlang:system_time(millisecond),
-        {noreply,Next}=ba_response_time:handle_cast({folded,<<"child">>,ba_fold:merge([ba_fold:batch(1,ns(800),Now),ba_fold:batch(1,ns(300),Now)])},S),
+        {noreply,Next}=ba_response_time:handle_cast({folded,<<"child">>,swarm_fold:merge([swarm_fold:batch(1,ns(800),Now),swarm_fold:batch(1,ns(300),Now)])},S),
         Obs=maps:get(observations,Next),
-        ?assertEqual(2,ba_observations:listeners(Obs)),
-        {Slowest,_}=ba_observations:slowest(Obs,Now-1000),
+        ?assertEqual(2,swarm_observations:listeners(Obs)),
+        {Slowest,_}=swarm_observations:slowest(Obs,Now-1000),
         ?assert(Slowest>=ns(800)),
         %% Its path closing removes it.
         {noreply,Gone}=ba_response_time:handle_cast({forget_peer,<<"child">>},Next),
-        ?assertEqual(0,ba_observations:listeners(maps:get(observations,Gone)))
+        ?assertEqual(0,swarm_observations:listeners(maps:get(observations,Gone)))
     end).
 
 %% The writer says in one record what the listeners add up to, once, and again only when it changes.
 the_writer_publishes_what_the_listeners_add_up_to_test() ->
-    true=register(ba_gossip,self()),
+    true=register(swarm_gossip,self()),
     try with_state(fun(S0) ->
         Now=erlang:system_time(millisecond),
-        {noreply,S}=ba_response_time:handle_cast({folded,<<"child">>,ba_fold:merge([ba_fold:batch(1,ns(800),Now),ba_fold:batch(1,ns(300),Now)])},S0),
+        {noreply,S}=ba_response_time:handle_cast({folded,<<"child">>,swarm_fold:merge([swarm_fold:batch(1,ns(800),Now),swarm_fold:batch(1,ns(300),Now)])},S0),
         A=ba_response_time:publish_delays(S),
         receive {'$gen_cast',{make,session,<<"delays">>,#{<<"listeners">> := 2,<<"slowest">> := Slowest}}} -> ?assert(Slowest>=800)
         after 100 -> error(no_delays) end,
@@ -186,10 +186,10 @@ the_writer_publishes_what_the_listeners_add_up_to_test() ->
         %% Only the writer says it.
         _=ba_response_time:publish_delays(S#{writer := false}),
         receive {'$gen_cast',{make,session,<<"delays">>,_}} -> error(not_the_writer) after 0 -> ok end
-    end) after unregister(ba_gossip) end.
+    end) after unregister(swarm_gossip) end.
 
 a_delay_below_the_setting_stays_quiet_test() ->
-    true=register(ba_delay_watch,self()),
+    true=register(swarm_delay_watch,self()),
     try with_state(fun(S0) ->
         S=S0#{offset_ms := 600},
         Quiet=local_report_ms(1,100,S),
@@ -197,10 +197,10 @@ a_delay_below_the_setting_stays_quiet_test() ->
         ?assertNot(is_map_key(last_sent,Quiet)),
         _=local_report_ms(1,800,Quiet),
         receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(cry_for_help_missing) end
-    end) after unregister(ba_delay_watch) end.
+    end) after unregister(swarm_delay_watch) end.
 
 healthy_listener_reports_during_calibration_then_returns_to_quiet_test() ->
-    true=register(ba_delay_watch,self()),
+    true=register(swarm_delay_watch,self()),
     try with_state(fun(S0) ->
         S=S0#{writer := false,offset_ms := 500,calibration_until => erlang:monotonic_time(millisecond)+16000},
         ExpectedSum=ns(10*75),
@@ -215,23 +215,23 @@ healthy_listener_reports_during_calibration_then_returns_to_quiet_test() ->
         _=local_report_ms(10,75,C#{calibration_until := erlang:monotonic_time(millisecond)-1,
             last_sent := {Mean,erlang:monotonic_time(millisecond)-7000,N}}),
         receive {'$gen_cast',{report,_,_}} -> error(healthy_report_after_calibration) after 0 -> ok end
-    end) after unregister(ba_delay_watch) end.
+    end) after unregister(swarm_delay_watch) end.
 
 %% The choice itself keeps the Response time in force; the calculated value follows.
 automatic_selection_always_writes_a_fresh_revision_at_the_response_time_in_force_test() ->
     graph(),
-    true=register(ba_gossip,self()),
+    true=register(swarm_gossip,self()),
     try
-        ?assertEqual(true,maps:get(news,ba_gossip_record:topic(<<"response_setting">>))),
+        ?assertEqual(true,maps:get(news,swarm_gossip_record:topic(<<"response_setting">>))),
         [begin
             S=#{state => authorized,id => <<"writer">>,session => binary:copy(<<"A">>,32),held => [<<"grant">>],
                 settings => #{<<"response_setting">> => {1,#{<<"response_ms">> => Ms,<<"automatic">> => Auto}}}},
-            {ok,Next}=ba_response_setting:select(#{<<"selection">> => <<"automatic">>},S),
-            ?assertMatch({Ms,true,_,true},ba_response_setting:setting(Next)),
+            {ok,Next}=swarm_response_setting:select(#{<<"selection">> => <<"automatic">>},S),
+            ?assertMatch({Ms,true,_,true},swarm_response_setting:setting(Next)),
             receive {'$gen_cast',{make,session,<<"response_setting">>,#{<<"response_ms">> := Ms,<<"automatic">> := true},_}} -> ok
             after 100 -> error(automatic_was_not_recalibrated) end
         end || {Ms,Auto} <- [{350,false},{1500,true},{400,true}]]
-    after unregister(ba_gossip),ungraph() end.
+    after unregister(swarm_gossip),ungraph() end.
 
 %% The delays are kept through every change; an adjustment does not start another one.
 delays_are_kept_through_changes_test() ->
@@ -239,13 +239,13 @@ delays_are_kept_through_changes_test() ->
         {noreply,First}=report_ms(<<"listener">>,10,75,now_ms(),S0#{offset_ms := 350,warming := false}),
         [begin
             {noreply,Next}=ba_response_time:handle_cast({setting,{Ms,true,Rev,true},true,Percent},First),
-            ?assertEqual([<<"listener">>],ba_observations:authors(maps:get(observations,Next))),
+            ?assertEqual([<<"listener">>],swarm_observations:authors(maps:get(observations,Next))),
             ?assertEqual(Selected,maps:get(following,Next)=:=gathering)
         end || {Ms,Rev,Percent,Selected} <- [{480,1,100,false},{350,1,100,true},{480,1,50,true}]]
     end) end).
 
 excess_is_strict_and_fixed_is_silent_test() ->
-    true=register(ba_delay_watch,self()),
+    true=register(swarm_delay_watch,self()),
     try with_state(fun(S0) ->
         S=S0#{writer := false,offset_ms := 1000},
         Fixed=S#{automatic := false,calibration_until => erlang:monotonic_time(millisecond)+1000},
@@ -254,7 +254,7 @@ excess_is_strict_and_fixed_is_silent_test() ->
         receive {'$gen_cast',{report,_,_}} -> error(unexpected_report) after 0 -> ok end,
         local_report_ms(1,149,S),
         receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(no_excess) end
-    end) after unregister(ba_delay_watch) end.
+    end) after unregister(swarm_delay_watch) end.
 
 now_ms() -> erlang:system_time(millisecond).
 
@@ -311,10 +311,10 @@ receiver_exit_stops_automatic_adjustment_test() ->
 
 %% The setting is a Session record (PLAN 4d); no record yet means the default.
 unchanged_response_writes_no_new_record_test() ->
-    Default=ba_response_setting:default(),
+    Default=swarm_response_setting:default(),
     [begin
         S=#{state => authorized,id => <<"device">>,session => binary:copy(<<"A">>,32),held => Held,settings => #{}},
-        ?assertEqual({reply,ok,S},ba_session:handle_call({response_time,#{<<"response_ms">> => Default}},undefined,S))
+        ?assertEqual({reply,ok,S},swarm_session:handle_call({response_time,#{<<"response_ms">> => Default}},undefined,S))
     end || Held <- [[<<"grant">>],[]]].
 
 app_response_time_acknowledges_without_a_session_snapshot_test() ->
@@ -324,7 +324,7 @@ app_response_time_acknowledges_without_a_session_snapshot_test() ->
                 gen_server:reply(From,ok)
         end
     end),
-    true=register(ba_session,Session),
+    true=register(swarm_session,Session),
     try
         ?assertEqual(#{<<"error">> => null,<<"request_id">> => <<"offset-test">>},
             swarm_device_api:request(#{<<"method">> => <<"offset">>,<<"offset_ms">> => <<"automatic">>,
@@ -340,12 +340,12 @@ report_ms(Author,Count,MeanMs,Rev,S) ->
     Sum=ns(Count*MeanMs),
     ba_response_time:handle_cast({reported,Author,#{<<"count">> => Count,<<"sum_ns">> => Sum,<<"revision">> => Rev}},S).
 with_membership(F) ->
-    true=register(ba_session,self()),
-    try F() after unregister(ba_session) end.
+    true=register(swarm_session,self()),
+    try F() after unregister(swarm_session) end.
 
 with_state(F) ->
     Table=ets:new(ba_response_time,[named_table]),
-    try F(#{observations => ba_observations:new(infinity),writer => true,requested => undefined,
+    try F(#{observations => swarm_observations:new(infinity),writer => true,requested => undefined,
         warming => true,following => undefined,analysis => undefined,revision => 0,
         playback_states => #{<<"peer">> => #{playing => true,failed => false,revision => 0}},settle_until => 0,
         offset_ms => 1500,automatic => true,margin => 100,ready => true,trickle => undefined,timer => undefined,
@@ -363,8 +363,8 @@ output_correction_need_test() ->
 
 %% The Session publishes its setting through the Device's local graph.
 graph() ->
-    case whereis(ba_local_graph) of
-        undefined -> {ok,P}=ba_local_graph:start_link(),unlink(P),put(started_graph,P);
+    case whereis(swarm_local_graph) of
+        undefined -> {ok,P}=swarm_local_graph:start_link(),unlink(P),put(started_graph,P);
         _ -> ok
     end.
 ungraph() ->

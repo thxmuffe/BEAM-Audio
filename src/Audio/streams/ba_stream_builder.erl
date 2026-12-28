@@ -2,7 +2,7 @@
 %% both sides, and decides nothing (ba_stream_routing decides).
 %%
 %% Stream setup is a direct exchange between the two Devices, never gossip
-%% (ba_gossip:direct/3; ba_stream_format): the listener sends `listen:<source>`
+%% (swarm_gossip:direct/3; ba_stream_format): the listener sends `listen:<source>`
 %% to the Device it connects to (its attempt and engine endpoint), that Device
 %% answers `stream:<source>` (the attempt it answers, the wrapped stream key and
 %% its endpoint, or why it refused or closed). The answering Device feeds the
@@ -145,11 +145,11 @@ refuse({Peer,Key},Attempt,Reason) ->
 
 %% A provider's worker stopped: the listener hears "closed".
 provider_down(Key,R,Reason,S) ->
-    logger:notice("Native provider exited: ~p",[ba_diagnostics:reason(Reason)]),
+    logger:notice("Native provider exited: ~p",[swarm_diagnostics:reason(Reason)]),
     refuse(Key,maps:get(attempt,R),closed),
     Removed = S#{providers := maps:remove(Key,maps:get(providers,S)),
                  closed => (maps:get(closed,S,#{}))#{Key => maps:get(attempt,R)}},
-    case Reason of normal -> Removed;_ -> ba_diagnostics:count(Reason,Removed) end.
+    case Reason of normal -> Removed;_ -> swarm_diagnostics:count(Reason,Removed) end.
 
 %% ---- Listening --------------------------------------------------------------------
 %% The endpoint for the current attempt, sent now and again until answered.
@@ -206,7 +206,7 @@ answered(Peer,Key,V,#{subscriptions := Subs}=S) ->
                 _ -> gen_server:cast(maps:get(media,R),{signal,ba_stream_format:stream(V)}),{ok,put_sub(Id,R#{answer => V},S)}
             end;
         %% An answer to an attempt that already ended.
-        [] -> {ok,ba_diagnostics:count(stale_media_signal,S)}
+        [] -> {ok,swarm_diagnostics:count(stale_media_signal,S)}
     end.
 
 %% The playing connection opened: it plays if it is meant to.
@@ -217,9 +217,9 @@ opened(Id,R,S) ->
 
 %% A subscriber says whether the publication it opened was kept: the stream
 %% opened, or it timed out or stopped without the publisher closing it
-%% (ba_gossip; a publication that lapsed loses its offer in the host).
+%% (swarm_gossip; a publication that lapsed loses its offer in the host).
 kept(#{intent := #{device := Peer,source_key := Key}},Kept) ->
-    ba_gossip:kept(Peer,<<"publication:",Key/binary>>,Kept).
+    swarm_gossip:kept(Peer,<<"publication:",Key/binary>>,Kept).
 
 %% ---- Media workers and output ----------------------------------------------------
 %% A media worker on the engine; without a Session runtime there is none.
@@ -240,7 +240,7 @@ open_primary(Id,R,S) ->
 
 open_path(Id,Peer,R,S) ->
     Path=(maps:without([monitor,listen,answer,resend_at,error,mix_ready],R))#{
-        upstream => Peer,attempt => ba_hex:random(16),initially_held => true},
+        upstream => Peer,attempt => swarm_hex:random(16),initially_held => true},
     ba_stream_history:path(open_standby,held_backup,Path,#{}),
     case media(worker(receiver,Peer,Id,Path)) of
         {ok,Pid} ->

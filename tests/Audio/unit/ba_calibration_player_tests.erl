@@ -84,12 +84,12 @@ controller_events_test() ->
 
 %% A Session opened before the application that brings the controller gets it too.
 install_test() ->
-    ok=ba_session_scope:init(),
+    ok=swarm_session_scope:init(),
     Old=application:get_env(ba_device,calibration_controller),
     application:unset_env(ba_device,calibration_controller),
     try
-        ba_session_scope:run(<<"tab1">>,fun() ->
-            {ok,Sup}=supervisor:start_link(ba_session_scope:registration(ba_session_device_sup),?MODULE,<<"tab1">>),
+        swarm_session_scope:run(<<"tab1">>,fun() ->
+            {ok,Sup}=supervisor:start_link(swarm_session_scope:registration(ba_session_device_sup),?MODULE,<<"tab1">>),
             ?assertMatch([{ba_calibration,undefined,_,_}],supervisor:which_children(Sup)),
             ok=ba_calibration:install(?MODULE),
             ?assertMatch([{ba_calibration,Pid,_,_}] when is_pid(Pid),supervisor:which_children(Sup)),
@@ -98,15 +98,15 @@ install_test() ->
         end)
     after
         case Old of {ok,V} -> application:set_env(ba_device,calibration_controller,V);undefined -> application:unset_env(ba_device,calibration_controller) end,
-        ets:delete(ba_session_registry)
+        ets:delete(swarm_session_registry)
     end.
 
 %% The supervisor and the controller of install_test/0.
 init(controller) -> {ok,none};
 init(Scope) ->
-    ok=ba_session_scope:enter(Scope),
+    ok=swarm_session_scope:enter(Scope),
     {ok,{#{},[#{id => ba_calibration,start => {ba_calibration,start_link,[]}}]}}.
-start_link() -> gen_server:start_link(ba_session_scope:registration(ba_calibration),?MODULE,controller,[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(ba_calibration),?MODULE,controller,[]).
 handle_call(started,_,S) -> {reply,ok,S}.
 handle_cast(_,S) -> {noreply,S}.
 

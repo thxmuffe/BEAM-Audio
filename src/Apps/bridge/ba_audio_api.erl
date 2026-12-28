@@ -124,12 +124,12 @@ command(offset,#{<<"ack_only">> := true,<<"offset_ms">> := Offset}) ->
 %% This Device's audio (audio_control is answered above)
 %% Live audio actions next to ON AIR; saved like every Device setting.
 %% Pressing either button takes it over: its choice becomes Ask (owner 2026-11-30).
-command(silence,#{<<"target">> := Target}) -> ba_session:silence(Target);
+command(silence,#{<<"target">> := Target}) -> swarm_session:silence(Target);
 command(microphone_live,#{<<"enabled">> := B}) when is_boolean(B) ->
-    ok=ba_device_config:take_control(microphone,B),ba_settings:put(mic_live,B);
+    ok=swarm_device_config:take_control(microphone,B),swarm_settings:put(mic_live,B);
 command(speaker_mute,#{<<"muted">> := B}) when is_boolean(B) ->
-    ok=ba_device_config:take_control(speaker,not B),
-    ok=ba_settings:put(muted,B);
+    ok=swarm_device_config:take_control(speaker,not B),
+    ok=swarm_settings:put(muted,B);
 command(speakers,_) ->
     {ok,Engine}=ba_audio_engine:ensure(),
     case ba_audio_engine:command(Engine,#{op => audio_devices}) of
@@ -144,25 +144,25 @@ command(playback_step,#{<<"device">> := Peer,<<"direction">> := Direction,<<"inc
 command(policy,#{<<"key">> := K,<<"value">> := V}=R) ->
     Key=named(K,?POLICIES),
     Value=case V of <<"always">> -> always;<<"ask">> -> ask;<<"no">> -> no end,
-    Result=ba_device_config:policy(Key,Value,swarm_device_api:config_options(R)),
+    Result=swarm_device_config:policy(Key,Value,swarm_device_api:config_options(R)),
     %% Always hands the speaker back to the Session: it plays when someone is on air.
-    case {Result,Key,Value} of {ok,speaker,always} -> ok=ba_settings:put(muted,false);_ -> ok end,
+    case {Result,Key,Value} of {ok,speaker,always} -> ok=swarm_settings:put(muted,false);_ -> ok end,
     Result;
 command(capability,#{<<"capability">> := <<"broadcast">>,<<"enabled">> := B}) -> ba_audio_controls:capability(broadcast,B);
 command(capability,#{<<"capability">> := K,<<"enabled">> := B}=R) ->
-    ba_device_config:change(#{named(K,?CAPABILITIES) => B},swarm_device_api:config_options(R));
+    swarm_device_config:change(#{named(K,?CAPABILITIES) => B},swarm_device_api:config_options(R));
 %% This Device's user answers a pending Ask request for one of its own uses.
 command(answer_consent,#{<<"key">> := <<"playback_control">>,<<"id">> := Id,<<"allow">> := Allow}) when is_boolean(Allow) ->
     ba_playback_control:answer(Id,Allow);
 command(answer_consent,#{<<"key">> := <<"config_requests">>,<<"id">> := Id,<<"allow">> := Allow}) when is_boolean(Allow) ->
     swarm_config_request:answer(Id,Allow);
 command(answer_consent,#{<<"key">> := K,<<"allow">> := Allow}=R) when is_boolean(Allow) ->
-    ba_device_config:answer(named(K,?CAPABILITIES),Allow,swarm_device_api:config_options(R));
+    swarm_device_config:answer(named(K,?CAPABILITIES),Allow,swarm_device_api:config_options(R));
 command(audio_lifecycle,#{<<"active">> := Active}) when is_boolean(Active) ->
-    ba_trace:emit(<<"audio_lifecycle_changed">>,#{stage => <<"control">>,value => case Active of true -> 1;false -> 0 end}),
+    swarm_trace:emit(<<"audio_lifecycle_changed">>,#{stage => <<"control">>,value => case Active of true -> 1;false -> 0 end}),
     application:set_env(ba_device,audio_suspended,not Active),
-    [ok=gen_server:call(P,case Active of true -> resume;false -> suspend end) || P <- ba_session_scope:all(ba_stream_host)],
-    ba_published_state:notify(audio_changed);
+    [ok=gen_server:call(P,case Active of true -> resume;false -> suspend end) || P <- swarm_session_scope:all(ba_stream_host)],
+    swarm_published_state:notify(audio_changed);
 command(audio_engine_refresh,R) ->
     case maps:get(<<"broadcast_running">>,R,true) of
         false -> ok=ba_audio_controls:capability(broadcast,false);
@@ -179,7 +179,7 @@ command(readiness,R) ->
     {ok,readiness(Snapshot#{audio := ba_stream_host:diagnostic_snapshot()},maps:get(<<"previous">>,R,#{}))};
 command(capabilities,#{<<"consent">> := Values}=R) ->
     Patch=maps:from_list([{named(K,?CAPABILITIES),B} || {K,B} <- maps:to_list(Values)]),
-    ba_device_config:change(Patch,swarm_device_api:config_options(R));
+    swarm_device_config:change(Patch,swarm_device_api:config_options(R));
 command(_,_) -> {error,<<"Unsupported request.">>}.
 
 %% ---- Helpers
@@ -188,7 +188,7 @@ command(_,_) -> {error,<<"Unsupported request.">>}.
 %% report has none, is asked: asking everybody floods a large Session.
 named(Devices) ->
     Names=#{Id => Name || Id := #{<<"device_name">> := Name} <- Devices},
-    Facts=ba_device_facts:get(maps:keys(Devices)--maps:keys(Names)),
+    Facts=swarm_device_facts:get(maps:keys(Devices)--maps:keys(Names)),
     maps:merge(Names,#{Id => Name || Id := #{<<"name">> := Name} <- Facts}).
 
 submit_audio_control(#{<<"control">> := Control,<<"enabled">> := Desired},Id)

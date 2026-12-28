@@ -15,9 +15,9 @@ detach(Pid) -> gen_server:cast(Pid,{detach,self()}).
 %% The speaker this Device plays on: an output's ID, or <<>> to follow the OS
 %% default. Kept across restarts, until the person changes the OS default: the
 %% newest choice wins, wherever it was made. On an iPhone a choice only opens iOS's own list.
-speaker() -> ba_settings:get(speaker_output,<<>>).
+speaker() -> swarm_settings:get(speaker_output,<<>>).
 choose_speaker(Id) when is_binary(Id) ->
-    [ok=ba_settings:put(speaker_output,Id) || ba_settings:env("BA_PLATFORM","")=/="ios"],
+    [ok=swarm_settings:put(speaker_output,Id) || swarm_settings:env("BA_PLATFORM","")=/="ios"],
     gen_server:cast(?MODULE,{choose_speaker,Id}).
 
 init([]) ->
@@ -78,7 +78,7 @@ route(#{op := <<"choose_output">>}=Event,S) ->
         {<<>>,_} -> {noreply,S};
         {New,Old} when Old=:=New;Old=:= <<>> -> {noreply,S#{default => New}};
         {New,_} ->
-            ok=ba_settings:put(speaker_output,<<>>),
+            ok=swarm_settings:put(speaker_output,<<>>),
             choose(<<>>,S#{default => New})
     end;
 route(#{context := _}=Event,S) -> deliver(Event,S);

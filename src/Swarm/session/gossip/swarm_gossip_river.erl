@@ -1,6 +1,6 @@
-%% Records everyone keeps (delivery river), for ba_gossip: each goes over UDP
+%% Records everyone keeps (delivery river), for swarm_gossip: each goes over UDP
 %% to every connected neighbour, the first copies at once. A neighbour that
-%% already has a record is pruned for that author (ba_gossip_tree) and later
+%% already has a record is pruned for that author (swarm_gossip_tree) and later
 %% gets fingerprints instead, asking for any record that does not arrive in
 %% time. One neighbour per tick compares digests, so missed records are
 %% repaired; a new path is greeted with what this Device keeps. These
@@ -27,18 +27,18 @@ greet(Peer,#{id := Id,records := R}=S) ->
         swarm_gossip_send:send_record(Peer,swarm_gossip_send:frame(Kind,P),S)
      end
         || #{author := A,packet := P,topic := T}=Record <- maps:values(R),
-           Definition <- [ba_gossip_record:topic(T)],
-           Kind <- greeting(ba_gossip_record:delivery(Definition),A=:=Id),should_forward(Record,Definition)],
+           Definition <- [swarm_gossip_record:topic(T)],
+           Kind <- greeting(swarm_gossip_record:delivery(Definition),A=:=Id),should_forward(Record,Definition)],
     S.
 greeting(river,_) -> [river];
 greeting(neighbours,true) -> [neighbour];
 greeting(_,_) -> [].
 
 should_forward(#{value := Value,revision := Rev}=Record,Definition) ->
-    ba_gossip_record:live(Definition,Value,Rev,utc()) andalso
-    case ba_gossip_record:forwarding(Definition) of
+    swarm_gossip_record:live(Definition,Value,Rev,utc()) andalso
+    case swarm_gossip_record:forwarding(Definition) of
         always -> true;
-        until_handled -> not ba_gossip_owners:handled(Record)
+        until_handled -> not swarm_gossip_owners:handled(Record)
     end.
 
 %% Compare one neighbour per tick. The Device missing a record can discover
@@ -66,9 +66,9 @@ inventory(#{river_fp := Fps}=S) ->
 repairable(Packet,#{river_packets := Packets,records := Records,banned := Banned},Now) ->
     {Author,_,Topic}=Key=maps:get(Packet,Packets),
     #{value := Value,revision := Rev}=maps:get(Key,Records),
-    Definition=ba_gossip_record:topic(Topic),
+    Definition=swarm_gossip_record:topic(Topic),
     not is_map_key(Author,Banned) andalso lazy_ok(Definition) andalso
-        ba_gossip_record:live(Definition,Value,Rev,Now).
+        swarm_gossip_record:live(Definition,Value,Rev,Now).
 
 fingerprint(Data) -> binary:part(crypto:hash(sha256,Data),0,16).
 ordered(Index) -> lists:sort(maps:keys(Index)).
@@ -99,9 +99,9 @@ repair(offer,Ids,Peer,#{river_fp := Index}=S) when byte_size(Ids)=<1024 ->
         [] -> S;
         _ -> retry(Peer,update(Peer,#{status => repairing,last_missing_count => length(Missing)},S))
     end;
-%% A neighbour's delay summary (ba_fold), for the Watch this Device answered through it.
+%% A neighbour's delay summary (swarm_fold), for the Watch this Device answered through it.
 repair(fold,Data,Peer,S) when byte_size(Data)=<256 ->
-    try ba_delay_watch:folded(Peer,ba_fold:from_wire(ba_cose:decode(Data))) catch _:_ -> ok end,S;
+    try swarm_delay_watch:folded(Peer,swarm_fold:from_wire(swarm_cose:decode(Data))) catch _:_ -> ok end,S;
 %% Whoever asks for a record is a neighbour its author's records must reach in full.
 repair(want,Ids,Peer,#{tree := Tree,river_packets := Packets,river_fp := Index}=S) when byte_size(Ids)=<128 ->
     Now=utc(),
@@ -109,7 +109,7 @@ repair(want,Ids,Peer,#{tree := Tree,river_packets := Packets,river_fp := Index}=
                  {ok,P} <- [maps:find(Id,Index)],repairable(P,S,Now)],
     [repair_send(Peer,river,Packet,S) || Packet <- Served],
     S#{tree := lists:foldl(fun(Packet,Acc) ->
-        {Author,_,_}=maps:get(Packet,Packets),ba_gossip_tree:graft(Author,Peer,Acc) end,Tree,Served)};
+        {Author,_,_}=maps:get(Packet,Packets),swarm_gossip_tree:graft(Author,Peer,Acc) end,Tree,Served)};
 %% Fingerprints of records Peer has; those not here by the time the timer fires are asked for.
 repair(announce,Ids,Peer,#{waiting := Waiting,river_fp := Known}=S) when byte_size(Ids)=<1024 ->
     Fresh=[Id || <<Id:16/binary>> <= Ids,not is_map_key(Id,Known),not is_map_key(Id,Waiting)],
@@ -118,7 +118,7 @@ repair(announce,Ids,Peer,#{waiting := Waiting,river_fp := Known}=S) when byte_si
     S#{waiting := lists:foldl(fun(Id,Acc) -> Acc#{Id => Peer} end,Waiting,Room)};
 %% Peer already has these authors' records another way: send it fingerprints only.
 repair(prune,Authors,Peer,#{tree := Tree}=S) when byte_size(Authors) rem 32=:=0,byte_size(Authors)=<1024 ->
-    S#{tree := lists:foldl(fun(Author,Acc) -> ba_gossip_tree:prune(binary:encode_hex(Author),Peer,Acc) end,
+    S#{tree := lists:foldl(fun(Author,Acc) -> swarm_gossip_tree:prune(binary:encode_hex(Author),Peer,Acc) end,
                            Tree,[Author || <<Author:32/binary>> <= Authors])}.
 
 %% Always offer the newest Session-wide settings first. Other current durable
@@ -126,7 +126,7 @@ repair(prune,Authors,Peer,#{tree := Tree}=S) when byte_size(Authors) rem 32=:=0,
 offer(Peer,Index,Keys,#{river_packets := Packets,records := Records}=S) ->
     Latest=maps:fold(fun(Fp,Packet,Acc) ->
         Key={_,Subject,Topic}=maps:get(Packet,Packets),R=maps:get(Key,Records),
-        case ba_gossip_record:topic(Topic) of
+        case swarm_gossip_record:topic(Topic) of
             #{lifetime := infinity} ->
                 Rank={maps:get(revision,R),Fp},Group={Subject,Topic},
                 maps:update_with(Group,fun(Old) -> max(Old,Rank) end,Rank,Acc);
@@ -226,7 +226,7 @@ repair_send(Peer,Action,Data,S) ->
 forward_river(From,#{author := Author,packet := Packet}=Record,Definition,S) ->
     %% A copy can arrive through a relay before the author's own copy.
     Peers=swarm_direct_path:connected()--[From,Author],
-    {Count,Delay}=case ba_gossip_record:priority(Definition) of
+    {Count,Delay}=case swarm_gossip_record:priority(Definition) of
         immediate -> {length(Peers),0};
         staggered -> {2,20}
     end,
@@ -242,7 +242,7 @@ forward_river(From,#{author := Author,packet := Packet}=Record,Definition,S) ->
     end.
 
 %% The full record to the neighbours that need it; the others, which hear it from
-%% elsewhere, get its fingerprint (ba_gossip_tree). The Device a record is about
+%% elsewhere, get its fingerprint (swarm_gossip_tree). The Device a record is about
 %% always gets it in full: a banned Device could not ask for its ban, because
 %% nobody answers it and its paths close.
 push(Definition,Action,#{packet := Packet}=Record,Peers,#{tree := Tree}=S) ->
@@ -258,14 +258,14 @@ push(Definition,Action,#{packet := Packet}=Record,Peers,#{tree := Tree}=S) ->
 lazy(Definition,#{author := Author}=Record,Peers,Tree) ->
     Subject=maps:get(subject,Record,undefined),
     case lazy_ok(Definition) of
-        true -> [P || P <- Peers,P=/=Subject,lists:member(P,ba_gossip_tree:lazy(Author,Tree))];
+        true -> [P || P <- Peers,P=/=Subject,lists:member(P,swarm_gossip_tree:lazy(Author,Tree))];
         false -> []
     end.
 
 %% Only what a neighbour can ask for again (inventory/1).
 lazy_ok(Definition) ->
-    ba_gossip_record:delivery(Definition)=:=river andalso ba_gossip_record:retained(Definition) andalso
-    ba_gossip_record:forwarding(Definition)=:=always andalso not maps:get(now_only,Definition,false).
+    swarm_gossip_record:delivery(Definition)=:=river andalso swarm_gossip_record:retained(Definition) andalso
+    swarm_gossip_record:forwarding(Definition)=:=always andalso not maps:get(now_only,Definition,false).
 
 %% Peer sent a record this Device already has: its author's records need not come in full.
 prune_duplicate(Peer,#{author := Author},Definition,S) ->

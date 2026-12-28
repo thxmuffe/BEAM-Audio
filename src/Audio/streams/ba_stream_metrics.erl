@@ -2,7 +2,7 @@
 -export([graph/1]).
 
 graph(Items) ->
-    ba_observation_graph:build(Items,fun key/1,fun merge/2,fun summary/1).
+    swarm_observation_graph:build(Items,fun key/1,fun merge/2,fun summary/1).
 
 key(#{<<"session">> := S,<<"device">> := D,<<"history_id">> := H,<<"seq">> := N}) -> {S,D,H,N}.
 

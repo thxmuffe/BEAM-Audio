@@ -107,7 +107,7 @@ and one-shot collection requests, relays send to two neighbours first,
 then wait 21–40 ms before sending
 the remaining copies. A duplicate cancels only the copy to the neighbour
 that sent it. A neighbour that sends a retained record this Device already
-holds is pruned for that author (`ba_gossip_tree`): its later records reach
+holds is pruned for that author (`swarm_gossip_tree`): its later records reach
 it as batched fingerprints (`announce`, every 250 ms), and it asks for any
 that have not arrived within 750 ms (`want`, which also grafts the asker back
 to full copies). A record that is not retained, or that is not always
@@ -574,25 +574,25 @@ Device services use local OTP names. Session processes use the tab ID and
 role within this node. See the [ownership inventory](OTP_OWNERSHIP.md).
 
 ```
-ba_device_sup                     rest_for_one: later children depend on earlier ones
-├─ ba_settings
-├─ ba_permission_pg               pg group for permissions
-├─ ba_published_state             pg group for publications
-├─ ba_local_graph                 the device graph: this Device's mirror of its own state
-├─ ba_device_config
+swarm_device_sup                     rest_for_one: later children depend on earlier ones
+├─ swarm_settings
+├─ swarm_permission_pg               pg group for permissions
+├─ swarm_published_state             pg group for publications
+├─ swarm_local_graph                 the device graph: this Device's mirror of its own state
+├─ swarm_device_config
 ├─ swarm_saved_sessions           Session links saved for return
-├─ ba_reception_sup               one_for_one; one ba_reception_connection per Reception URL
+├─ swarm_reception_sup               one_for_one; one swarm_reception_connection per Reception URL
 ├─ ba_audio_device                one native control connection for all Sessions
-├─ ba_sessions_sup                one_for_all: both restart together
-│  ├─ ba_session_trees_sup        one_for_one; one tree per open Session
-│  │  └─ ba_session_sup <id>      one_for_one
-│  │     ├─ ba_gossip_store       this Device's own records, saved for this Session
-│  │     ├─ ba_reception          mailbox and routing for this Session
-│  │     ├─ ba_join               joining; starts the runtime below
-│  │     └─ ba_session_runtime_sup   rest_for_one, stops when ba_session ends
-│  │        ├─ ba_session         membership; neighbour search and repair (module ba_neighbours) run inside it
-│  │        ├─ ba_gossip          the Device lane: forwards records between neighbours
-│  │        ├─ ba_gossip_lanes_sup   one_for_one; one ba_gossip_lane per other lane (section 9, point 13)
+├─ swarm_sessions_sup                one_for_all: both restart together
+│  ├─ swarm_session_trees_sup        one_for_one; one tree per open Session
+│  │  └─ swarm_session_sup <id>      one_for_one
+│  │     ├─ swarm_gossip_store       this Device's own records, saved for this Session
+│  │     ├─ swarm_reception          mailbox and routing for this Session
+│  │     ├─ swarm_join               joining; starts the runtime below
+│  │     └─ swarm_session_runtime_sup   rest_for_one, stops when swarm_session ends
+│  │        ├─ swarm_session         membership; neighbour search and repair (module swarm_neighbours) run inside it
+│  │        ├─ swarm_gossip          the Device lane: forwards records between neighbours
+│  │        ├─ swarm_gossip_lanes_sup   one_for_one; one swarm_gossip_lane per other lane (section 9, point 13)
 │  │        ├─ ba_session_device_sup  rest_for_one
 │  │        │  ├─ ba_session_alignment   the delay in force and its storage
 │  │        │  ├─ ba_session_device_handler
@@ -601,24 +601,24 @@ ba_device_sup                     rest_for_one: later children depend on earlier
 │  │        │  ├─ ba_session_volume   the last volume anyone set
 │  │        │  └─ ba_calibration   an application's calibration rounds, if it brings them
 │  │        ├─ swarm_reads           signed requests and answers
-│  │        ├─ ba_device_facts
+│  │        ├─ swarm_device_facts
 │  │        ├─ swarm_collection   bounded collections
 │  │        ├─ swarm_watch        the graph Watch
-│  │        ├─ ba_delay_watch     delays for the Response time
+│  │        ├─ swarm_delay_watch     delays for the Response time
 │  │        ├─ swarm_direct_path  paths to neighbours
 │  │        ├─ ba_playback_control
 │  │        ├─ ba_response_time   Response time measurement and policy
 │  │        ├─ ba_rating
-│  │        ├─ ba_clock_sup → ba_clock
-│  │        ├─ ba_chat            last: restarts alone
+│  │        ├─ swarm_clock_sup → swarm_clock
+│  │        ├─ swarm_chat            last: restarts alone
 │  │        ├─ ba_streams_sup     started on demand, before audio
 │  │        │  └─ ba_stream_host     this Device's streams (ba_stream_builder, ba_stream_routing; payload: ba_stream_payload)
 │  │        └─ ba_audio_sup       started on demand, after streams
 │  │           ├─ ba_audio_engine    Session controller for the shared native engine
 │  │           ├─ ba_audio_source    one per published Source
 │  │           └─ ba_media_session   one per stream being received
-│  └─ ba_sessions                 coordinator; saves and restores Session trees
-└─ ba_stall
+│  └─ swarm_sessions                 coordinator; saves and restores Session trees
+└─ swarm_stall
 ```
 
 Rules: use supervisors, links and monitors for local lifetimes. Never persist PIDs,
@@ -659,7 +659,7 @@ is accepted.
 
 A Device does not announce itself. Another Device's name, whether it takes playback
 requests and whether its audio has an error are read on demand, once per Device, with the
-public capabilities read (`ba_device_facts`, which uses `swarm_reads`), and kept while that Device
+public capabilities read (`swarm_device_facts`, which uses `swarm_reads`), and kept while that Device
 is shown.
 
 Size limits: a topic name at most 160 bytes. A signed record is at most 1,090 bytes
@@ -691,7 +691,7 @@ ECDH/HKDF key from each side's ephemeral X25519 key in the signed stream setup.
 | Piece | Where | Notes |
 | --- | --- | --- |
 | Reception | Render web service `beamaudio` (Docker, Erlang/Cowboy) | `wss://beamaudio.onrender.com/reception`. Render's proxy drops a WebSocket idle for about 100 s, so Reception pings each connection every 60–90 s at random times. |
-| TURN | coturn on Azure VM `ba-turn` (resource group `ba_turn`, Sweden Central, size Standard_D1_v2, address 135.116.68.230; checked running on 2026-12-09) | The only inbound rule opens UDP 3478 and 49160–49200; there is no SSH. Render takes no public UDP, hence the separate VM. Reception needs `BA_TURN_SECRET` (no trailing newline), `BA_TURN_HOST` and `BA_TURN_LOCAL=0`. |
+| TURN | coturn on Azure VM `ba-turn` (resource group `swarm_turn`, Sweden Central, size Standard_D1_v2, address 135.116.68.230; checked running on 2026-12-09) | The only inbound rule opens UDP 3478 and 49160–49200; there is no SSH. Render takes no public UDP, hence the separate VM. Reception needs `BA_TURN_SECRET` (no trailing newline), `BA_TURN_HOST` and `BA_TURN_LOCAL=0`. |
 | Clock | NTP (`ntp.metas.ch` by default) | Four queries per reading, shortest round trip wins, every 5 minutes. |
 | Apps | iOS, macOS, Windows | Linux has a no-sound lab shell; Android has the runtime and audio adapter, tried only on emulators. |
 
@@ -718,7 +718,7 @@ is cut. They are agreed; the code does not follow them everywhere yet.
    in `tests/Swarm/control/dependency-baseline.txt` (none today) and the list may only shrink.
    The same check rejects calls from Swarm to Audio and calls from either library to Apps.
 3. **Context is passed in.** A component takes the Session, its settings and its clock as arguments.
-   It does not look them up from the environment (`ba_session_scope`, `ba_settings`: 249 and 84
+   It does not look them up from the environment (`swarm_session_scope`, `swarm_settings`: 249 and 84
    calls today). The process that starts a component reads them once. This is what lets a
    component run alone.
 4. **One result shape.** `ok`, `{ok,Value}` or `{error,Reason}`. An absent value is `undefined`
@@ -754,7 +754,7 @@ Consent is Device-local and shared across Sessions. Session admission and
 privileges do not grant microphone, playback or Inspect access. UI commands
 use the shared Device configuration and request/approval path.
 
-Current owners are ba_device_config (choices and grants), ba_device_permission
+Current owners are swarm_device_config (choices and grants), swarm_device_permission
 (execution checks/tokens) and the resource-owning audio workers. Native code
 executes media operations. A missing/stale permission view must not authorize work.
 
@@ -772,9 +772,13 @@ ACK protocols and speculative isolation/ledger designs is
 ### 7.8 Names and stable identifiers
 
 - Application: `ba_device`; entry point and CLI command: `beamaudio`.
-- Core modules, processes and native exports: `ba_`; configuration: `BA_*`.
+- The prefix of a module, process or table names its layer: `swarm_` for everything in
+  `src/Swarm/` and what else works without audio, `ba_` for audio, its apps and native
+  exports, `avoin_` for the product. Configuration: `BA_*`.
+- `ba_response_policy` and `ba_product_manual` are optional modules a product may supply;
+  the core looks them up by these names.
 - Product applications: AVOIN; shared Swift UI package: AVOINKit.
-- Session trees: ba_session_sup; tabs: ba_sessions; namespace: ba_session_scope.
+- Session trees: swarm_session_sup; tabs: swarm_sessions; namespace: swarm_session_scope.
 - Invitations: current `beamaudio://s/<ticket>` format only.
 - Terminology is in the glossary (section 4), including the distinction between Ban and Kick.
 
@@ -828,7 +832,7 @@ timing metadata and bounded results cross into Erlang.
 
 1. Keep live ban retention separate from saved rights and voluntary departure.
 2. **Update PRIVACY.md.** The code seals Session messages with a key Reception does not have
-   (`ba_authentication`). PRIVACY.md says control messages are not necessarily hidden from the
+   (`swarm_authentication`). PRIVACY.md says control messages are not necessarily hidden from the
    Reception operator, which is more cautious than the code.
 3. **Backup path behaviour.** The [four-Device check](../tests/Swarm/control/README.md#audio-failover)
    exercised interruptions and primary promotion with a backed listener.
@@ -887,9 +891,9 @@ timing metadata and bounded results cross into Erlang.
    reports that matter most come least); needs measuring. Delta reports (the counters differ every
    time, so little is saved). Who may ask: any member, as today, because the report is already public
    to members.
-   **As built (`swarm_watch`; the delay Watch moved to `ba_delay_watch` on 2026-12-25).** One process under the Session holds both ends; it is the first user of
+   **As built (`swarm_watch`; the delay Watch moved to `swarm_delay_watch` on 2026-12-25).** One process under the Session holds both ends; it is the first user of
    the pattern in section 4, and the delays (point 10) are to be its second.
-   - **Route.** `reply_via` is now chosen by a topic flag (`route`) in `ba_gossip_record`, not by the
+   - **Route.** `reply_via` is now chosen by a topic flag (`route`) in `swarm_gossip_record`, not by the
      name `collect_request:`; `watch_graph:` and `collect_request:` carry it. A Watch's answers need
      not name the revision a relay holds, since a renewal may not have reached it yet. The Watch is
      keyed by its author (`subject => self`), one record per asker and id.
@@ -945,7 +949,7 @@ timing metadata and bounded results cross into Erlang.
    software a year old keeps working at its own level: it does not understand the new name, rejects
    it and counts it as rejected, and goes on with the rest. No update is forced. Consequences:
    - A new field in an existing record or report is not an addition for an older reader, because
-     today's readers reject any extra field (`ba_json:exact`, the `map_size` check of a graph
+     today's readers reject any extra field (`swarm_json:exact`, the `map_size` check of a graph
      report). Readers must tolerate unknown fields. Until every Device does, a new datum travels in
      its own new topic or frame kind, which older Devices drop without harm. The graph report's
      `gossip_kinds` and `rating` fields break this rule today, and the `announce` and `prune` frames
@@ -979,7 +983,7 @@ timing metadata and bounded results cross into Erlang.
     2. **Hold.** A Device remembers the neighbour it first heard the Watch from, its parent, as
        `collect_request` replies already do. It keeps nothing else.
     3. **Report.** When its own batch or a child's summary changes, and at most once a second, it sends
-       its parent one `fold` frame (`ba_fold`): listeners, slowest mean, oldest and newest report time,
+       its parent one `fold` frame (`swarm_fold`): listeners, slowest mean, oldest and newest report time,
        the sum and count of means and how many hops it has travelled. The frame is sealed and unsigned;
        the link names the sender. Its size does not depend on the Session's size. The writer allows
        a second of lateness for each hop when it decides what is fresh. Summaries that go stale leave
@@ -1016,7 +1020,7 @@ timing metadata and bounded results cross into Erlang.
     decide what a delay means (target, raise, lower, what is fresh enough to lower). The same
     ask, hold, report, renew, lapse shape (section 4) already exists twice more, so it is named once.
     **What was found when the other users were read**
-    - **Parent.** `ba_gossip` already remembers the neighbour a request first came through for
+    - **Parent.** `swarm_gossip` already remembers the neighbour a request first came through for
       `collect_request:` (`reply_via`, set in `keep/6`), and point 10 added a second way to learn it
       (`from` on a delivered record). One place should do it: a topic flag says "remember who sent
       me this", and everything that answers up the tree reads that.
@@ -1028,21 +1032,21 @@ timing metadata and bounded results cross into Erlang.
       "kept" and of "not kept". It would use the same module with another parent rule, which is the
       test that the interface below is the right size.
     **Shape**
-    - **`swarm_watch`**, a process under the Session next to `ba_gossip`. It owns the lease, the parent and
+    - **`swarm_watch`**, a process under the Session next to `swarm_gossip`. It owns the lease, the parent and
       the check that the asker may ask (the grant), the cadence of sending up (once a second, only
       when something changed), forgetting parts that went stale, and forgetting a neighbour whose
       path closed. It does not know what the parts mean. It is a process of its own so that the
       once-a-second work never queues behind the Response time's decisions, and the reverse.
-    - **What a user gives it:** the topic, how to merge two parts (`ba_fold` for delays, which moves
+    - **What a user gives it:** the topic, how to merge two parts (`swarm_fold` for delays, which moves
       next to the other wire modules and stays pure), when a part is stale, and how far a Device
       may be from the asker (the lateness allowed per hop).
     - **What a user calls:** `ask(Topic)` while it wants answers, `report(Topic,Part)` for its own
       part, `summary(Topic)` for what is merged below it (read directly from a table, like the
       graph), and it is told when a summary changes. The writer reads `summary` as one more
       observation instead of a special kind of entry, which removes `fold`, `listeners`, the slack
-      and the freshness special cases from `ba_observations`.
+      and the freshness special cases from `swarm_observations`.
     - **Throttled promises.** "Say it when it changed, at most every N s" (`delays`, `rating`) is
-      one function of `ba_gossip`, not a timer in each user.
+      one function of `swarm_gossip`, not a timer in each user.
     - **Reading the group.** `ba_rating` should ask one function for what the group's delay is. The
       topic that carries it stays in one module.
     **After it,** `ba_response_time` asks, reports its batch, reads the summary and decides. The `watch`,
@@ -1053,17 +1057,17 @@ timing metadata and bounded results cross into Erlang.
     caught the rejected frames, the 12-Device counters (`response` sends must stay at zero) and the
     receive test for `fold`.
     **Open.** Whether one parent rule setting in the topic is enough for both the tree and the stream
-    path; the saving in code is mostly in `ba_observations`, not in the move, and is to be measured
+    path; the saving in code is mostly in `swarm_observations`, not in the move, and is to be measured
     after it, not promised; `collect_answer:` should adopt it only if that makes `swarm_collection`
     shorter.
-    **As built** (since 2026-12-25 in a process of its own, `ba_delay_watch`)**.** `swarm_watch` held the delay Watch next to the graph Watch (open point 4), in one process with one
+    **As built** (since 2026-12-25 in a process of its own, `swarm_delay_watch`)**.** `swarm_watch` held the delay Watch next to the graph Watch (open point 4), in one process with one
     tick a second. It owns the lease and the parent (`watch`), the grant check, the Device's own part (`share`),
     the parts from below (`children`), forgetting stale ones, forgetting a neighbour whose path closed, sending
     up once a second only when something changed, and the writer's renewal (`want_delays/0`, renewed when half
     the lease is gone, as the graph's). `ba_response_time` now calls `swarm_watch:report/2` with its batch (up the
     parent, or flooded as `response` when there is none) and `want_delays/0` from its own tick, and is told a
     summary (`folded/2`, the writer only reads it) or a closed path (`forget_peer/1`); it no longer holds a
-    Watch, a parent, children, a share or a fold timer, and has two timers fewer. `ba_fold` owns what a delay
+    Watch, a parent, children, a share or a fold timer, and has two timers fewer. `swarm_fold` owns what a delay
     summary needs to be judged: `slack/1` (a second a hop), `fresh/2` and `window/0` (12 s), which the Response
     time uses too. The wire is unchanged (`watch_delay`, `fold`, `response`, `delays`). A graph Watch's
     `reply_via` is the topic flag; the delay Watch still takes its parent from the `from` of the delivered
@@ -1078,7 +1082,7 @@ timing metadata and bounded results cross into Erlang.
        the cost of whoever polls the graph. The answer is point 4 (subscribe once, then updates), not
        a cheaper request.
     2. **A greeting sends everything to a neighbour that has it.** On a new path each side sends every
-       record it still holds that is alive (`path_connected` in `ba_gossip`), which is step 6 of joining.
+       record it still holds that is alive (`path_connected` in `swarm_gossip`), which is step 6 of joining.
        In an established Session the two sides nearly always hold the same records, so each discards the
        other's. In the same run 96 to 98% of the bytes of `publication`, `privileges` and `wish` were
        greetings, 47% of `kept` and 40% of `chat`, 5.8 MB of 24.3 MB sent. The tree cannot help: these
@@ -1128,13 +1132,13 @@ timing metadata and bounded results cross into Erlang.
     speed: a part can be changed, restarted or tested without the others. A lane holds what is about one
     subject, not one form of message: there is no lane for requests, since a request about the graph is on
     the Graph lane.
-    **The Device lane** (`ba_gossip`) is the main one. It carries the records of every lane: neighbour links,
+    **The Device lane** (`swarm_gossip`) is the main one. It carries the records of every lane: neighbour links,
     sealing, signatures, the records held, forwarding and repair. Its own subjects are those no other lane is
     about. An owner module declares for each of its topics how records travel, how long they live and how a
     value is checked (`gossip_topic`). The check is a pure function and runs on the Device lane, before a
     record is kept or forwarded; so does `gossip_handled`, which tells whether an open request still needs
     passing on. The owner's `gossip_event` runs on the owner's lane.
-    **Every other lane** (`ba_gossip_lane`) is a process with its own queue between the Device lane and the
+    **Every other lane** (`swarm_gossip_lane`) is a process with its own queue between the Device lane and the
     processes that do the work. The Device lane sends it a message and never waits. The queue to the outside is thus not the queue
     in which a worker gets this Device's own requests. A lane may name a worker it waits for: the stream
     lane gives `ba_stream_host` one record at a time, keeps only the newest revision of what waits, and drops
@@ -1143,9 +1147,9 @@ timing metadata and bounded results cross into Erlang.
 
     | Lane | Holds | Work done by |
     |---|---|---|
-    | Device (main) | Neighbour searches and path setup, presence, bans, `kept:` observations, and reads of what a Device itself is: state, capabilities, logs | `ba_gossip`, `ba_session`, `swarm_reads` |
-    | Chat | Chat lines | `ba_chat` |
-    | Session | What everyone follows: rights and wishes for them, Response time and its delays, Session name, silence, the volume, calibration, requests to every Device to change its settings | `ba_session`, `ba_response_time`, `ba_delay_watch`, `ba_calibration_results`, the Device Handler |
+    | Device (main) | Neighbour searches and path setup, presence, bans, `kept:` observations, and reads of what a Device itself is: state, capabilities, logs | `swarm_gossip`, `swarm_session`, `swarm_reads` |
+    | Chat | Chat lines | `swarm_chat` |
+    | Session | What everyone follows: rights and wishes for them, Response time and its delays, Session name, silence, the volume, calibration, requests to every Device to change its settings | `swarm_session`, `ba_response_time`, `swarm_delay_watch`, `avoin_calibration_results`, the Device Handler |
     | Streams | Publications, stream setup, rating | `ba_stream_host` |
     | Graph | Watches, collections and their answers, and reads of measured histories | `swarm_watch`, `swarm_collection`, `swarm_reads` |
     | Playback | Playback steps and results | `ba_playback_control` |
@@ -1163,6 +1167,6 @@ timing metadata and bounded results cross into Erlang.
     **Nothing on the wire changed**, so a Device with lanes and one without work together.
     **Open.** A Device's rating uses the longest queue among the lanes; what waits inside the stream lane for a
     slow host is not counted there. Each Device records every lane's queue, with what waits inside it, and the queue of
-    `ba_session`, which works for two lanes, beside its levels, and the Session report shows
-    them (`ba_gossip_owners:waiting/0`). Nothing bounds a lane that is flooded with records that are
+    `swarm_session`, which works for two lanes, beside its levels, and the Session report shows
+    them (`swarm_gossip_owners:waiting/0`). Nothing bounds a lane that is flooded with records that are
     each their own.

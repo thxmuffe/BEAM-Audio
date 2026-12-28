@@ -3,7 +3,7 @@
 %% Device that asked. Everyone keeps them; only the Device each is about acts.
 -module(ba_playback_control).
 -behaviour(gen_server).
--behaviour(ba_gossip_owners).
+-behaviour(swarm_gossip_owners).
 -export([start_link/0,request/3,execute/3,answer/2,validate/1]).
 -export([gossip_topic/1,gossip_event/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
@@ -13,12 +13,12 @@
                 | unavailable | unsupported | no_playable_track | automation_denied.
 -type event() :: {playback_step,direction(),binary()} | {playback_result,status(),binary() | undefined}.
 
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 request(Peer,Direction,Incarnation) ->
     Payload=#{<<"kind">> => <<"playback_step">>,<<"direction">> => Direction,<<"incarnation">> => Incarnation},
-    {playback_step,Step,_}=decode(Payload),true=ba_hex:valid(Peer,64),
-    case Peer=:=ba_authentication:device_id() of
+    {playback_step,Step,_}=decode(Payload),true=swarm_hex:valid(Peer,64),
+    case Peer=:=swarm_authentication:device_id() of
         true -> local_step(Step,Incarnation);
         false -> send(Peer,Payload)
     end.
@@ -27,7 +27,7 @@ request(Peer,Direction,Incarnation) ->
 -spec local_step(direction(),binary()) -> ok | {error,atom() | binary()}.
 local_step(Direction,Incarnation) ->
     case {maps:is_key(<<"playback_control">>,ba_audio_controls:unavailable()),
-          ba_stream_host:broadcast_incarnation(),ba_session_scope:whereis(ba_audio_engine)} of
+          ba_stream_host:broadcast_incarnation(),swarm_session_scope:whereis(ba_audio_engine)} of
         {false,Incarnation,Engine} when is_pid(Engine) ->
             case ba_audio_engine:command(Engine,#{op => playback_step,direction => atom_to_binary(Direction)}) of
                 {ok,#{status := <<"done">>}} -> ok;
@@ -37,11 +37,11 @@ local_step(Direction,Incarnation) ->
         _ -> {error,unavailable}
     end.
 
-send(Peer,#{<<"kind">> := Kind}=Payload) -> ba_gossip:observe(Peer,Kind,maps:remove(<<"kind">>,Payload)).
+send(Peer,#{<<"kind">> := Kind}=Payload) -> swarm_gossip:observe(Peer,Kind,maps:remove(<<"kind">>,Payload)).
 
-%% From gossip (ba_gossip deliver/1): a step for this Device or the result of
+%% From gossip (swarm_gossip deliver/1): a step for this Device or the result of
 %% one it asked for. Revision is when it was signed; a step lives 30 s.
-%% Its gossip records (ba_gossip_owners): a step for the publishing Device,
+%% Its gossip records (swarm_gossip_owners): a step for the publishing Device,
 %% acted on once, and the result for the Device that asked.
 gossip_topic(<<"playback_step">>=T) -> {playback_step,command,30000,fun(V) -> validate(V#{<<"kind">> => T}) end};
 gossip_topic(<<"playback_result">>=T) -> {playback_result,result,60000,fun(V) -> validate(V#{<<"kind">> => T}) end};
@@ -54,7 +54,7 @@ gossip_event(_) -> ok.
 execute(Peer,Payload,Revision) ->
     Age=max(0,erlang:system_time(millisecond)-Revision),
     Context=#{peer => Peer,deadline => now_ms()+max(0,30000-Age)},
-    case ba_session_scope:whereis(?MODULE) of
+    case swarm_session_scope:whereis(?MODULE) of
         undefined -> ok;
         Pid ->
             case process_info(Pid,message_queue_len) of
@@ -64,10 +64,10 @@ execute(Peer,Payload,Revision) ->
     end.
 
 answer(Id,Allow) ->
-    case ba_device_config:answer_action(playback_control,Id,Allow) of
+    case swarm_device_config:answer_action(playback_control,Id,Allow) of
         {ok,#{scope := Scope}=Action} ->
-            ba_session_scope:run(Scope,fun() ->
-                case ba_session_scope:whereis(?MODULE) of
+            swarm_session_scope:run(Scope,fun() ->
+                case swarm_session_scope:whereis(?MODULE) of
                     undefined -> {error,request_expired};
                     Pid -> gen_server:cast(Pid,{answer,Allow,Action})
                 end
@@ -79,18 +79,18 @@ validate(Payload) -> _=decode(Payload),ok.
 
 -spec decode(map()) -> event().
 decode(#{<<"kind">> := <<"playback_step">>,<<"direction">> := Direction,<<"incarnation">> := Inc}=P) ->
-    ba_json:exact(P,[<<"kind">>,<<"direction">>,<<"incarnation">>]),
-    true=ba_hex:valid(Inc,32),
+    swarm_json:exact(P,[<<"kind">>,<<"direction">>,<<"incarnation">>]),
+    true=swarm_hex:valid(Inc,32),
     {playback_step,direction(Direction),Inc};
 decode(#{<<"kind">> := <<"playback_result">>,<<"status">> := Wire}=P) ->
     Status=status(Wire),
     case maps:find(<<"track">>,P) of
         {ok,Track} ->
             done=Status,true=track_text(Track),
-            ba_json:exact(P,[<<"kind">>,<<"status">>,<<"track">>]),
+            swarm_json:exact(P,[<<"kind">>,<<"status">>,<<"track">>]),
             {playback_result,done,Track};
         error ->
-            ba_json:exact(P,[<<"kind">>,<<"status">>]),
+            swarm_json:exact(P,[<<"kind">>,<<"status">>]),
             {playback_result,Status,undefined}
     end.
 
@@ -113,12 +113,12 @@ status(<<"automation_denied">>) -> automation_denied.
 init([]) -> {ok,#{}}.
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast({remote,{playback_step,Direction,Inc},#{peer := Peer,deadline := Until}=Context},S) ->
-    Id=ba_hex:random(16),
-    Action=#{id => Id,from => Peer,scope => ba_session_scope:current(),direction => Direction,incarnation => Inc,
+    Id=swarm_hex:random(16),
+    Action=#{id => Id,from => Peer,scope => swarm_session_scope:current(),direction => Direction,incarnation => Inc,
              context => Context,deadline => min(Until,now_ms()+30000)},
     Next=case {os:type(),eligible(Action)} of
         {{unix,darwin},true} ->
-            case ba_requests:approve(playback_control,Peer,Action) of
+            case swarm_requests:approve(playback_control,Peer,Action) of
                 ok -> execute(Action,S);
                 {error,Reason} -> reply(Peer,Reason),S
             end;
@@ -128,7 +128,7 @@ handle_cast({remote,{playback_step,Direction,Inc},#{peer := Peer,deadline := Unt
     {noreply,Next};
 handle_cast({remote,{playback_result,Status,Track},#{peer := Peer}},S) ->
     %% A track change that worked is routine (debug); a refusal or failure is shown.
-    ba_chat:notice(playback_control,Peer,message(Status,Track),
+    swarm_chat:notice(playback_control,Peer,message(Status,Track),
                            case Status of done -> debug;_ -> info end),
     {noreply,S};
 handle_cast({answer,true,Action},S) -> {noreply,execute(Action,S)};
@@ -146,7 +146,7 @@ handle_info(_,S) -> {noreply,S}.
 
 execute(#{from := Peer},#{engine_request := _}=S) -> reply(Peer,busy),S;
 execute(#{from := Peer,direction := Direction}=Action,S) ->
-    case {ba_device_config:policy(playback_control),eligible(Action),ba_session_scope:whereis(ba_audio_engine)} of
+    case {swarm_device_config:policy(playback_control),eligible(Action),swarm_session_scope:whereis(ba_audio_engine)} of
         {no,_,_} -> reply(Peer,refused),S;
         {_,true,Engine} when is_pid(Engine) ->
             Request=ba_audio_engine:send_command(Engine,#{op => playback_step,direction => atom_to_binary(Direction)}),
@@ -156,9 +156,9 @@ execute(#{from := Peer,direction := Direction}=Action,S) ->
 
 eligible(#{from := Peer,incarnation := Inc,deadline := Until}) ->
     try
-        true=now_ms()<Until andalso not ba_exclusions:blocked(Peer),
-        {ok,#{local_permissions := Local}}=ba_session:current(),
-        true=ba_privileges:has(on_air,Local),
+        true=now_ms()<Until andalso not swarm_exclusions:blocked(Peer),
+        {ok,#{local_permissions := Local}}=swarm_session:current(),
+        true=swarm_privileges:has(on_air,Local),
         Inc=:=ba_stream_host:broadcast_incarnation()
     catch _:_ -> false end.
 

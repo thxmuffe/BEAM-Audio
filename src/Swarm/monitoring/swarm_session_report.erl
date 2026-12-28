@@ -28,7 +28,7 @@ collect(R) ->
         true ->
             From=To-Minutes*60000,
             case ask(#{<<"read">> => <<"summary">>,<<"from_ms">> => From,<<"to_ms">> => To},Only) of
-                {ok,Known,Answers} -> {ok,(merge(Answers,Known,From,To))#{session => ba_session_scope:current()}};
+                {ok,Known,Answers} -> {ok,(merge(Answers,Known,From,To))#{session => swarm_session_scope:current()}};
                 Error -> Error
             end;
         false -> {error,invalid_request}
@@ -48,7 +48,7 @@ clocks(R) ->
 %% Every Device of the Session, or the one whose ID starts with Only, answers
 %% Read: {ok, Devices known, [{Device, Answer}]}.
 ask(Read,Only) ->
-    case is_binary(Only) andalso ba_session_scope:current() of
+    case is_binary(Only) andalso swarm_session_scope:current() of
         Session when is_binary(Session) ->
             Deadline=erlang:monotonic_time(millisecond)+?BUDGET_MS,
             case swarm:ask(devices,#{idle_ms => 2000,timeout_ms => 10000}) of
@@ -70,7 +70,7 @@ parallel(Ask,Devices) -> parallel(Ask,Devices,#{},[]).
 parallel(_,[],Running,Done) when map_size(Running)=:=0 -> lists:reverse(Done);
 parallel(Ask,[#{id := Id}=D|Rest],Running,Done) when map_size(Running)<?PARALLEL ->
     Parent=self(),
-    {Pid,Ref}=ba_session_scope:spawn_link_monitor(fun() ->
+    {Pid,Ref}=swarm_session_scope:spawn_link_monitor(fun() ->
         Answer=try Ask(Id) catch _:_ -> {error,unavailable} end,
         Parent!{summary_answer,self(),Answer}
     end),

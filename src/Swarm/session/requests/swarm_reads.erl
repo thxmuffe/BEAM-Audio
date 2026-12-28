@@ -4,12 +4,12 @@
 %% the Device's Inspect consent decides, as for any request.
 %%
 %%   - The read is a `request:<id>` record addressed to the Device, kind
-%%     `read` (ba_requests), so it goes through the same pipeline as every
+%%     `read` (swarm_requests), so it goes through the same pipeline as every
 %%     request.
 %%   - The answer goes only to the requester, in blocks that each fit one
 %%     datagram (after CoAP block-wise transfer, RFC 7959): `answer:<id>:<n>`
 %%     records, signed like any record but relayed along the request path and never kept
-%%     (ba_requests:answer/4). A bulk reply to one Device is not shared state.
+%%     (swarm_requests:answer/4). A bulk reply to one Device is not shared state.
 %%   - A lost block is not repaired: each retry uses a fresh ID. Idempotent
 %%     reads allow one timed retry and one extra attempt on a new direct path.
 %%
@@ -33,21 +33,21 @@
 -define(RETRY_MS,2500).
 -define(TIMEOUT_MS,7000).
 
-start_link() -> gen_server:start_link(ba_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% {ok,Value} | {error,Reason}. Read: #{<<"read">> => <<"capabilities">>,
 %% <<"metrics">> => boolean()} or #{<<"read">> => <<"inspect">>, Query...}.
 read(Peer,Read,Timeout) when is_integer(Timeout),Timeout>0 ->
     %% Reject bad input before sending. An asynchronous caller needs a
     %% terminal result even when a local argument fails validation.
-    try {valid(Read),ba_hex:valid(Peer,64)} of
+    try {valid(Read),swarm_hex:valid(Peer,64)} of
         {ok,true} -> fetch(Peer,Read,Timeout);
         _ -> {error,invalid_request}
     catch error:_ -> {error,invalid_request} end.
 
 fetch(Peer,Read,Timeout) ->
     Deadline=now_ms()+min(Timeout,?TIMEOUT_MS),
-    Token=make_ref(),Server=ba_session_scope:ref(?MODULE),
+    Token=make_ref(),Server=swarm_session_scope:ref(?MODULE),
     Fetch=fun() ->
         Left=Deadline-now_ms(),
         case Left>0 of
@@ -59,7 +59,7 @@ fetch(Peer,Read,Timeout) ->
                       exit:_ -> gen_server:cast(Server,{cancel,Token}),{error,unavailable} end
         end
     end,
-    case swarm_gossip_work:diagnostic(Read) of true -> ba_collection_limits:run(history,Fetch);false -> Fetch() end.
+    case swarm_gossip_work:diagnostic(Read) of true -> swarm_collection_limits:run(history,Fetch);false -> Fetch() end.
 
 %% The request's payload, as a record carries it.
 valid(R) -> (reads()):valid_read(R).
@@ -70,17 +70,17 @@ lane(R) -> (reads()):read_lane(R).
 
 %% What a read asks, answers and may return belongs to the Device
 %% (application environment private_reads: valid_read/1, read_lane/1, handle_read/3, check_reply/2).
-reads() -> ba_settings:component(private_reads).
+reads() -> swarm_settings:component(private_reads).
 
-%% Executor of a read addressed to this Device (ba_requests): answered by a
+%% Executor of a read addressed to this Device (swarm_requests): answered by a
 %% worker, so a consent that waits holds up nothing else.
 execute(Peer,#{<<"kind">> := <<"read">>,<<"id">> := Id}=Payload,_Context) ->
     Read=maps:without([<<"kind">>,<<"id">>],Payload),
     Request=swarm:reply_handle(fun(Result) -> answer(Peer,Id,Result) end),
-    _=ba_session_scope:spawn(fun() -> (reads()):handle_read(Read,Peer,Request) end),ok.
+    _=swarm_session_scope:spawn(fun() -> (reads()):handle_read(Read,Peer,Request) end),ok.
 
 %% From gossip: a block addressed to this Device.
-answered(Author,Id,N,Value) -> gen_server:cast(ba_session_scope:ref(?MODULE),{block,Author,Id,N,Value}).
+answered(Author,Id,N,Value) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{block,Author,Id,N,Value}).
 
 init([]) -> {ok,#{waiting => #{}}}.
 
@@ -160,15 +160,15 @@ discard(Key,Value,#{waiting := W}=S) ->
     end,W)}.
 
 ask(Peer,Read) ->
-    Id=ba_hex:random(16),
-    ba_requests:ask(Peer,Id,Read),Id.
+    Id=swarm_hex:random(16),
+    swarm_requests:ask(Peer,Id,Read),Id.
 
 complete(Id,#{from := From,blocks := B,last := Last,read := Read}=R,W) when is_integer(Last) ->
     case lists:all(fun(N) -> maps:is_key(N,B) end,lists:seq(0,Last)) of
         false -> W#{Id => R};
         true ->
             cleanup(R),
-            gen_server:reply(From,try check_reply(Read,ba_cose:decode(iolist_to_binary([maps:get(N,B) || N <- lists:seq(0,Last)])))
+            gen_server:reply(From,try check_reply(Read,swarm_cose:decode(iolist_to_binary([maps:get(N,B) || N <- lists:seq(0,Last)])))
                 catch _:_ -> {error,invalid_reply} end),
             maps:remove(Id,W)
     end;
@@ -181,11 +181,11 @@ answer(Peer,Id,Result) ->
         {error,R} when is_atom(R) -> #{<<"error">> => atom_to_binary(R)};
         _ -> #{<<"error">> => <<"unavailable">>}
     end,
-    Blocks=split(ba_cose:encode(Body)),
+    Blocks=split(swarm_cose:encode(Body)),
     case length(Blocks)=<?BLOCKS of
         true ->
             Last=length(Blocks)-1,
-            [ba_requests:answer(Peer,Id,N,#{<<"data">> => B,<<"more">> => N<Last}) || {N,B} <- lists:zip(lists:seq(0,Last),Blocks)],ok;
+            [swarm_requests:answer(Peer,Id,N,#{<<"data">> => B,<<"more">> => N<Last}) || {N,B} <- lists:zip(lists:seq(0,Last),Blocks)],ok;
         false -> answer(Peer,Id,{error,unavailable})
     end.
 split(Bin) when byte_size(Bin)=<?BLOCK -> [Bin];

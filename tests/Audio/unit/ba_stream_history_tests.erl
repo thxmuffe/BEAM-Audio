@@ -3,19 +3,19 @@
 -define(S,<<"00000000000000000000000000000001">>).
 
 with_history(F) ->
-    ba_session_scope:run(?S,fun() ->
-        ok=ba_session_scope:init(),ok=ba_session_scope:enter(?S),
+    swarm_session_scope:run(?S,fun() ->
+        ok=swarm_session_scope:init(),ok=swarm_session_scope:enter(?S),
         {ok,P}=ba_stream_history:start_link(),
-        try F(P) after gen_server:stop(P),ets:delete(ba_session_registry) end
+        try F(P) after gen_server:stop(P),ets:delete(swarm_session_registry) end
     end).
 
 page(Before) ->
     {ok,P}=ba_stream_history:page(Before),
     Q=#{<<"read">> => <<"streams">>,<<"before">> => Before},
     ok=ba_inspection:valid_read(Q),
-    Wire=ba_cose:encode(#{<<"ok">> => P}),
+    Wire=swarm_cose:encode(#{<<"ok">> => P}),
     ?assert(byte_size(Wire)=<720*32),
-    {ok,P}=ba_inspection:check_reply(Q,ba_cose:decode(Wire)),P.
+    {ok,P}=ba_inspection:check_reply(Q,swarm_cose:decode(Wire)),P.
 
 sample(P,T,Callbacks,Change) ->
     Base=#{receiver_started_ns => 50,current_run_ms => 200+T,packets => 100+T,

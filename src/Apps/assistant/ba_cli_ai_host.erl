@@ -25,7 +25,7 @@ browser(URL) ->
         {win32,_} -> {filename:join([os:getenv("SystemRoot"),"System32","rundll32.exe"]),["url.dll,FileProtocolHandler"]};
         _ -> {os:find_executable("xdg-open"),[]}
     end,
-    _=open_port({spawn_executable,Exe},[exit_status,hide,{env,ba_native_env:without_secrets()},
+    _=open_port({spawn_executable,Exe},[exit_status,hide,{env,swarm_native_env:without_secrets()},
         {args,Args++[binary_to_list(URL)]}]),ok.
 
 credential(Root,Provider,Value) ->
@@ -42,7 +42,7 @@ credential(Root,Provider,Value) ->
     end,
     try
         Port=open_port({spawn_executable,Exe},[binary,exit_status,use_stdio,hide,
-            {env,ba_native_env:without_secrets()},
+            {env,swarm_native_env:without_secrets()},
             {args,Args++[Op,Provider]}]),
         Input=:=none orelse port_command(Port,[Input,$\n]),
         case {Op,collect(Port,<<>>)} of
