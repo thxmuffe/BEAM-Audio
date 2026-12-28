@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## VM services and Device supervision
+
+The host now owns logger and bind address setup, trace hooks, process groups
+and the VM monitor. The Device supervisor supplies the same ordered worker
+list to both modes. The default root retains its registered name and restart
+boundary. No extra process is needed per Device.
+
+23 focused EUnit tests passed. Recovery coverage includes monitor failure,
+shared registry loss, stale handles, host shutdown and default Device
+survival. The test build passed the dependency check across 181 modules.
+No app packaging, live network run or scale regression in this step.
+
 ## Public command composition and dispatch
 
 [Device](../src/Device/device_api.erl) now owns provider validation, command

@@ -137,7 +137,11 @@ Read [design](../../docs/DESIGN.md),
 
 ## Local Device handles
 
-The host starts one optional supervisor for additional Devices. Each Device
+The [host](swarm_devices.erl) configures the VM once at launch. Embedded
+applications can start the optional shared supervisor with `start_link/0`
+without changing the VM logger, bind address or trace callbacks. See
+[VM and Device lifetime](../../docs/DEVICE.md#vm-and-device-lifetime).
+Each Device
 runs the same settings, local graph, permission, saved Session, join history
 and collection workers, Session trees and Reception supervisor. The usual app and CLI keep their default Device.
 

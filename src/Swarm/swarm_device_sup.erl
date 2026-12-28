@@ -1,39 +1,12 @@
+%% One Device's workers. The host supplies process groups and owns
+%% VM-wide services. Keep the default root's registered name for callers.
 -module(swarm_device_sup).
 -behaviour(supervisor).
--export([start/1,configure_logger/0,start_link/0,start_link/3,init/1]).
-
-start(Reporter) ->
-    case swarm_local_ip:configure() of
-        ok -> start_device(Reporter);
-        {error,_}=Error -> Error
-    end.
-
-start_device(Reporter) ->
-    ok=configure_logger(),
-    %% Configure the platform before restoring participation.
-    swarm_device_state:configure(),
-    %% The application supplies the periodic summary.
-    ok=swarm_trace:sink(fun swarm_chat:incident/2),
-    ok=swarm_trace:reporter(Reporter),
-    case start_link() of
-        {ok,_}=Started -> Started;
-        Error -> swarm_trace:reset(),Error
-    end.
-
-%% For every VM that starts ex_ice, before its first Device.
-configure_logger() ->
-    %% ex_ice starts Elixir's logger, which adds primary filters that translate
-    %% OTP reports and drop supervisor reports; the core's crash notices are
-    %% built from those reports, so Erlang's logger keeps its own configuration.
-    [logger:remove_primary_filter(F) || F <- [logger_translator,logger_process_level]],
-    %% It also leaves the primary level at debug, whatever its `level` setting
-    %% said: ex_ice then formats a large debug line for every failed check, up
-    %% to 100 a second while a network is gone (Mac log, 2026-11-29). Info.
-    logger:set_primary_config(level,info).
+-export([start_link/0,start_link/3,init/1,tree/1]).
 
 start_link() ->
     case validate(swarm_settings:component(command_api),swarm_settings:component(device_apis)) of
-        ok -> supervisor:start_link({local, swarm_device_sup}, ?MODULE, []);
+        ok -> supervisor:start_link({local,?MODULE},swarm_devices,default);
         Error -> Error
     end.
 
@@ -60,22 +33,16 @@ start_scoped(Name,Dir,Providers) ->
 init({Parent,Ref,Name,Dir,Providers}) ->
     Device=swarm_device_scope:new(Name,Dir,Providers),
     Parent ! {Ref,Device},
-    %% The host owns pg. Each Device owns its Session and Reception trees.
-    tree(#{});
-init([]) ->
-    tree(#{
-        groups => [#{id => swarm_permission_pg,start => {pg,start_link,[swarm_permission_pg]}},
-                   #{id => swarm_published_state,start => {pg,start_link,[swarm_published_state]}}],
-        runtime => [#{id => swarm_stall,start => {swarm_stall,start_link,[]}}]}).
+    tree([]).
 
-tree(Host) ->
+tree(Groups) ->
     Children=swarm_settings:component(runtime_children),
     Providers=swarm_settings:component(device_apis),
     Workers=lists:append([M:children() || M <- Providers,erlang:function_exported(M,children,0)]),
     ok=swarm_session_scope:init(),
     {ok,{#{strategy => rest_for_one,intensity => 5,period => 10},
          [#{id => swarm_settings,start => {swarm_settings,start_link,[]}}]
-         ++ maps:get(groups,Host,[]) ++
+         ++ Groups ++
          [#{id => swarm_local_graph,start => {swarm_local_graph,start_link,[]}},
           #{id => swarm_device_config,start => {swarm_device_config,start_link,[]}},
           #{id => swarm_saved_sessions,start => {swarm_saved_sessions,start_link,[]}},
@@ -84,5 +51,4 @@ tree(Host) ->
          [#{id => swarm_join_history,start => {swarm_join_history,start_link,[]}},
           #{id => swarm_collection_limits,start => {swarm_collection_limits,start_link,[]}},
           #{id => swarm_sessions_sup,start => {swarm_sessions_sup,start_link,[swarm_settings:component(command_api)]},
-            type => supervisor,shutdown => infinity}]
-         ++ maps:get(runtime,Host,[])}}.
+            type => supervisor,shutdown => infinity}]}}.

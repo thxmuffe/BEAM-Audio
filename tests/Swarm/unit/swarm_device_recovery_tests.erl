@@ -17,6 +17,38 @@ dependency_recovery_test_() ->
     [{atom_to_list(Fault),{timeout,15,fun() -> fixture(fun() -> recover(Fault) end) end}}
      || Fault <- [swarm_permission_pg,swarm_published_state,swarm_local_graph,swarm_sessions]].
 
+%% A VM monitor failure leaves earlier Device workers alone. The shared
+%% registry is a separate failure domain even when both roots coexist.
+host_recovery_test() -> fixture(fun() ->
+    Settings=whereis(swarm_settings),Sessions=whereis(swarm_sessions),
+    Monitor=whereis(swarm_stall),
+    {ok,Host}=swarm_devices:start_link(),unlink(Host),
+    try
+        {ok,D}=swarm_device:start(#{name => <<"Hosted">>}),
+        Id=swarm_device:id(D),
+        exit(Monitor,kill),
+        await(fun() -> is_pid(whereis(swarm_stall)) andalso whereis(swarm_stall)=/=Monitor end),
+        ?assertEqual(Id,swarm_device:id(D)),
+        NewMonitor=whereis(swarm_stall),
+        PG=whereis(swarm_devices_pg),
+        exit(PG,kill),
+        await(fun() -> is_pid(whereis(swarm_devices_pg)) andalso whereis(swarm_devices_pg)=/=PG end),
+        ?assertError(device_stopped,swarm_device:id(D)),
+        ?assertEqual(NewMonitor,whereis(swarm_stall)),
+        {ok,Next}=swarm_device:start(#{name => <<"Hosted">>}),
+        ok=device_shutdown(Host,Next)
+    after
+        case is_process_alive(Host) of true -> gen_server:stop(Host);false -> ok end
+    end,
+    ?assertEqual(Settings,whereis(swarm_settings)),
+    ?assertEqual(Sessions,whereis(swarm_sessions))
+end).
+
+device_shutdown(Host,Device) ->
+    ok=gen_server:stop(Host,shutdown,5000),
+    ?assertError(device_stopped,swarm_device:id(Device)),
+    ?assertEqual(undefined,whereis(swarm_devices_pg)).
+
 parallel_session_names_test() -> fixture(fun() ->
     #{sessions := [#{id := A}]}=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
     #{session_id := B}=swarm_sessions:request(#{<<"method">> => <<"new_session">>}),

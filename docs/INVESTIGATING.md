@@ -122,7 +122,7 @@ Then read the logs and histories from the time you noted.
   reads, for the names in the graph. Put what everyone needs in the report instead.
 - Look at `code_server`'s message queue. Elixir's `inspect` asks it for a missing
   module at every call, so debug logging in `ex_ice` makes the whole VM wait for one
-  process. The log level must be info (`swarm_device_sup:configure_logger/0`).
+  process. The log level must be info (set during `swarm_devices:start/1`).
 - To sample a shared VM, load a module through `ERL_AFLAGS="-pa DIR -s MODULE start"`.
 - An answer cut off at the CLI's reply limit shows as `invalid_response`, with
   nothing in the runtime log (`reply_size/1` in `swarm_cli_device`). The graph takes

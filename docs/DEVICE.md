@@ -132,6 +132,28 @@ Moving files alone would leave dependencies in callbacks, configuration
 keys, command descriptions and wire vocabulary. The earlier dependency
 check measures module calls. It cannot establish these boundaries.
 
+## VM and Device lifetime
+
+[swarm_devices](../src/Swarm/swarm_devices.erl) owns VM setup. Both CLI
+modes configure the bind address and logger after loading dependencies.
+Only the default application installs the trace callbacks and the VM stall
+monitor. Application shutdown clears its callbacks. Starting an embedded
+host with `swarm_devices:start_link/0` leaves those settings alone.
+
+[swarm_device_sup](../src/Swarm/swarm_device_sup.erl) supplies the ordered
+workers for one Device. The host supplies the process groups. The default
+root keeps its registered name `swarm_device_sup` and one OTP
+`rest_for_one` chain. Settings start before the permission and publication
+groups, then the graph and its dependants. The stall monitor follows the
+Session supervisor. A monitor failure therefore leaves earlier workers
+running. Shutdown runs in reverse order, including dynamically added children.
+
+The optional shared root `swarm_devices` starts one `swarm_devices_pg` before
+its temporary Device supervisors. Stopping one Device leaves its siblings
+alone. Losing the registry stops the dependent Devices and invalidates their
+handles. After the registry restarts the caller may start fresh Devices.
+Neither root owns the other.
+
 ## Two startup paths
 
 1. [ba_app](../src/Apps/ba_app.erl) starts the default Device.
@@ -212,5 +234,5 @@ The CLI and wire method names are unchanged.
 
 ## Next extraction
 
-Separate VM services from the workers that belong to each Device. Preserve
-restart order, permission token lifetime and shutdown behaviour.
+Separate membership rights and local consent from audio resource policy.
+Preserve the invitation boundary, return behaviour and permission revocation.

@@ -5,7 +5,7 @@
 The current priority is [Device extraction](#device-extraction). The
 [first review](DEVICE.md) maps the existing code and compares established
 models. The [local API](../src/Device/README.md) now supports per-Device
-command providers. Next, separate host services from per-Device supervision.
+command providers. Next, separate rights and consent from audio resource policy.
 
 Keep the [phone retry check](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
 and [shared versus separate VM comparison](#multiple-devices-in-one-beam-vm)
@@ -22,9 +22,9 @@ open. Product plans remain in AVOIN under `docs/internal/PLAN.md`.
    Compare separate OS processes in the next VM regression run.
    - **Done.** Device composes and dispatches public commands. Standalone
      Swarm handles its own operations without importing Device.
-   - **Next.** Separate host services from per-Device worker startup and shutdown.
-     Check restart order, resource cleanup and independent identities.
-   - Separate membership rights and consent from audio-specific resources.
+   - **Done.** Separate [host services](DEVICE.md#vm-and-device-lifetime) from
+     Device workers while preserving the OTP restart and shutdown order.
+   - **Next.** Separate membership rights and consent from audio-specific resources.
      Preserve promises, return behaviour and permission revocation.
 5. Compose Audio as a Device application. Move playback policy and resource
    vocabulary out of Swarm. Preserve the native media path.
