@@ -92,9 +92,10 @@ class RunnerTests(unittest.TestCase):
     def test_regression_level_is_session_load_at_three_sizes(self):
         tests = runner.catalog(runner.CORE.parent/'AVOIN', scope='core')
         regression = [t for t in tests if t.level == 'regression']
-        self.assertEqual(['16', '100', '1000'], [t.command[-1] for t in regression])
-        self.assertTrue(all(t.command[1].endswith('session-load.py') for t in regression))
+        load_tests = [t for t in regression if t.command[1].endswith('session-load.py')]
+        self.assertEqual(['16', '100', '1000'], [t.command[-1] for t in load_tests])
         self.assertFalse(any('session-load' in t.name for t in tests if t.level == 'automatic'))
+        self.assertTrue(any('gossip-load' in t.name for t in tests if t.level == 'measurement'))
 
     def test_a_load_too_large_for_this_host_is_unavailable(self):
         total = runner.physical_memory()

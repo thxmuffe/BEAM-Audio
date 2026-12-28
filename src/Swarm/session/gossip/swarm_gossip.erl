@@ -209,7 +209,7 @@ handle_info({timeout,Ref,expire_read_routes},#{read_routes := Routes}=S) ->
     {noreply,S#{read_routes := swarm_read_routes:expire(Routes,Ref,utc())}};
 handle_info({timeout,Ref,gossip_bulk},S) ->
     case swarm_gossip_work:tick(Ref,S) of
-        {ok,Next} -> {noreply,swarm_gossip_work:schedule(bulk_batch(4,Next))};
+        {ok,Next} -> {noreply,swarm_gossip_work:schedule(bulk_batch(16,Next))};
         {stale,Next} -> {noreply,Next}
     end;
 handle_info(flush_outbox,#{outbox := Box}=S) ->

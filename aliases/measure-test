@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+. "$(dirname "$0")/../scripts/workspace.sh"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) python=python ;;
+  *) python=python3 ;;
+esac
+exec "$python" "$core/scripts/run-tests.py" --scope "$scope" --product-root "$product" --level measurement "$@"

@@ -7,7 +7,7 @@ from cli_session import cli_session
 
 
 def main():
-    with cli_session("measurements") as cli:
+    with cli_session("measurements", beamvm="shared") as cli:
         call = cli.call
 
         def run(*args, code=0):

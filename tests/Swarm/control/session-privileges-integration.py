@@ -39,7 +39,7 @@ def wait(device, predicate, seconds=25):
 
 
 def main():
-    with cli_session("session-privileges") as cli:
+    with cli_session("session-privileges", beamvm="shared") as cli:
         def device(name):
             return Device(name, cli)
         NAMED = {'grant', 'on_air', 'ban'}

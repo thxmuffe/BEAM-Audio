@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Sequential repository-wide test runner; unavailable tests never count as passed.
 
-Two levels: automatic tests (unit, smoke, integration) run by default;
-regression tests (Session load at 16, 100 and 1000 Devices) run with --all.
+Three levels: automatic (unit, smoke, integration, e2e) by default;
+regression (Session load and slow multi-round integration tests);
+measurement (traffic and load measurements). --all runs everything.
 """
 import argparse
 from collections import Counter
@@ -24,6 +25,21 @@ sys.path.insert(0, str(CORE/'tests/Swarm/control'))
 from machine_load import Sampler
 # Session load sizes for the regression level.
 LOAD_DEVICES = (16, 100, 1000)
+REGRESSION_TESTS = {
+    'BEAM-Audio/tests/Audio/control/cli-session-calibration-integration.py',
+    'BEAM-Audio/tests/Audio/control/session-volume-integration.py',
+    'BEAM-Audio/tests/Audio/control/cli-mix-level-integration.py',
+    'BEAM-Audio/tests/Audio/control/cli-calibration-playback-integration.py',
+    'BEAM-Audio/tests/Audio/control/audio-backup-integration.py [stream-sweep]',
+    'BEAM-Audio/tests/Swarm/control/session-neighbours-integration.py',
+    'BEAM-Audio/tests/Apps/control/cli-session-memory-integration.py',
+    'AVOIN/tests/control/session-calibration-integration.py',
+    'AVOIN/tests/control/calibration-clock-integration.py',
+    'AVOIN/tests/control/automatic-rights-integration.py',
+}
+MEASUREMENT_TESTS = {
+    'BEAM-Audio/tests/Swarm/control/gossip-load.py',
+}
 # Physical memory one load-test Device needs: a freshly booted VM is resident
 # at about 70 MB (measured 2026-12-01). A larger run swaps and times out.
 DEVICE_MEMORY = 70 * 2**20
@@ -135,7 +151,7 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
                     [node, str(p)], root, required=(Path(chrome),)))
             python = p.suffix == '.py' and (p.name.startswith('test_') or
                 (area.startswith('tests/') and (p.name.endswith(('-smoke.py', '-integration.py', '-e2e.py'))
-                 or p.name in {'smoke.py', 'naming-check.py', 'srtp-rejoin.py', 'clock-filter.py'})))
+                 or p.name in {'smoke.py', 'naming-check.py', 'srtp-rejoin.py', 'clock-filter.py', 'gossip-load.py'})))
             if not python and not (area.startswith('tests/') and p.suffix == '.escript'):
                 continue
             command = [sys.executable, str(p)] if python else ['escript', str(p)]
@@ -188,9 +204,17 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
             if area == 'tests/macOS/audio-engine-sync.escript':
                 variants.append(('routing', ['--routing']))
                 variants.append(('recording', ['--recording']))
+            if p.name == 'gossip-load.py':
+                required.extend((CORE/'builds/intermediates/control/default/lib/ba_device/ebin',
+                                 CORE/'builds/Swarm/Reception/default/lib/reception/ebin'))
             for name, args in variants:
-                result.append(Test(f'{root.name}/{relative} [{name}]', command+args,
-                    p.parent if p.name.startswith('test_') else root, platform, tuple(required), modules, ()))
+                test_name = f'{root.name}/{relative} [{name}]'
+                base_name = f'{root.name}/{relative}'
+                level = ('measurement' if base_name in MEASUREMENT_TESTS or test_name in MEASUREMENT_TESTS
+                         else 'regression' if base_name in REGRESSION_TESTS or test_name in REGRESSION_TESTS
+                         else 'automatic')
+                result.append(Test(test_name, command+args,
+                    p.parent if p.name.startswith('test_') else root, platform, tuple(required), modules, (), level=level))
     if scope == 'product':
         return result
     load = CORE/'tests/Swarm/control/session-load.py'
@@ -319,7 +343,9 @@ def main():
     parser.add_argument('--product-root', type=Path, default=Path(os.environ.get('AVOIN_ROOT', CORE.parent/'AVOIN')))
     parser.add_argument('--list', action='store_true', help='List all suites/variants without executing')
     regression = parser.add_mutually_exclusive_group()
-    regression.add_argument('--all', action='store_true', help='Include regression tests (Session load at 16, 100 and 1000 Devices)')
+    regression.add_argument('--level', choices=('automatic', 'regression', 'measurement', 'all'), default='automatic',
+                            help='Test level to run (default: automatic)')
+    regression.add_argument('--all', action='store_true', help='Run all levels (automatic, regression, measurement)')
     regression.add_argument('--regression-size', type=int, choices=LOAD_DEVICES,
                             help='Run automatic tests plus one Session load regression')
     parser.add_argument('--verbose', action='store_true', help='Also print CPU and memory each second; failed tests always have them in their log')
@@ -340,13 +366,15 @@ def main():
     if args.scope != 'core' and not (product/'src/Apps').is_dir():
         parser.error(f'AVOIN product checkout not found: {product}')
     prepare_tools(not args.list and args.scope != 'product')
-    load_sizes = LOAD_DEVICES if args.all else (args.regression_size,) if args.regression_size else ()
+    level_choice = 'all' if args.all else args.level
+    load_sizes = LOAD_DEVICES if level_choice in ('all', 'regression') else (args.regression_size,) if args.regression_size else ()
     tests = catalog(product, load_sizes, args.scope)
-    selected = [t for t in tests if not args.match or args.match in t.name]
+    level_filter = None if level_choice == 'all' or args.regression_size else level_choice
+    selected = [t for t in tests if (level_filter is None or t.level == level_filter) and (not args.match or args.match in t.name)]
     if args.match:
         # Also match individual EUnit modules and Node test files by name, unless their whole suite already ran.
         for t in tests:
-            if t in selected:
+            if t in selected or (level_filter is not None and t.level != level_filter):
                 continue
             if t.name.endswith('(EUnit)'):
                 modules = sorted(m.stem for m in unit_modules(t.cwd) if args.match in m.stem)
@@ -361,7 +389,10 @@ def main():
     if args.scope == 'both':
         selected.sort(key=lambda t: product in t.cwd.parents or t.cwd == product)
     if not selected:
-        parser.error('no matching tests')
+        if args.match:
+            parser.error('no matching tests')
+        print(f'0 registered {level_choice} tests for scope {args.scope}; nothing to run.')
+        return 0
     if args.list:
         for test in selected:
             reason = test.unavailable()
@@ -396,8 +427,10 @@ def main():
     counts = Counter(r['status'] for r in results)
     print(' · '.join(f'{s} {counts[s]}' for s in ('PASSED', 'UNAVAILABLE', 'FAILED')))
     level = (f'automatic and {args.regression_size}-Device regression' if args.regression_size
-             else 'automatic and regression' if args.all else 'automatic (regression not run; use --all)')
-    print(f'ALL registered {level} tests passed.' if len(selected)==len(tests) and exit_code(results)==0
+             else 'all (automatic, regression, measurement)' if level_choice == 'all'
+             else level_choice)
+    expected_count = len([t for t in tests if level_filter is None or t.level == level_filter])
+    print(f'ALL registered {level} tests passed.' if len(selected)==expected_count and exit_code(results)==0
           else f'{counts["FAILED"]} FAILED (listed above).' if counts['FAILED']
           else 'Incomplete or limited to a subset; nothing failed.')
     return exit_code(results)
