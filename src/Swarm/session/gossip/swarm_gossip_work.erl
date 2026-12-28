@@ -22,7 +22,7 @@ topic(_,_) -> immediate.
 
 diagnostic(#{<<"read">> := <<"capabilities">>,<<"metrics">> := true}) -> true;
 diagnostic(#{<<"read">> := Kind}) ->
-    lists:member(Kind,[<<"inspect">>,<<"state">>,<<"joins">>,<<"streams">>,<<"levels">>,<<"summary">>]);
+    lists:member(Kind,[<<"inspect">>,<<"state">>,<<"joins">>,<<"streams">>,<<"levels">>,<<"summary">>,<<"endpoints">>]);
 diagnostic(_) -> false.
 
 payload(#{<<"kind">> := Kind}) when Kind=:= <<"digest">>;Kind=:= <<"offer">>;Kind=:= <<"want">>;

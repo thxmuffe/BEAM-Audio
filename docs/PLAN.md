@@ -133,7 +133,8 @@ Owner's request, 2026-12-28. AVOIN decides; BEAM Audio plays, records and measur
 1. **Done.** Command cleanup.
 2. **Done.** Two settings files: `system.device.config` (an app's defaults) and
    `user.device.config`, which holds each output's delay and survives a reinstall.
-3. `speaker` and `microphone` lists with volume, level, measured and applied offset, and location.
+3. **Done.** `speaker` and `microphone` lists. Location and a microphone's own offset are empty:
+   nothing measures them yet.
 4. `measure output_sync`, `measure clock_sync` and `apply`. A delay is relative to the Devices
    measured together, so it is kept per Session. One delay per output for every Session needs a
    shared reference: members must say what they already apply. Apply only output delays: clocks
@@ -145,6 +146,34 @@ A simulation of eight speakers in an echoing room, with music up to 10 dB louder
 arrival of that run within 0.5 ms. Steady solfeggio tones, chords and overtones failed: they
 repeat too regularly to show when they arrived. Real speakers and rooms are untested. Rounds
 now accept only the 4 s sweep, and every Device in a round needs a build that knows the new sound.
+
+## What belongs in which settings file
+
+Owner's rule, 2026-12-28: `system.device.config` is only the default for everything. What a user
+or the past made belongs in `user.device.config`: remembered Sessions, bans, and history such as
+the last 10 calibration values of a speaker. Checked the same day:
+
+- Already there: settings, saved and open Sessions, and the latest delay of each output.
+- Bans: left as they are. The owner has not thought them through yet (2026-12-28).
+- **Done.** The last 10 calibration values of each speaker (`speaker_history`).
+- Against the rule: builds copy the saved Sessions in the private `device.local.config` into the
+  packaged `system.device.config`.
+
+## Next idea: a Session-wide catalog of speaker delays
+
+Owner's request, 2026-12-28: a Device that knows a Bluetooth speaker's delay offers it, and whoever
+connects that speaker next starts from a reasonable default before calibrating.
+
+- **What to share.** Not the saved offset: it is relative to the Devices of its round. Share how much
+  later the speaker played than the same Device's own speaker in the same round. Only rounds that
+  played both give it. The receiver adds it to its own speaker's offset.
+- **How to recognise the speaker.** `speaker_id`, a hash of the Bluetooth address. macOS and iOS put
+  the address in the output's ID (observed, not promised by Apple). Windows and Android do not give
+  it yet: Windows needs the address of the device behind the output, and Android masks it for apps
+  without the BLUETOOTH_CONNECT permission.
+- **How good it is.** Unknown. The delay also depends on the codec and the phone or computer, so it
+  is a default until a round measures it, never a replacement. The last 10 values will show how much
+  one speaker varies. Compare one speaker on two Devices before building this.
 
 ## Idea: a background service and one audio server
 

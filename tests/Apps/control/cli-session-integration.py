@@ -49,6 +49,12 @@ def main():
                    and not any(on for k, on in v['consent'].items() if k != 'inspect') for v in views), views
         member = run('inspect', 'device', '--devicename', 'test2')
         assert member['session']['name'] == 'Renamed by admin', member['session']
+        # Speakers and microphones of every Device, in one form. Nothing is opened.
+        for verb in ('speaker', 'microphone'):
+            rows = run(verb, '--devicename', 'test1', '--json')
+            assert not [r for r in rows if r.get('error')], rows
+            assert all({'label', 'volume_pct', 'level_db', 'applied_offset_ms', 'location'} <= set(r) for r in rows), rows
+        assert 'No answer' not in run('speaker', scalar=True)
         cli.grant('test1', 'test2')
         assert cli.api('test2', 'rename_session', name='On-air rename')['error'] == 'forbidden'
         scoped = run('inspect', '--devicename', 'test1', '--deviceid', member['device'][:13])

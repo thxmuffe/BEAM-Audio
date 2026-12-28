@@ -24,6 +24,8 @@ handle_call(results,From,S) ->
     Map=ba_session_audio:map_result(S),
     ba_session_scope:spawn(fun() -> gen_server:reply(From,{ok,ba_session_calibration:results(Latest,Map)}) end),
     {noreply,S};
+%% How loud each channel of this Device's own outputs was in the latest round.
+handle_call(own_loudness,_,S) -> {reply,{ok,ba_session_audio:own_loudness(S)},S};
 handle_call({place,Request},_,#{audio_profile := Profile}=S) ->
     case ba_session_audio:configure(Request,Profile) of
         {ok,Next} -> {reply,ok,S#{audio_profile := Next}};

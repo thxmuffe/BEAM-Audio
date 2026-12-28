@@ -163,13 +163,13 @@ connect(_,_) -> {error,endpoint_pending}.
 
 %% These carry a row for every Device in the Session.
 reply_size(#{<<"method">> := Method}) when Method=:=<<"session_devices">>;
-        Method=:=<<"session_connection_graph">>; Method=:=<<"session_graph_watch">> -> ?MAX_LIST_REPLY;
+        Method=:=<<"session_connection_graph">>; Method=:=<<"session_graph_watch">>; Method=:=<<"audio_endpoints">> -> ?MAX_LIST_REPLY;
 reply_size(#{<<"method">> := <<"monitor">>,<<"t_max_ms">> := _}=R) when not is_map_key(<<"peer_limit">>,R) ->
     ?MAX_LIST_REPLY;
 reply_size(_) -> ?MAX_REPLY.
 
 %% A Quiescence request may intentionally wait longer than ordinary commands.
-request_timeout(#{<<"method">> := <<"session_report">>}) -> 90000;
+request_timeout(#{<<"method">> := M}) when M=:=<<"session_report">>;M=:=<<"audio_endpoints">> -> 90000;
 request_timeout(#{<<"method">> := <<"analysis_result">>,<<"timeout_ms">> := Ms})
         when is_integer(Ms),Ms>0,Ms=<120000 -> max(30000,Ms+5000);
 request_timeout(#{<<"method">> := Method,<<"t_max_ms">> := Ms})

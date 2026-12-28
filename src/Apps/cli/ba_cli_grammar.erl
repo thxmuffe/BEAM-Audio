@@ -9,7 +9,7 @@
 -define(DEVICE_VERBS,["stop","set","call","wait","history","undo","redo"]).
 -define(VERBS,["new","stop","kill","join","leave","forget","set","call","wait","history","undo","redo",
                "status","get","list","statistics","measure","responsetime","calibrate","inspect","monitor","config","devices","control","web",
-               "ui","url","graph","air","report"]).
+               "ui","url","graph","air","report","speaker","microphone"]).
 
 %% --device is short for --devicename.
 normalize(Args) -> normal([case A of "--device" -> "--devicename";_ -> A end || A <- Args]).
@@ -190,6 +190,8 @@ help(Response,Calibration) ->
     "  beamaudio                        state of the Devices on this machine\n"
     "  beamaudio list                   every Device in the Session\n"
     "  beamaudio monitor                live table of the Session\n"
+    "  beamaudio speaker                every speaker in the Session, with its offsets\n"
+    "  beamaudio microphone             every microphone in the Session\n"
     "  beamaudio graph                  the Session's graph as JSON\n"
     "  beamaudio report --ui            measurements in the browser; reload for newer ones\n"
     "  beamaudio report --summary       the same in a few kB of JSON, for an AI\n"

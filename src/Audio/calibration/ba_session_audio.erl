@@ -3,7 +3,7 @@
 %% ba_calibration_results owns it. A tab ID can change on rejoin, so disk uses
 %% the invitation ID. The delay itself is ba_session_alignment's.
 -module(ba_session_audio).
--export([open/0,measured/3,peer/4,unsolved/1,corrected/3,result/1,map_result/1,configure/2,loudness/1,unmeasured/2]).
+-export([open/0,measured/3,peer/4,unsolved/1,corrected/3,result/1,map_result/1,configure/2,loudness/1,own_loudness/1,unmeasured/2]).
 -ifdef(TEST).
 -export([load/2,remap/2,announcement/1,loudness_announcement/1]).
 -endif.
@@ -135,6 +135,15 @@ outputs(Self,#{pairs := Pairs}=Measured) ->
             end,1,Rows),
             All
     end.
+
+%% A round counts the channels of all its outputs in one row; here, by output.
+own_loudness(#{audio_profile := #{measurement := #{device := Self}=Measured}}=S) ->
+    {_,Loudness}=loudness(S),
+    {Outputs,_}=lists:mapfoldl(fun(#{<<"channels">> := N}=Row,Ch) -> {{maps:get(<<"id">>,Row,unknown),Ch,N},Ch+N} end,
+                               0,maps:get(<<"outputs">>,Measured,[])),
+    [#{id => Id,channel => Ch-Before,db => Db} || #{output_device := D,output_channel := Ch,db := Db} <- Loudness,D=:=Self,
+        {Id,Before,N} <- Outputs,Ch>Before,Ch=<Before+N];
+own_loudness(_) -> [].
 
 us(Ms) -> round(Ms*1000).
 

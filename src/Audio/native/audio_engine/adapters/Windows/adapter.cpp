@@ -605,6 +605,21 @@ class WindowsAdapter final : public ba::Adapter {
         for (const auto &input : inputs_) names.push_back(input.name);
         return names;
     }
+    std::vector<Input> microphones() override {
+        std::vector<Input> list;
+        inputs();
+        for (const auto &input : inputs_) {
+            uint32_t channels = 1;
+            try {
+                Com<IAudioClient> probe;
+                open_device(input.id, probe, &channels);
+            } catch (const std::exception &) {
+                // Listed all the same: access may be denied.
+            }
+            list.push_back({input.name, channels, utf8(input.id.c_str())});
+        }
+        return list;
+    }
     uint32_t start_extra_capture(size_t index, int slot) override {
         if (index >= inputs_.size()) return 0;
         try {

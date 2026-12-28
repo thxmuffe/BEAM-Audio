@@ -55,6 +55,14 @@ UInt32 device_latency(AudioObjectID device, AudioObjectPropertyScope scope) {
            stream_latency;
 }
 
+double latency_ms(AudioObjectID device, AudioObjectPropertyScope scope) {
+    try {
+        return device_latency(device, scope) * 1e3 / property<Float64>(device, kAudioDevicePropertyNominalSampleRate);
+    } catch (const std::runtime_error &) {
+        return -1;
+    }
+}
+
 // Channels a device offers in one scope.
 uint32_t device_channel_count(AudioObjectID device, bool input) {
     auto a = address(kAudioDevicePropertyStreamConfiguration, input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput);
@@ -315,7 +323,8 @@ class MacAdapter final : public ba::Adapter {
         return property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice);
     }
     static Output describe(AudioObjectID d) {
-        return {device_name(d), device_channel_count(d, false), builtin_output(d), bluetooth_output(d), knob(d, -1), device_uid(d), hdmi_output(d)};
+        return {device_name(d), device_channel_count(d, false), builtin_output(d), bluetooth_output(d), knob(d, -1), device_uid(d), hdmi_output(d),
+                latency_ms(d, kAudioObjectPropertyScopeOutput)};
     }
 
    public:
@@ -344,6 +353,25 @@ class MacAdapter final : public ba::Adapter {
     uint32_t device_channels(bool input) const override {
         const auto device = input ? property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice) : target();
         return device_channel_count(device, input);
+    }
+
+    // The default input, which a capture opens, then every other physical one.
+    std::vector<Input> microphones() override {
+        std::vector<Input> list;
+        const auto main = property<AudioObjectID>(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice);
+        auto add = [&](AudioObjectID d) {
+            const uint32_t channels = device_channel_count(d, true);
+            if (!channels) return;
+            auto a = address(Knob[0], kAudioObjectPropertyScopeInput);
+            Float32 gain = -1;
+            UInt32 size = sizeof(gain);
+            if (AudioObjectGetPropertyData(d, &a, 0, nullptr, &size, &gain) != noErr) gain = -1;
+            list.push_back({device_name(d), channels, device_uid(d), gain, latency_ms(d, kAudioObjectPropertyScopeInput)});
+        };
+        if (main != kAudioObjectUnknown) add(main);
+        for (AudioObjectID d : object_list(kAudioObjectSystemObject, address(kAudioHardwarePropertyDevices)))
+            if (d != main && physical_output(d)) add(d);
+        return list;
     }
 
     // The output start_output opens first, then every other physical output device.

@@ -52,6 +52,8 @@ handle_call({set,Delays,Round},_,#{output := Now,outputs := Old}=S) ->
     Hardware=ba_audio_engine:output_correction_ms(),
     New=#{case Id of unknown -> Now; _ -> Id end => #{name => Name,ms => Ms-Hardware,round => Round}
           || {#{id := Id,name := Name},Ms} <- Delays},
+    ok=ba_speaker_history:add([{Id,Name,Hardware+Ms} || Id := #{name := Name,ms := Ms} <- New,Id=/=unknown],
+                              Round,erlang:system_time(millisecond)),
     {reply,ok,change(S#{outputs := maps:merge(Old,New)},S)};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 %% The delay saved before outputs had their own is taken to be of the first one seen.

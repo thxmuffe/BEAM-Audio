@@ -1154,6 +1154,35 @@ keys, audio or message bodies.
   or not_solved), `calibration_volume` and `volume_request`, and `clock_sync` or
   `clock_sync_failed` for each reading of UTC.
 
+### Speakers and microphones
+
+```sh
+beamaudio speaker
+beamaudio microphone --select /Kitchen/
+beamaudio speaker --json
+```
+
+One row per channel for every Device in the Session, in the same form for both:
+state, volume, level, measured level and offset, applied offset, the delay the
+operating system reports, and location. `-` (`null` in JSON) means unknown.
+Nothing is opened or played to make the list.
+
+- The first speaker of a Device is the one it plays on; the first microphone is
+  the one it would record. Only those have a level and an applied offset.
+- Offsets are in ms, positive when the output plays earlier to make up for its
+  delay. The measured level is relative to the middle Device of the latest round.
+- Last rounds: how many calibration values this Device keeps for the speaker, up
+  to 10, and their range. `--json` has each one as `[time, ms, round]`, newest
+  first. A value is relative to the Devices of its round, so compare speakers
+  measured in the same round. They stay when a Session is forgotten.
+- `speaker_id` in `--json` is the same for one Bluetooth speaker on every Mac and
+  iPhone. It is a hash; the speaker's address is not told. `null` elsewhere.
+- Delay (OS) is an estimate, not a measurement, and is compensated already.
+- No microphone offset or location is measured yet.
+
+A Device with an older build, or whose Inspect setting refuses, is listed as not
+answering. `--devicename` picks the Device that asks; `--select` filters by name.
+
 ## Inspect level history
 
 Use an updated local runtime and target. Strict permits diagnostics, Device

@@ -5550,3 +5550,18 @@ delay is relative to the Devices measured with it. Building the Mac app no longe
 Device's saved settings: the app carries the defaults, as on the other platforms.
 AVOIN and BEAM Audio need builds from the same day, because the name of the defaults changed.
 App packages were not built with this change.
+
+## Speaker and microphone lists (2026-12-28)
+
+`beamaudio speaker` and `beamaudio microphone` list every channel in the Session in one form. Each
+Device answers the new `endpoints` read for its own hardware (`ba_audio_endpoints`); asking all
+Devices is shared with the Session report. The engine now also reports microphones, volume and the
+delay the OS states. Checked on this Mac with two silent Devices and with unit tests. The iPhone
+adapter passed a syntax check only; the Windows adapter was not compiled. A Device needs this build
+to answer. No measured values were seen live, because no round was run.
+
+## Speaker history (2026-12-28)
+
+A Device keeps the last 10 calibration values of each speaker in `user.device.config`, and the
+speaker list shows them. It starts with the next round. Bluetooth speakers get a `speaker_id` that
+matches between Macs and iPhones. Checked with unit tests; no real round or Bluetooth speaker yet.

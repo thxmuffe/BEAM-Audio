@@ -30,6 +30,8 @@ commands() -> [
         [{<<"minutes">>,<<"integer">>,optional,<<"How far back, 1 to 120. Default 15.">>},
          {<<"to_ms">>,<<"integer">>,optional,<<"UTC millisecond where the time ends. Default now.">>},
          {<<"device">>,<<"string">>,optional,<<"Only this Device: its ID or the unique start of it.">>}]},
+    {audio_endpoints,window,read,<<"Every speaker and microphone in the Session, one row per channel: volume, level, measured level and offset, applied offset, and the delay the OS reports. null is unknown. Each Device's Inspect setting decides whether it answers.">>,
+        [{<<"device">>,<<"string">>,optional,<<"Only this Device: its ID or the unique start of it.">>}]},
     %% ---- This Device's audio
     {audio_control,window,action,<<"Turn this Device's broadcast (on air), microphone or speaker on or off.">>,
         [{<<"control">>,<<"string">>,required,<<"broadcast, microphone or speaker.">>},
@@ -102,6 +104,7 @@ command(audio_diagnostics,_) -> {ok,ba_audio_diagnostics:options()};
 command(set_spatial,R) -> ba_calibration:request({place,R});
 command(calibration_results,_) -> ba_calibration:request(results);
 command(session_report,R) -> swarm_session_report:collect(R);
+command(audio_endpoints,R) -> ba_audio_endpoints:session(R);
 
 %% Audio controls reply to the submission; the published state confirms it.
 command(audio_control,Request) ->

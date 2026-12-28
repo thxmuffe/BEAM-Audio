@@ -108,8 +108,13 @@ json Engine::measurement_command(const std::string &op, const json &c) {
         const auto inputs = adapter.inputs();
         for (const auto &output : adapter.outputs())
             outputs.push_back({{"name", output.name}, {"channels", output.channels}, {"onboard", output.onboard},
-                               {"bluetooth", output.bluetooth}, {"hdmi", output.hdmi}, {"id", output.id}});
-        return {{"inputs", inputs}, {"outputs", outputs}, {"backend", adapter.output_backend()}};
+                               {"bluetooth", output.bluetooth}, {"hdmi", output.hdmi}, {"id", output.id},
+                               {"volume", output.volume}, {"latency_ms", output.latency_ms}});
+        json microphones = json::array();
+        for (const auto &input : adapter.microphones())
+            microphones.push_back({{"name", input.name}, {"channels", input.channels}, {"id", input.id},
+                                   {"volume", input.volume}, {"latency_ms", input.latency_ms}});
+        return {{"inputs", inputs}, {"microphones", microphones}, {"outputs", outputs}, {"backend", adapter.output_backend()}};
     }
     if (op == "output_volume") return {{"volume", adapter.set_output_volume(std::clamp(c.at("volume").get<float>(), 0.f, 1.f))}};
     if (op == "local_result") return measurement.result();

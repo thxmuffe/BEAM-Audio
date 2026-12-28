@@ -3,7 +3,7 @@
 %% /ai assistant, the MCP server and `beamaudio report --summary` all use it.
 %% Each Device's Inspect setting decides whether it answers.
 -module(swarm_session_report).
--export([collect/1]).
+-export([collect/1,ask/2]).
 -ifdef(TEST).
 -export([merge/4,parallel/2]).
 -endif.
@@ -24,8 +24,20 @@
 collect(R) ->
     To=maps:get(<<"to_ms">>,R,erlang:system_time(millisecond)),
     Minutes=maps:get(<<"minutes">>,R,?MINUTES),Only=maps:get(<<"device">>,R,<<>>),
-    case is_integer(Minutes) andalso Minutes>0 andalso Minutes=<?MAX_MINUTES andalso is_integer(To) andalso To>Minutes*60000
-         andalso is_binary(Only) andalso ba_session_scope:current() of
+    case is_integer(Minutes) andalso Minutes>0 andalso Minutes=<?MAX_MINUTES andalso is_integer(To) andalso To>Minutes*60000 of
+        true ->
+            From=To-Minutes*60000,
+            case ask(#{<<"read">> => <<"summary">>,<<"from_ms">> => From,<<"to_ms">> => To},Only) of
+                {ok,Known,Answers} -> {ok,(merge(Answers,Known,From,To))#{session => ba_session_scope:current()}};
+                Error -> Error
+            end;
+        false -> {error,invalid_request}
+    end.
+
+%% Every Device of the Session, or the one whose ID starts with Only, answers
+%% Read: {ok, Devices known, [{Device, Answer}]}.
+ask(Read,Only) ->
+    case is_binary(Only) andalso ba_session_scope:current() of
         Session when is_binary(Session) ->
             Deadline=erlang:monotonic_time(millisecond)+?BUDGET_MS,
             case swarm:ask(devices,#{idle_ms => 2000,timeout_ms => 10000}) of
@@ -34,10 +46,8 @@ collect(R) ->
                     Start=string:uppercase(Only),
                     case [D || #{id := Id}=D <- Known,string:prefix(Id,Start)=/=nomatch] of
                         Asked when Only=:= <<>>;length(Asked)=:=1 ->
-                            From=To-Minutes*60000,
-                            Read=#{<<"read">> => <<"summary">>,<<"from_ms">> => From,<<"to_ms">> => To},
                             Ask=fun(Id) -> swarm_inspection:ask(Id,Read,Deadline-erlang:monotonic_time(millisecond)) end,
-                            {ok,(merge([{D,A} || {D,A} <- parallel(Ask,Asked)],length(Known),From,To))#{session => Session}};
+                            {ok,length(Known),parallel(Ask,Asked)};
                         _ -> {error,unknown_device}
                     end;
                 Error -> Error

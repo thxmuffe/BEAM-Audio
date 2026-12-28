@@ -8,6 +8,10 @@ unmeasured_test() ->
     ?assertEqual([<<"b">>,<<"late">>,<<"phone">>],ba_session_audio:unmeasured([<<"a">>,<<"c">>,<<"late">>],S)),
     ?assertEqual([],ba_session_audio:unmeasured([<<"a">>],S#{calibration_peers := []})).
 
+%% A round counts the channels of all outputs in one row; a list shows them by output.
+own_loudness_test() ->
+    ?assertEqual([],ba_session_audio:own_loudness(#{audio_profile => #{}})).
+
 %% A partial round sets the timing but keeps the places of Devices still here.
 partial_round_keeps_the_map_test() ->
     Round=fun(R,Heard) -> #{measurement => #{round => R,device => <<"me">>,pairs => []},heard => maps:from_list([{D,H} || {D,H} <- Heard])} end,
@@ -172,7 +176,12 @@ profile_test() -> in_directory(fun(Dir) ->
         end),
         ?assertEqual(#{session => A,device => Self},ba_session_audio:load(A,Self)),
         ?assertNot(filelib:is_file(filename:join([Dir,"sessions",A,"session_alignment.term"]))),
-        ?assertEqual(#{},ba_settings:get(output_delays,none))
+        ?assertEqual(#{},ba_settings:get(output_delays,none)),
+        %% Ten rounds of a speaker are kept; a round that reports again counts once.
+        ok=ba_settings:put(speaker_history,#{}),
+        [ba_speaker_history:add([{<<"x">>,<<"X">>,N*1.0}],<<N>>,N) || N <- lists:seq(1,12)],
+        ok=ba_speaker_history:add([{<<"x">>,<<"X">>,99.0}],<<12>>,13),
+        ?assertEqual([99.0|[N*1.0 || N <- lists:seq(11,3,-1)]],[Ms || #{ms := Ms} <- ba_speaker_history:values(<<"x">>)])
 end).
 
 in_directory(F) ->

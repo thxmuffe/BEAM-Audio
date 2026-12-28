@@ -54,6 +54,19 @@ struct Adapter {
     // Check routes without opening a microphone, including for speaker-only rounds.
     virtual bool calibration_hardware() { return device_channels(true) && device_channels(false); }
     virtual std::vector<std::string> inputs() { return {}; }
+    // Every microphone, for a list: the one a capture opens first. Never opens
+    // one. volume: its input gain, 0 to 1; negative when unknown, as latency_ms.
+    struct Input {
+        std::string name;
+        uint32_t channels;
+        std::string id = {};
+        float volume = -1;
+        double latency_ms = -1;
+    };
+    virtual std::vector<Input> microphones() {
+        if (const uint32_t channels = device_channels(true)) return {{"Microphone", channels}};
+        return {};
+    }
     virtual uint32_t start_extra_capture(size_t /*index*/, int /*slot*/) { return 0; }
     virtual uint32_t capture_channels(int /*slot*/) const { return device_channels(true); }
     virtual json measurement_issues() const { return json::array(); }
@@ -70,6 +83,7 @@ struct Adapter {
         float volume = -1;
         std::string id = {};  // the OS's own, the same after a restart
         bool hdmi = false;
+        double latency_ms = -1;  // what the OS says its path takes; negative when unknown
     };
     virtual std::vector<Output> outputs() { return {}; }
     // The speaker start_output opens: outputs()[i].id, or empty for the OS

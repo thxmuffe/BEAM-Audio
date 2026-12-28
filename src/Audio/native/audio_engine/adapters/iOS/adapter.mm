@@ -335,6 +335,15 @@ class IOSAdapter final : public ba::Adapter {
     uint32_t device_channels(bool input) const override {
         return input ? 1 : uint32_t(AVAudioSession.sharedInstance.outputNumberOfChannels);
     }
+    // The route's microphone while it records, else the one iOS would use.
+    std::vector<Input> microphones() override {
+        AVAudioSession *session = AVAudioSession.sharedInstance;
+        AVAudioSessionPortDescription *port = session.currentRoute.inputs.firstObject;
+        const bool recording = port != nil;
+        if (!port) port = session.availableInputs.firstObject;
+        const char *name = port.portName.UTF8String, *id = port.UID.UTF8String;
+        return {{name ? name : "Microphone", 1, id ? id : "", -1, recording ? session.inputLatency * 1e3 : -1}};
+    }
     // One output at a time: the current route. Its own speaker is onboard;
     // a Bluetooth or wired speaker is not next to the microphone. While the
     // microphone records (play-and-record), the built-in speaker is the
@@ -352,7 +361,7 @@ class IOSAdapter final : public ba::Adapter {
         // The built-in speaker has one ID, as the route and as the second output.
         const char *id = [port.portType isEqualToString:AVAudioSessionPortBuiltInSpeaker] ? "speaker" : port.UID.UTF8String;
         const bool hdmi = [port.portType isEqualToString:AVAudioSessionPortHDMI];
-        std::vector<Output> list{{name ? name : "", device_channels(false), onboard, bluetooth, session.outputVolume, id ? id : "", hdmi}};
+        std::vector<Output> list{{name ? name : "", device_channels(false), onboard, bluetooth, session.outputVolume, id ? id : "", hdmi, session.outputLatency * 1e3}};
         if (!onboard && [session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord])
             list.push_back({"iPhone speaker", 2, true, false, -1, "speaker"});
         return list;

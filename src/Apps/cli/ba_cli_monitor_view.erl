@@ -1,6 +1,6 @@
 %% Terminal output only. No Device queries or Session state.
 -module(ba_cli_monitor_view).
--export([print/1,print/3,render/2,safe/1]).
+-export([print/1,print/3,render/2,safe/1,device_label/1]).
 
 print(Frames) -> io:put_chars(render_frames(Frames,terminal_color(),false)).
 print(Frames,Saved,Details) ->
