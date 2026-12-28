@@ -1,20 +1,46 @@
-# BEAM Audio and Swarm plan
+# BEAM Audio, Device and Swarm plan
 
 ## Now
 
-[Direct-path retry](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
-works on two iPhones. [Two setups no longer wait for each other](SWARM-ROUTING.md#why-a-new-direct-path-takes-seconds-27-december-2026)
-after a relay is lost. Retest that on the phones with new builds. The Swarm API
-can ask one peer or the whole swarm (step 2), and answers spread out over time.
-Every whole-swarm question now goes through it.
+The current priority is [Device extraction](#device-extraction). The
+[first review](DEVICE.md) maps the existing code and compares established
+models. The [local API](../src/Device/README.md) now supports per-Device
+command providers. Next, align provider lifetime across the two startup paths.
 
-The [layout](BUILDING.md#where-things-live) now separates Swarm, Audio,
-Apps and Website. AVOIN supplies `/ai` in Chat and the MCP adapter.
-Rebuild both repositories and check the apps manually first. Then run
-regressions and compare [shared and separate VMs](#multiple-devices-in-one-beam-vm).
+Keep the [phone retry check](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
+and [shared versus separate VM comparison](#multiple-devices-in-one-beam-vm)
+open. Product plans remain in AVOIN under `docs/internal/PLAN.md`.
 
-Product features, packaging and business development are tracked in AVOIN
-under `docs/internal/PLAN.md`.
+## Device extraction
+
+1. **Reviewed.** Map startup, state, rights, hardware and extension points.
+2. **Reviewed.** Compare WoT, Matter, OCF, protocol negotiation and OTP.
+3. **First interface implemented.** Local start, stop, describe and invoke
+   reuse existing providers. Two Devices can expose different commands.
+4. **Next.** Align default and scoped provider selection. Preserve AVOIN
+   registration after startup. Check the same provider in a dedicated VM.
+   Then extract in small steps, retaining current handles and wire names.
+   - Move provider composition and public dispatch into Device. Keep Swarm
+     usable through its own operations without importing Device.
+   - Separate host services from per-Device worker startup and shutdown.
+     Check restart order, resource cleanup and independent identities.
+   - Separate membership rights and consent from audio-specific resources.
+     Preserve promises, return behaviour and permission revocation.
+5. Compose Audio as a Device application. Move playback policy and resource
+   vocabulary out of Swarm. Preserve the native media path.
+6. Verify Solfeggio through the interface, including participant-only Devices.
+7. Extend the [simulated refrigerator](../src/Device/README.md) with a
+   supervised provider once the worker lifecycle is available.
+8. Specify capability discovery and version negotiation separately from rights.
+9. Compare candidate libraries with the current implementation one at a time.
+
+Keep a replacement only if it simplifies the code and improves measured
+large-scale performance. Compare small sessions too. Match host, VM placement,
+topology, network conditions and workload. Measure join and settlement time
+separately, failed joins, recovery, p95/p99 request latency, CPU, peak memory
+and traffic per Device. Include integration and maintenance costs. Measure
+audio delivery separately with audio enabled. Keep the current implementation
+as the control.
 
 ## Extracting Swarm
 

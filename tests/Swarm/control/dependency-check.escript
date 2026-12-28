@@ -14,6 +14,7 @@ parts() -> [
     {session,   ["session"]},
     {device,    ["device","monitoring"]},
     {api,       ["api","Swarm"]},
+    {participant, ["Device"]},
     {streams,   ["streams"]},
     {audio,     ["calibration","diagnostics","engine","io","synth"]},
     {playback,  ["playback"]},
@@ -23,7 +24,7 @@ parts() -> [
 places(Root) ->
     Ranks=maps:from_list([{F,N} || {N,{_,Fs}} <- lists:enumerate(parts()),F <- Fs]),
     maps:from_list([{list_to_atom(filename:basename(F,".erl")),{Side,Rank}}
-                    || Side <- ["Swarm","Audio","Apps"],
+                    || Side <- ["Swarm","Device","Audio","Apps"],
                        F <- filelib:wildcard("**/*.erl",filename:join([Root,"src",Side])),
                        {ok,Rank} <- [maps:find(case filename:split(F) of [_] -> Side;[D|_] -> D end,Ranks)]]).
 

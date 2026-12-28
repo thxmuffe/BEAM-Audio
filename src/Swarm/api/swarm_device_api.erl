@@ -8,7 +8,7 @@
 %%   - read or action, description and parameters for API clients.
 %% Each provider declares its commands and handles only its own names.
 -module(swarm_device_api).
--export([request/1,commands/0,methods/1,config_options/1,printable/1]).
+-export([request/1,tables/0,tables/1,commands/0,methods/1,config_options/1,printable/1]).
 
 -type caller() :: window | host | owner.
 -type kind() :: read | action.
@@ -25,9 +25,9 @@
 -spec commands() -> [command()].
 commands() -> lists:append([Table || {_,Table} <- tables()]).
 
-tables() ->
-    [{?MODULE,local_commands()} |
-     [{Module,Module:commands()} || Module <- swarm_settings:component(device_apis)]].
+tables() -> tables(swarm_settings:component(device_apis)).
+tables(Providers) ->
+    [{?MODULE,local_commands()} | [{Module,Module:commands()} || Module <- Providers]].
 
 local_commands() -> [
     %% ---- The Session as this Device sees it

@@ -1,5 +1,25 @@
 # Current implementation and validation
 
+## First Device interface
+
+The [local Device API](../src/Device/README.md) reuses the existing handle,
+supervisor and command dispatcher. Providers can differ between Devices.
+Seven focused EUnit tests passed across device_tests, swarm_device_tests
+and swarm_device_api_tests. The dependency check on the test build found
+no upward calls across 180 modules. No dedicated VM comparison, hardware,
+live Solfeggio round, app build or regression run in this step.
+
+## Device architecture review
+
+[Mapped Device responsibilities and reviewed existing models](DEVICE.md).
+Default and scoped Devices select providers differently. The shared CLI
+supplies three providers explicitly. The review informed the first local interface.
+
+The owner reports 1,000 silent Devices joining in roughly a minute or less.
+This is a useful scale target. Timing, graph settlement, resource use and
+delivery percentiles have not been independently measured in this review.
+The silent run provides no evidence of audio stream capacity.
+
 ## Source layout and product commands
 
 Moved core sources, tests and build targets into their respective layers.

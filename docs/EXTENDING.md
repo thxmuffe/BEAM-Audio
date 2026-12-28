@@ -8,6 +8,7 @@ first way below that is enough.
 | Script or automate Devices | The [CLI](../src/Apps/cli/README.md) with JSON output | Anything |
 | Control a running Device from your program | The [Device API](../src/Apps/cli/README.md#generic-device-api-calls) | Anything |
 | Make your own interface | Your own [web assets](../src/Apps/webapp/README.md#start-it): `beamaudio ui --assets DIR` | HTML and JavaScript |
+| Start independent Devices with local command providers | [Device](../src/Device/README.md) | Erlang |
 | Run your own code inside a Device | An OTP application, below | Erlang or Elixir |
 | Calibrate a Session your own way | A [calibration controller](protocols/calibration.md#session-controller) | Erlang or Elixir |
 | Add your own Chat commands | A `chat_commands` module, below | Erlang or Elixir |

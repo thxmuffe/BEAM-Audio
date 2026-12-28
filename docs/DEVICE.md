@@ -1,0 +1,204 @@
+# Device architecture and interface
+
+Design notes for the [renewal plan](PLAN.md#device-extraction). The [local Device API](../src/Device/README.md) is the first extraction. For application extensions see
+[Building on BEAM Audio](EXTENDING.md).
+
+## What is a Device?
+
+A Device is an autonomous participant with an identity, local state and
+authority to use resources. It can participate in several swarms. A peer is
+another participant as seen through a network connection. A single Device
+can have several connections, lose all of them and still exist. A VM hosts
+one or more Devices. A physical output is a resource a Device may control.
+
+Swarm should let an application exchange messages without adopting our
+Device model. Device should let an application add behaviour without
+implementing networking, persistence or a second command dispatcher.
+An audio Session uses a swarm. Existing Session identifiers remain valid.
+
+## Interface and examples
+
+The [first local API](../src/Device/README.md) implements `start/1`, `stop/1`,
+`describe/1` and `invoke/4` using existing OTP command providers. A component
+can read a published graph or ask a worker. It owns its state and decides
+how to access hardware. Descriptions expose operations, never storage details.
+
+For example, inside a running AVOIN Device with its API installed and an
+authorized Session selected, this local owner call **starts a real round**.
+
+```erlang
+device:invoke(default, avoin_calibration_api, solfeggio, #{}).
+```
+
+The controller chooses the participants today. The following examples are
+**proposals**, not available calls.
+
+### Composition
+
+```erlang
+{ok, Device} = device:start(#{
+    name => <<"Living room">>,
+    components => beamaudio:components() ++
+                  [avoin_calibration, avoin_assistant, avoin_speaker_layout]
+}).
+```
+
+One computer can play, capture, relay, monitor, process audio and take part
+in calibration, concurrently or at different times. Changing a responsibility
+should not require a new identity, new Device or different VM.
+
+A component is installed code. A capability describes a service it can
+provide. A protocol defines the messages peers can exchange to use it.
+A responsibility is work it is doing now. A right is a promise within one
+membership. Consent is local permission. A licence is a product entitlement.
+None of these follows automatically from another.
+
+### Properties, actions and events
+
+```erlang
+%% Proposed optional metadata for the existing provider.
+describe() ->
+    #{id => refrigeration,
+      protocols => [<<"/refrigeration/control/1">>],
+      properties => #{temperature => #{access => read, unit => celsius},
+                      target_temperature => #{access => read_write,
+                                              right => operate}},
+      actions => #{defrost => #{right => operate}},
+      events => [temperature_alarm]}.
+```
+
+```erlang
+device:get(Fridge, refrigeration, temperature),
+device:set(Fridge, refrigeration, target_temperature, 5.0),
+device:get(Device, audio, level),
+device:set(Device, audio, volume, 0.8).
+```
+
+Keep one source of command descriptions. Derive help and discovery from it
+where possible. A component may use ordinary supervised workers or none.
+Expose stable protocol identifiers to peers, keeping module names local.
+A protocol may serve many actions. Negotiate compatible versions on the
+relevant connection and ask for details only when needed. Deliver events
+to interested subscribers. Never replicate the full catalogue by default.
+
+### Calibration and delegated work
+
+```erlang
+Candidates = swarm:neighbours(Swarm),
+%% Alternatively select swarm:region(Swarm, left_surround).
+Eligible = swarm:select(Candidates, {supports, <<"/audio/calibration/1">>}),
+Participants = swarm:freeze(Eligible),
+avoin_calibration:calibrate(Device, Participants).
+```
+
+The controller includes the initiating Device when appropriate. Freeze a
+version of the selected identities for this round. A later neighbour change
+does not enlist a new participant. A frozen group guarantees neither presence
+nor consent. Check consent when acting and report missing replies at the
+deadline. Release the immutable value when the round finishes.
+
+A licensed controller could offer orchestration while present. Peers could
+request a round through that service and execute their own local operations.
+If the controller leaves, stop offering new rounds through it. Keep the
+algorithm on the controller. Recipients can retain any instructions they
+receive. Remote invocation does not transfer a licence, install code, grant
+rights or bypass consent. Defer transferable entitlements and mobile code.
+
+### Settings
+
+Keep the existing `system.device.config` defaults and each Device's
+`user.device.config` overrides. Product components can contribute settings
+without rewriting defaults or sharing another Device's state. Distinguish
+persisted settings from the startup choice of providers.
+
+## Where the responsibilities live today
+
+Paths below are relative to [src](../src/). The last column is a proposal.
+
+| Concern | Current implementation | Target owner |
+|---|---|---|
+| Host and lifetime | Apps/ba_app, Swarm/swarm_devices, swarm_device_sup, swarm_device | Host provides shared OTP services. Device owns its supervision tree and handle. |
+| Identity and state | Swarm/base/swarm_device_scope, base/protocol/swarm_authentication, base/configuration/swarm_settings | Device selects persistent identity and storage. Swarm authenticates messages with the supplied identity. |
+| Membership | Swarm/session/swarm_join, swarm_session, swarm_saved_sessions | Device remembers where to return and what it promises there. Swarm handles admission, connections and recovery. |
+| Messaging | Swarm/network, session/gossip, session/requests/swarm and swarm_reads | Swarm owns routing, delivery, expiry and replies. The consuming component interprets its payload. |
+| Commands and state | Swarm/api/swarm_device_api, device/swarm_device_state, Audio/playback/ba_device_state | Device assembles providers. Swarm supplies the network view. Audio supplies playback state. |
+| Rights | Swarm/session/requests/swarm_privileges, swarm_session | Device owns per-membership rights, requests and answers. Swarm transports their signed records. Audio declares on_air. |
+| Local consent | Swarm/base/configuration/swarm_device_config, session/requests/swarm_device_permission | Device owns approval, expiry and revocation. Audio maps playback, recording and calibration to resources. |
+| Media policy | Swarm/session/swarm_response_setting, swarm_session, swarm_chat | Audio owns response time, broadcast and silence rules and their messages. Preserve existing wire topics. |
+| Hardware | Audio/engine, Audio/native, Audio/playback | A provider owns its hardware. Audio keeps all media in native code. Device supervises the provider and mediates access. |
+| Presentation | Apps/cli, Apps/bridge and product UI | Apps expose the supported operations to each caller. A product supplies its own commands and help. |
+
+Moving files alone would leave dependencies in callbacks, configuration
+keys, command descriptions and wire vocabulary. The earlier dependency
+check measures module calls. It cannot establish these boundaries.
+
+## Two startup paths
+
+1. [ba_app](../src/Apps/ba_app.erl) starts the default Device.
+   [swarm_device_sup](../src/Swarm/swarm_device_sup.erl) reads the
+   [application configuration](../src/ba_device.app.src). The Device starts
+   its audio worker after Reception. Each joined Session gets additional
+   workers through [swarm_session_runtime_sup](../src/Swarm/session/swarm_session_runtime_sup.erl).
+2. [swarm_device:start/1](../src/Swarm/swarm_device.erl) starts a supervised
+   child with an empty override map. The shared CLI instead calls
+   [start_in/3](../src/Apps/cli/ba_cli_shared.erl) with report, private read
+   and payload providers. The supervisor merges them into
+   [network defaults](../src/Swarm/swarm_devices.erl). Its scoped branch
+   calls `tree(#{})`, so a supplied Device-level `after_reception` child
+   would be ignored. Session-level workers have a separate lookup.
+3. [swarm_settings:component/1](../src/Swarm/base/configuration/swarm_settings.erl)
+   reads the scoped map when present. A missing key there raises an error.
+   The default Device reads the OTP application environment. Changing the
+   environment at runtime therefore does not update scoped maps.
+
+The host should choose placement. The application should choose capabilities.
+Today the shared CLI also decides which providers make a silent Device.
+These are independent decisions. Keep existing silent defaults and avoid
+implicitly granting hardware access to another Device.
+
+## An extension in practice
+
+AVOIN registers a Device API provider and Chat handler at application startup.
+Its solfeggio command checks membership and calls
+[ba_calibration:request/1](../src/Audio/calibration/ba_calibration.erl).
+The installed controller starts a round and chooses whether to apply the
+result. A participant can still play or go silent without the controller.
+Installing it also handles Sessions that were already open.
+
+This exposes three different questions a developer needs answered.
+
+- **Can this Device participate?** Its installed resources and protocols decide.
+- **Can it initiate a round?** A controller and a command provider are required.
+- **May it act now?** Membership, the caller, local consent and current state decide.
+
+A Session-wide right is never a substitute for local microphone consent.
+The invitation remains the admission boundary. A signature identifies the
+author of a promise. Other Devices do not verify entitlement. Preserve the
+rights held on return and the existing distinction between leave, kick and ban.
+Do not turn Device-wide configuration into Device-wide rights across swarms.
+
+## What to borrow
+
+| Reference | Useful idea | Limit in this project |
+|---|---|---|
+| [W3C WoT Thing Description 1.1](https://www.w3.org/TR/wot-thing-description11/) | Describe properties, actions and events separately from their protocol bindings. | Reuse existing command metadata first. A read such as a log query need not be a property. No new JSON-LD requirement. |
+| [Matter Device Data Model](https://developers.home.google.com/matter/primer/device-data-model) | Endpoints distinguish instances. Clusters group related attributes, commands and events. Client and server roles differ. | A speaker can participate without initiating. Keep individual outputs addressable without making each a network peer. |
+| [OCF Core, resource discovery](https://openconnectivity.org/specs/OCF_Core_Specification.pdf) | Discover resources by type and interface, then address individual instances. | Query a relevant peer for detail. Avoid distributing every Device's full description across a swarm. |
+| [Multistream-select](https://github.com/multiformats/multistream-select) | Agree on a mutually supported protocol before using it. | Protocol support does not imply consent. Never add a handshake per gossip message or audio packet. |
+| [OTP supervisors](https://www.erlang.org/doc/system/sup_princ.html) and [application configuration](https://www.erlang.org/doc/apps/kernel/application.html) | Use normal child specs and explicit startup arguments for each instance. | Application environment is shared within a VM. Keep per-Device choices scoped and preserve restart and shutdown order. |
+
+For a refrigerator, temperature is a property, changing the setpoint is
+an action, and a door alarm is an event. Two compartments can expose the
+same capability with distinct local identifiers. The driver enforces safe
+limits even if a remote peer promises it has operating rights. The first
+example should only read simulated temperature, requiring no real hardware.
+
+These are design references. No performance comparison or interoperability
+claim follows from the similarity of the models.
+
+## Next implementation decision
+
+Decide which providers are fixed at creation and which can change after a
+Device joins. Keep late controller installation working. Before extracting
+supervision, check provider restart, permission revocation and teardown.
+A hardware provider must never start solely because a Device is alone in a VM.
