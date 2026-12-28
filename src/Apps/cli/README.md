@@ -1669,7 +1669,8 @@ What to do, and to what, are plain words. Dashes are only for optional extras.
 - No verb is `status`. A word that is not one of the verb's own is a Device
   name: `stop Kitchen`, `monitor AVOIN`, `stop a b --yes`. No name means
   the default Device (`AVOIN`), except that `kill` takes every local Device.
-  A Device named like a verb's own word (`all`, `once`) needs `--devicename`.
+  A Device named like a verb's own word (`all`, `once`) needs `--device NAME`
+  (short for `--devicename`).
 - `all`: `list`, `monitor`, `calibrate`, `measure`, `stop`, `kill`.
 - `ui` starts the Device with its web UI and opens it; `url` prints its address;
   `graph` prints the Session's graph as JSON.
@@ -1677,12 +1678,17 @@ What to do, and to what, are plain words. Dashes are only for optional extras.
   `new monitor` makes one that plays no audio (the reusable "CLI" Device),
   `new session NAME` a Session on the selected Device (prints its link; a Device
   already in a Session refuses).
-- `join LINK` and `leave` change a Device's Session; `air on` and `air off` put it on or off air.
+- `join LINK` joins a Session. `leave LINK` or `leave ID` leaves one, `leave all`
+  every Session this Device has open. `leave` alone leaves its first open one.
+- `set WHAT VALUE` changes a Device or its Session: `set responsetime 90ms`,
+  `set mic enable` (also `speaker`, `broadcast`; or `disable`), `set config debug true`,
+  `set on-air` and `set on-air off`.
 - `call METHOD` sends a Device API method without arguments; with arguments,
   `call '{"method":...}'`.
 - `measure counters [all]` reads the packet counters; `measure start`, `stop`,
   `read` and `record` are the opt-in sampling.
-- Older spellings (`--stop`, `--ui`, `stop device --devicename X --all`) still work.
+- Older spellings (`--stop`, `--ui`, `stop device --devicename X --all`, `air on`, `responsetime 200`,
+  `set enable mic`, `config set debug true`) still work.
 
 `stop` and `kill` that reach more than one Device (`--all`, a name list, or
 `kill` with several local Devices running) refuse with `confirmation_required`

@@ -197,8 +197,25 @@ copy_log(Name,Query,Chunk,F,Size,Version) ->
             copy_log(Name,Q,log_chunk(Name,Q),F,Size,Version);
         false -> fail(1,<<"Log ended before its reported size; retry.">>)
     end.
-leave(A) ->
-    emit(request(one_name(A),#{<<"method">> => <<"leave_session">>})).
+leave(#{all := true,session := _}) -> fail(2,<<"Name one Session or all, not both.">>);
+leave(#{all := true}=A) ->
+    Name=one_name(A),
+    emit([leave(Name,Tab) || Tab <- open_sessions(Name)]);
+leave(#{session := Text}=A) ->
+    Name=one_name(A),Session=session_id(list_to_binary(Text)),
+    case [Tab || #{<<"session">> := Id}=Tab <- open_sessions(Name),Id=:=Session] of
+        [Tab] -> emit(leave(Name,Tab));
+        [] -> fail(1,<<"This Device has no such Session open.">>)
+    end;
+leave(A) -> emit(request(one_name(A),#{<<"method">> => <<"leave_session">>})).
+leave(Name,#{<<"id">> := Slot}) -> request(Name,#{<<"method">> => <<"leave_session">>,<<"session">> => Slot}).
+open_sessions(Name) ->
+    #{<<"sessions">> := Tabs}=request(Name,#{<<"method">> => <<"list_sessions">>}),
+    [Tab || #{<<"session">> := Id}=Tab <- Tabs,is_binary(Id)].
+session_id(<<"beamaudio://",_/binary>>=Link) ->
+    try ba_invitation:parse_invitation(Link) of {_,#{<<"session">> := Id}} -> Id
+    catch _:_ -> fail(2,<<"Invalid Session link.">>) end;
+session_id(Id) -> string:uppercase(Id).
 
 get_devices(A) ->
     R=request(one_name(A),#{<<"method">> => <<"session_devices">>}),

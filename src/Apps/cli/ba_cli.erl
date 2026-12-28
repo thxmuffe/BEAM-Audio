@@ -170,7 +170,10 @@ spec(Root) ->
             #{name => value,long => "-value",type => string}],
           handler => fun(A) -> case maps:get(counters,A) of true -> ba_cli_statistics:run(A);false -> swarm_cli_measurements:run(A) end end},
       "join" => Device(fun swarm_cli:join/1,[#{name => link,long => "-link",type => string,required => true}]),
-      "leave" => Device(fun swarm_cli:leave/1,[]),
+      "leave" => #{help => "Leave a Session: the one named by its link or ID, all of this Device's, or its first open one.",
+          arguments => [#{name => all,long => "-all",action => {store,true},default => false},
+                        #{name => session,long => "-session",type => string,help => "The Session's link or ID."}],
+          handler => fun swarm_cli:leave/1},
       "new" => #{commands => #{
           "session" => Device(fun swarm_cli:new_session/1,[#{name => sessionname,long => "-name",type => string,default => "Session"}]),
           "device" => Device(fun(A) -> emit(new_device(A,Root)) end,
@@ -591,7 +594,8 @@ config_set(A) ->
         false -> null
     end,
     emit(#{device => Running,mac => Mac}).
-response_time(#{value := Text}=A) ->
+response_time(#{value := Typed}=A) ->
+    Text=re:replace(Typed,"^([0-9]+)ms$","\\1",[{return,list}]),
     Value=try list_to_integer(Text) catch error:badarg -> list_to_binary(Text) end,
     Name=one_name(A),
     case ba_response_setting:selection(Value) of

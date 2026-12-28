@@ -117,6 +117,26 @@ def main():
         assert run('inspect', 'device', '--devicename', observer_name)['session']['state'] == 'authorized'
         invitation_file.unlink()
         assert monitor()['state'] == 'authorized', 'active membership required another invitation'
+        # Leave one Session by its ID or link, or all of them.
+        def sessions(name):
+            return [tab['session'] for tab in cli.api(name, 'list_sessions')['sessions'] if tab['session']]
+        def left(name, *remaining):
+            cli.wait(f'{name} did not leave', 15, lambda: sessions(name), lambda now: now == list(remaining))
+        slot = cli.api('test1', 'new_session')['session_id']
+        reply = cli.api('test1', 'create_session', session=slot, name='Second', receptions=[cli.url])
+        assert reply['error'] is None, reply['error']
+        second = next(s for s in cli.wait('No second Session', 15, lambda: sessions('test1'), lambda now: len(now) == 2)
+                      if s != session)
+        assert cli.attempt('leave', '0' * 32, 'test1').returncode == 1
+        run('leave', second.lower(), '--device', 'test1')
+        left('test1', session)
+        run('leave', invitation, 'test2')
+        left('test2')
+        cli.api('test1', 'create_session', session=cli.api('test1', 'new_session')['session_id'],
+                name='Third', receptions=[cli.url])
+        cli.wait('No third Session', 15, lambda: sessions('test1'), lambda now: len(now) == 2)
+        assert len(run('leave', 'all', 'test1')) == 2
+        left('test1')
         run('stop', 'device', '--all', '--yes')
         assert not list(cli.devices.glob('*/running.json'))
         print('CLI Session smoke passed: loopback admission, invitation, shared readiness, scoped inspection, teardown; no audio.')

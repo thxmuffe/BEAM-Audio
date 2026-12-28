@@ -126,6 +126,25 @@ AIR delay on the live checklist. If it persists, measure click, bridge
 acknowledgement and capture confirmation separately.
 
 
+## Calibration: separate measuring, and a faster sound
+
+Owner's request, 2026-12-28. AVOIN decides; BEAM Audio plays, records and measures.
+
+1. **Done.** Command cleanup.
+2. Two settings files: `system.device.config` (read at startup) and `user.device.config`, which
+   holds each output's delay and survives a reinstall. Delays are relative to the Devices measured
+   together, so a new round must keep the earlier reference.
+3. `speaker` and `microphone` lists with volume, level, measured and applied offset, and location.
+4. `measure output_sync`, `measure clock_sync` and `apply`. Apply only output delays: clocks
+   already sync continuously. `calibrate` measures and applies.
+5. A new sound: a 1 s rising run of solfeggio notes joined by glides, the same for every Device,
+   starting 300 ms apart. Then measuring while music plays, which a round now replaces.
+
+A simulation of eight speakers in an echoing room, with music up to 10 dB louder, placed every
+arrival of that run within 0.5 ms. Steady solfeggio tones, chords and overtones failed: they
+repeat too regularly to show when they arrived. Real speakers and rooms are untested. Rounds
+now accept only the 4 s sweep, and every Device in a round needs a build that knows the new sound.
+
 ## Idea: a background service and one audio server
 
 Owner's idea, 2026-12-28. Not started; recent changes are tested in deployment first.

@@ -64,7 +64,16 @@ plain_words_test_() ->
         {"forget ID",["forget","session","--sessionid","ID"]},{"inspect Room",["inspect","--devicename","Room"]},
         {"inspect logs Room --tail 9",["inspect","logs","--devicename","Room","--tail","9"]},
         {"get invitation Room",["get","invitation","--devicename","Room"]},{"wait ready Room",["wait","device","--until","ready","--devicename","Room"]},
-        {"set enable mic",["set","device","--enable","mic"]},{"air on Room",["control","--onair","true","--devicename","Room"]},
+        {"set enable mic",["set","device","--enable","mic"]},{"set mic enable Room",["set","device","--enable","mic","--devicename","Room"]},
+        {"set speaker disable",["set","device","--disable","speaker"]},
+        {"set responsetime 200ms Room",["responsetime","200ms","--devicename","Room"]},
+        {"set config debug true Room",["config","set","debug","true","--devicename","Room"]},
+        {"set on-air Room",["control","--onair","true","--devicename","Room"]},{"set on-air off",["control","--onair","false"]},
+        {"leave Room",["leave","--devicename","Room"]},{"leave all Room",["leave","--all","--devicename","Room"]},
+        {"leave beamaudio://s/L",["leave","--session","beamaudio://s/L"]},
+        {"leave 0123456789abcdef0123456789ABCDEF Room",["leave","--session","0123456789abcdef0123456789ABCDEF","--devicename","Room"]},
+        {"status --device a",["status","--devicename","a"]},{"--device a stop",["stop","device","--devicename","a"]},
+        {"help set on-air",["control","--help"]},{"help set mic",["set","--help"]},{"air on Room",["control","--onair","true","--devicename","Room"]},
         {"call snapshot Room",["call","device","--request","{\"method\":\"snapshot\"}","--devicename","Room"]},
         {"call {} Room",["call","device","--request","{}","--devicename","Room"]},
         {"call Room --request {}",["call","device","--devicename","Room","--request","{}"]},
@@ -80,6 +89,8 @@ examples_parse_test_() ->
         [?assertMatch({ok,_,_,_},argparse:parse(n(string:lexemes(re:replace(Part,"\\[|\\]","",[global,{return,list}])," ")),
             ba_cli:spec("."),#{progname => "beamaudio"}),Part) || Part <- string:split(Typed," | ",all)]
     end) || L <- Lines].
+
+capability_needs_a_state_test() -> ?assertThrow({cli_error,2,_},n(["set","mic"])).
 
 response_time_test() ->
     lists:foreach(fun(Args) ->

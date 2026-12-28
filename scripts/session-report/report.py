@@ -610,7 +610,7 @@ def main():
     parser.add_argument("--last", type=duration, default=900, help="range ending now (default 15m)")
     parser.add_argument("--from", dest="start", type=clock, help="local HH:MM[:SS] or ISO time")
     parser.add_argument("--to", dest="end", type=clock, help="local HH:MM[:SS] or ISO time (default now)")
-    parser.add_argument("--devicename", help="running local Device to collect through (default: the first one in a Session)")
+    parser.add_argument("--devicename", "--device", help="running local Device to collect through (default: the first one in a Session)")
     parser.add_argument("--out", type=Path, help="Report directory (default: system temporary storage)")
     parser.add_argument("--open", action="store_true", help="open the report in the browser")
     parser.add_argument("--summary", action="store_true", help="print a short JSON summary and save nothing")

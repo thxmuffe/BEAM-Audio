@@ -5532,3 +5532,11 @@ read, and up to 1,370 processes waited for `code_server`. Both ways now call
   expired, and 496 of 1001 Devices reported.
 - Limits: these Devices are silent and share one VM on one Mac. Playing audio on many Devices and
   real networks are not covered.
+
+## CLI command forms (2026-12-28)
+
+`set` is the one form for changes: `set responsetime 90ms`, `set mic enable`, `set on-air`,
+`set config KEY VALUE`. `leave` takes a link, an ID or `all`. `--device` is short for
+`--devicename`. The help has Session and Calibrate sections. Earlier spellings still work.
+Checked with the CLI unit tests and `cli-session-integration`, which leaves Sessions by ID, by
+link and all at once.

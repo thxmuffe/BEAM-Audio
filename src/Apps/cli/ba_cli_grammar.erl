@@ -11,9 +11,11 @@
                "status","get","list","statistics","measure","responsetime","calibrate","inspect","monitor","config","devices","control","web",
                "ui","url","graph","air","report"]).
 
-normalize([]) -> ["status"];
-normalize(["help"|Rest]) -> normalize(Rest++["--help"]);
-normalize([Word|_]=Args) ->
+%% --device is short for --devicename.
+normalize(Args) -> normal([case A of "--device" -> "--devicename";_ -> A end || A <- Args]).
+normal([]) -> ["status"];
+normal(["help"|Rest]) -> normal(Rest++["--help"]);
+normal([Word|_]=Args) ->
     case maps:is_key(Word,application:get_env(ba_device,cli_commands,#{})) of
         true -> Args;
         false -> standard(Args)
@@ -64,6 +66,18 @@ command("graph",Before,After) -> command("monitor",Before,["graph"|After]);
 command("air",Before,[State|After]) when State=:="on";State=:="off" ->
     ["control","--onair",atom_to_list(State=:="on")|Before++words("air",After,Before)];
 command("air",_,_) -> throw({cli_error,2,#{error => <<"Say `beamaudio air on` or `beamaudio air off`.">>}});
+%% `set WHAT VALUE` is the one form for everything a Device can be told to change.
+command("set",Before,["responsetime"|After]) -> command("responsetime",Before,After);
+command("set",Before,["config",[K|_]=Key,Value|After]) when K=/=$- ->
+    ["config","set",Key,Value|Before++words("set config",After,Before)];
+command("set",Before,["config"|After]) -> ["config","set"|Before++After];
+command("set",Before,["on-air",State|After]) when State=:="on";State=:="off" -> command("air",Before,[State|After]);
+command("set",Before,["on-air"|After]) -> command("air",Before,["on"|After]);
+command("set",Before,[What,State|After]) when (What=:="speaker" orelse What=:="mic" orelse What=:="broadcast"),
+                                              (State=:="enable" orelse State=:="disable") ->
+    ["set","device","--"++State,What|Before++words("set",After,Before)];
+command("set",_,[What|_]) when What=:="speaker";What=:="mic";What=:="broadcast" ->
+    throw({cli_error,2,#{error => list_to_binary(["Say `beamaudio set ",What," enable` or `beamaudio set ",What," disable`."])}});
 command("new",Before,After) ->
     case After of
         ["monitor"|Rest] -> ["new","device","--monitor-only"|silent(named(Before++words("new",Rest,Before)))];
@@ -75,6 +89,13 @@ command("new",Before,After) ->
 command("responsetime",Before,[[C|_]=Value|Rest]) when C=/=$- ->
     ["responsetime",Value|Before++words("responsetime",Rest,Before)];
 command("join",Before,[[C|_]=Link|Rest]) when C=/=$- -> ["join","--link",Link|Before++words("join",Rest,Before)];
+%% Any other word after `leave` is a Device name.
+command("leave",Before,["all"|After]) -> ["leave","--all"|Before++words("leave",After,Before)];
+command("leave",Before,[Word|After]=Args) ->
+    case re:run(Word,"^(beamaudio://.*|[0-9a-fA-F]{32})$",[{capture,none}]) of
+        match -> ["leave","--session",Word|Before++words("leave",After,Before)];
+        nomatch -> ["leave"|Before++words("leave",Args,Before)]
+    end;
 command("forget",Before,["session"|After]) -> ["forget","session"|Before++session_id("forget",After,Before)];
 command("forget",Before,After) -> command("forget",Before,["session"|After]);
 command("inspect",Before,["session"|After]) -> ["inspect","session"|Before++session_id("inspect",After,Before)];
@@ -150,6 +171,9 @@ help_path("ui",_) -> ["web"];
 help_path("url",_) -> ["get","web"];
 help_path("graph",_) -> ["monitor"];
 help_path("air",_) -> ["control"];
+help_path("set",["on-air"|_]) -> ["control"];
+help_path("set",["responsetime"|_]) -> ["responsetime"];
+help_path("set",["config"|_]) -> ["config","set"];
 help_path(Verb,[Noun|_]) ->
     Nouns=#{"new" => ["device","session"],"get" => ["methods","devices","web","session","invitation"],
             "inspect" => ["device","joins","levels","logs","session","streams"],"config" => ["get","set"],"forget" => ["session"],"kill" => ["device"]},
@@ -183,19 +207,24 @@ help(Response,Calibration) ->
     "  beamaudio new monitor join LINK  a Device that only watches\n"
     "  beamaudio new session Party      create a Session; prints its link\n"
     "  beamaudio stop Kitchen           end a Device cleanly (kill: by force)\n"
-    "  beamaudio stop all --yes         more than one Device needs --yes\n\n"
-    "Control:\n"
-    "  beamaudio join LINK | leave      join a Session | leave it\n"
-    "  beamaudio air on | air off       on air | off air (needs a running Monitor)\n"
-    "  beamaudio responsetime 200       "++Response++"\n"
-    "  beamaudio calibrate [all]        "++Calibration++"\n"
-    "  beamaudio set enable mic         allow speaker, mic or broadcast (or: disable)\n"
-    "  beamaudio config set debug true  change a setting\n"
-    "  beamaudio call snapshot          any Device API method (get methods lists them)\n"
-    "  beamaudio wait ready | history | undo | redo\n"
+    "  beamaudio stop all --yes         more than one Device needs --yes\n"
     "  beamaudio devices 5              run 5 numbered Devices (0 stops them)\n"
     "  beamaudio devices 5 --beamvm shared   silent test Devices in one VM\n\n"
+    "Session:\n"
+    "  beamaudio join LINK              join a Session\n"
+    "  beamaudio leave LINK             leave one Session, by its link or ID\n"
+    "  beamaudio leave all              leave every Session this Device has open\n\n"
+    "Control:\n"
+    "  beamaudio set responsetime 90ms  "++Response++"\n"
+    "  beamaudio set mic enable         allow speaker, mic or broadcast (or: disable)\n"
+    "  beamaudio set on-air             go on air (needs a running Monitor)\n"
+    "  beamaudio set on-air off         go off air\n"
+    "  beamaudio set config debug true  change a setting\n"
+    "  beamaudio call snapshot          any Device API method (get methods lists them)\n"
+    "  beamaudio wait ready | history | undo | redo\n\n"
+    "Calibrate:\n"
+    "  beamaudio calibrate [all]        "++Calibration++"\n\n"
     "Options many verbs take:\n"
-    "  --json  --yes  --timeout 30s  --select /REGEX/ (Devices by name)\n"
+    "  --device NAME  --select /REGEX/ (Devices by name)  --json  --yes  --timeout 30s\n"
     "`beamaudio --version` prints this BEAM Audio's version.\n"
     "`beamaudio help VERB` lists that verb's options.\n\n".
