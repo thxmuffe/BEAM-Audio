@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Device API enums
+
+Rights, policy keys and values, consent answers and presets declare their
+choices once. Device discovery and assistant help expose the same choices
+that dispatch validates and converts. Wire values remain strings.
+
+All 12 focused Device and assistant tests passed, including scoped startup,
+different rights on plain and Audio Devices, optional parameter conversion
+and rejection of invalid input. No app build or regression run.
+
 ## Audio as a Device application
 
 The Audio command provider now supplies its Device worker. Audio owns

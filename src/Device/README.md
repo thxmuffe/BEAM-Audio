@@ -58,6 +58,25 @@ ok = gen_server:stop(Host).
 See the [executable example](../../tests/Device/unit/device_tests.erl) and
 [architecture and proposed extensions](../../docs/DEVICE.md).
 
+## Enum parameters
+
+Declare the choices in the parameter type. The policy command uses
+
+```erlang
+{<<"value">>, {enum,[always,ask,no]}, required, <<"How to answer.">>}
+```
+
+Send `<<"ask">>` in a request. The provider receives the atom `ask`.
+Binary choices stay binary, as with privilege names. Only declared values
+are accepted. Optional parameters can be omitted. An empty enum or two
+choices with the same wire name fail provider validation.
+
+Read `{enum,Values}` from `device:describe/1` and use
+`device_api:enum_names(Values)` for the strings a client can send.
+The assistant generates its help from those same names. Rights and
+resource keys depend on the selected Device. An advertised right can be
+requested even when the Device does not hold it.
+
 ## When a component starts
 
 Both the default Device and hosted Devices use the same command checks and

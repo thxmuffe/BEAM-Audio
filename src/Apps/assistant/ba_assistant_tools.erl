@@ -12,7 +12,7 @@
 -export([commands/0,command/2,spec/0,diagnostics/0,index/0,run/1]).
 
 -type kind() :: read | action.
--type param() :: {binary(),binary(),required | optional,binary()}.
+
 
 %% {Method, Kind, What it does, Parameters}: the owner commands from
 %% the Device API's table (device_api:commands/0), but these. The
@@ -32,7 +32,7 @@ command(assistant_tool,#{<<"call">> := Call}=R) when is_map(Call) ->
         {error,Reason} -> {ok,#{<<"ok">> => false,<<"error">> => Reason}}
     end.
 
--spec index() -> [{binary(),kind(),binary(),[param()]}].
+-spec index() -> [{binary(),kind(),binary(),[device_api:param()]}].
 index() ->
     [{atom_to_binary(Name),Kind,What,Params} || {Name,For,Kind,What,Params} <- device_api:commands(),For=/=host,
         not lists:member(Name,?NOT_FOR_THE_ASSISTANT)].
@@ -64,8 +64,11 @@ spec(Entries) ->
 lines(Entries) ->
     [[<<"- ">>,M,<<" (">>,atom_to_binary(K),<<"): ">>,D,
             case P of [] -> <<>>;_ -> [<<" Params: ">>,lists:join(<<"; ">>,
-                [[N,<<" ">>,T,case R of optional -> <<" optional">>;required -> <<>> end,<<", ">>,PD] || {N,T,R,PD} <- P])] end,
+                [[N,<<" ">>,parameter_type(T),case R of optional -> <<" optional">>;required -> <<>> end,<<", ">>,PD] || {N,T,R,PD} <- P])] end,
             <<"\n">>] || {M,K,D,P} <- Entries].
+
+parameter_type({enum,Values}) -> [<<"one of ">>,lists:join(<<", ">>,device_api:enum_names(Values))];
+parameter_type(Type) -> Type.
 
 instructions(Entries) ->
     Lines=lines(Entries),

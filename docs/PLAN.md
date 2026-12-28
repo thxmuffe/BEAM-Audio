@@ -28,6 +28,7 @@ open. Product plans remain in AVOIN under `docs/internal/PLAN.md`.
      from audio resource policy. Keep the existing Swarm record and token owners.
 5. **Done.** [Audio as a Device application](DEVICE.md#audio-as-a-device-application)
    owns response time, emergency silence and broadcast consent across Sessions.
+   - **Done.** Declare [enum parameters](../src/Device/README.md#enum-parameters) for rights and consent.
 6. **Next.** Verify Solfeggio through the interface, including participant-only Devices.
 7. Extend the [simulated refrigerator](../src/Device/README.md) with a
    supervised provider once the worker lifecycle is available.

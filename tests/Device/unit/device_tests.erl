@@ -3,7 +3,9 @@
 -export([commands/0,command/2]).
 -include_lib("eunit/include/eunit.hrl").
 
-commands() -> [{temperature,owner,read,<<"Temperature in Celsius.">>,[]}].
+commands() -> [{temperature,owner,read,<<"Temperature in Celsius.">>,
+    [{<<"unit">>,{enum,[celsius]},optional,<<"Temperature unit.">>}]}].
+command(temperature,#{<<"unit">> := Unit}) -> {ok,Unit=:=celsius};
 command(temperature,_) -> {ok,4.2}.
 
 components_test() ->
@@ -21,6 +23,9 @@ components_test() ->
         ?assertEqual(commands(),maps:get(?MODULE,device:describe(A))),
         ?assertNot(maps:is_key(?MODULE,device:describe(B))),
         ?assertMatch(#{<<"result">> := 4.2},device:invoke(A,?MODULE,temperature,#{<<"method">> => <<"snapshot">>})),
+        ?assertMatch(#{<<"result">> := true},device:invoke(A,?MODULE,temperature,#{<<"unit">> => <<"celsius">>})),
+        ?assertMatch(#{<<"error">> := <<"Expected unit",_/binary>>},
+                     device:invoke(A,?MODULE,temperature,#{<<"unit">> => <<"unknown">>})),
         ?assertEqual({error,unsupported},device:invoke(B,?MODULE,temperature,#{})),
         ?assertEqual({error,unsupported},device:invoke(A,?MODULE,snapshot,#{})),
         ok=device:stop(B),

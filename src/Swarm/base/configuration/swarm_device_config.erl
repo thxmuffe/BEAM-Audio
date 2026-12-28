@@ -2,7 +2,7 @@
 %% configuration. One serialized owner records changes from every supported client.
 -module(swarm_device_config).
 -behaviour(gen_server).
--export([resources/0,network_resources/0,start_link/0,consent/0,snapshot/0,published/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,take_control/2,auto_accept/2,auto_grant/2,preset/2,request/2,request_async/2,notice/1,answer/3,request_action/3,answer_action/3]).
+-export([resources/0,resources/1,network_resources/0,start_link/0,consent/0,snapshot/0,published/0,change/2,undo/1,redo/1,allowed/1,token/1,policy/1,policy/3,take_control/2,auto_accept/2,auto_grant/2,preset/2,request/2,request_async/2,notice/1,answer/3,request_action/3,answer_action/3]).
 %% Only the settings owner interprets the selected resource definitions.
 -define(PROTECTED,maps:get(protected,resources())).
 -define(USES,maps:get(uses,resources())).
@@ -32,11 +32,9 @@ network_resources() ->
       rights => #{<<"grant">> => rights_requests,<<"ban">> => rights_requests},
       live => [],required => [],extra => [],groups => #{},preserve => [],reset => #{},revoked => #{}}.
 
-resources() ->
-    case swarm_settings:component(resource_policy) of
-        ?MODULE -> network_resources();
-        Module -> Module:resources()
-    end.
+resources() -> resources(swarm_settings:component(resource_policy)).
+resources(?MODULE) -> network_resources();
+resources(Module) -> Module:resources().
 
 policy(Key) -> maps:get(Key,maps:get(effective,copy(),#{}),ask).
 policy(Key,Value,Options) -> call({policy,Key,Value,Options}).

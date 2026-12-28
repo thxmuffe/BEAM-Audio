@@ -25,6 +25,7 @@ index_test() ->
     [?assert(lists:member(M,Methods)) || M <- [<<"manual">>,<<"audio_streams">>,<<"config">>,<<"output_correction">>]],
     ?assertEqual(length(Methods),length(lists:usort(Methods))),
     #{<<"instructions">> := I,<<"tools">> := [_,_]}=ba_assistant_tools:spec(),
+    ?assertNotEqual(nomatch,binary:match(I,<<"value one of always, ask, no">>)),
     [?assertNotEqual(nomatch,binary:match(I,<<"- ",M/binary," (">>)) || M <- Methods].
 
 measurement_changes_require_owner_test() ->

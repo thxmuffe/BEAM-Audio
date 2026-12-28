@@ -11,9 +11,14 @@ table_test() ->
         ?assert(lists:member(Caller,[window,host,owner])),
         ?assert(lists:member(Kind,[read,action])),
         ?assert(is_binary(What) andalso byte_size(What)>0),
-        [?assert(is_binary(P) andalso is_binary(T) andalso lists:member(R,[required,optional]) andalso is_binary(D))
+        [?assert(is_binary(P) andalso valid_type(T) andalso lists:member(R,[required,optional]) andalso is_binary(D))
          || {P,T,R,D} <- Params]
      end || {N,Caller,Kind,What,Params} <- Commands].
+
+valid_type({enum,[_|_]=Values}) ->
+    Names=device_api:enum_names(Values),
+    length(Names)=:=length(lists:usort(Names));
+valid_type(Type) -> is_binary(Type).
 
 %% Each caller may send its own commands and those of the callers below it.
 callers_test() ->

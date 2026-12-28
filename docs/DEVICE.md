@@ -231,6 +231,11 @@ Bare `swarm_device:start/1` uses the fixed Swarm handler and readiness check.
 Both handlers share response formatting, snapshots and request IDs.
 The CLI and wire method names are unchanged.
 
+The [enum declarations](../src/Device/README.md#enum-parameters) supply
+choices for discovery, generated help and request conversion. Startup
+validation uses the selected resource policy before the Device has a scope.
+Dispatch resolves the current Device's choices before calling its provider.
+
 ## Membership rights and local consent
 
 [Device rights](../src/Device/device_rights.erl) handles requests, grants,

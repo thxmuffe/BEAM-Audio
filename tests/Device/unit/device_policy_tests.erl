@@ -1,13 +1,30 @@
 -module(device_policy_tests).
+-export([resources/0]).
 -include_lib("eunit/include/eunit.hrl").
+
+%% The host has rights, but this invalid provider declares an empty enum.
+resources() -> (device_consent:resources())#{rights := #{}}.
 
 %% A silent Audio CLI Device still uses the audio policy. A plain Device
 %% shares the wire vocabulary without acquiring audio resources or rights.
 selection_test() ->
     {ok,Host}=swarm_devices:start_link(),unlink(Host),
     try
+        ?assertEqual({error,invalid_components},swarm_device:start(#{name => <<"Invalid">>},
+            #{command_api => device_api,resource_policy => ?MODULE})),
         {ok,Plain}=device:start(#{name => <<"Plain">>}),
         {ok,Audio}=swarm_device:start(#{name => <<"Audio">>},ba_audio_api:silent_components()),
+        ?assertEqual([<<"ban">>,<<"grant">>],choices(Plain,device_rights,grant_privilege,<<"privilege">>)),
+        ?assertEqual([<<"ban">>,<<"grant">>,<<"on_air">>],choices(Audio,device_rights,grant_privilege,<<"privilege">>)),
+        ?assertEqual([always,ask,no],choices(Plain,device_consent,policy,<<"value">>)),
+        ?assertNot(lists:member(speaker,choices(Plain,device_consent,policy,<<"key">>))),
+        ?assert(lists:member(speaker,choices(Audio,device_consent,policy,<<"key">>))),
+        ?assertMatch(#{<<"error">> := <<"Expected privilege",_/binary>>},
+                     device:invoke(Plain,device_rights,request_privilege,#{<<"privilege">> => <<"on_air">>})),
+        ?assertMatch(#{<<"error">> := <<"Missing parameter value.">>},
+                     device:invoke(Plain,device_consent,policy,#{<<"key">> => <<"inspect">>})),
+        ?assertMatch(#{<<"error">> := <<"Expected value to be one of always, ask, no.">>},
+                     device:invoke(Plain,device_consent,policy,#{<<"key">> => <<"inspect">>,<<"value">> => true})),
         swarm_device:run(Plain,fun() ->
             ?assertError({unknown_topic,<<"response_setting">>},swarm_gossip_owners:definition(<<"response_setting">>)),
             ?assertEqual([<<"ban">>,<<"grant">>],swarm_privileges:creator()),
@@ -38,3 +55,8 @@ selection_test() ->
             ?assertEqual(undefined,swarm_device_scope:where(ba_audio_device))
         end)
     after gen_server:stop(Host,shutdown,infinity) end.
+
+choices(Device,Provider,Command,Key) ->
+    {_,_,_,_,Params}=lists:keyfind(Command,1,maps:get(Provider,device:describe(Device))),
+    {_,{enum,Values},_,_}=lists:keyfind(Key,1,Params),
+    Values.

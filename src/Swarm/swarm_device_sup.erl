@@ -5,7 +5,8 @@
 -export([start_link/0,start_link/3,init/1,tree/1]).
 
 start_link() ->
-    case validate(swarm_settings:component(command_api),swarm_settings:component(device_apis)) of
+    case validate(swarm_settings:component(command_api),swarm_settings:component(device_apis),
+                  swarm_settings:component(resource_policy)) of
         ok -> supervisor:start_link({local,?MODULE},swarm_devices,default);
         Error -> Error
     end.
@@ -13,15 +14,15 @@ start_link() ->
 %% supervisor:start_child/2 returns the handle as extra start information.
 start_link(Name,Dir,Providers) ->
     Components=maps:merge(swarm_devices:components(),Providers),
-    case validate(maps:get(command_api,Components),maps:get(device_apis,Components)) of
+    case validate(maps:get(command_api,Components),maps:get(device_apis,Components),maps:get(resource_policy,Components)) of
         ok -> start_scoped(Name,Dir,Components);
         Error -> Error
     end.
 
 %% The standalone Swarm handler has no extension table.
-validate(swarm_device_api,[swarm_device_state]) -> ok;
-validate(swarm_device_api,_) -> {error,invalid_components};
-validate(Api,Providers) -> Api:validate(Providers).
+validate(swarm_device_api,[swarm_device_state],_) -> ok;
+validate(swarm_device_api,_,_) -> {error,invalid_components};
+validate(Api,Providers,Policy) -> Api:validate(Providers,Policy).
 
 start_scoped(Name,Dir,Providers) ->
     Ref=make_ref(),
