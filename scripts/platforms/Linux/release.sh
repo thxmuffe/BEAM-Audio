@@ -12,15 +12,15 @@ install -D -m 644 scripts/platforms/Linux/device.config "$1/priv/release.config"
 # The audio engine (Linux shell: no sound device), which carries the Devices'
 # ICE and SRTP traffic. Needs OTP's erl_interface on PATH's OTP.
 bash scripts/platforms/Linux/build-engine.sh
-install -m 755 builds/CLI/ba_audio_engine builds/CLI/ba_synth builds/CLI/ba_analysis "$REL/bin/"
+install -m 755 builds/Audio/ba_audio_engine builds/Audio/ba_synth builds/Audio/ba_analysis "$REL/bin/"
 git rev-parse HEAD > "$REL/commit.txt"
-# The web service (Swarm_src/webapp) and its dependencies, for HTTP hosts
+# The web service (src/Apps/webapp) and its dependencies, for HTTP hosts
 # when BA_WEB_PORT is set. They are on the same OTP as the release, not in it.
-(cd Swarm_src/webapp && rebar3 compile)
-bash Swarm_src/webapp/build-ui.sh
+(cd src/Apps/webapp && rebar3 compile)
+bash src/Apps/webapp/build-ui.sh
 mkdir -p "$REL/assets"
-cp builds/webapp/assets/* "$REL/assets/"
-for lib in builds/webapp/default/lib/*; do
+cp builds/Apps/webapp/assets/* "$REL/assets/"
+for lib in builds/Apps/webapp/default/lib/*; do
   mkdir -p "$REL/web/$(basename "$lib")"
   cp -R "$lib/ebin/." "$REL/web/$(basename "$lib")/ebin/"
 done

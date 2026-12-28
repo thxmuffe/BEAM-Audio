@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BEAM Audio · The same sound on many devices</title>
+<meta name="description" content="Open-source software for playing the same sound on many devices at the same time. Protocols, command line and local web interface.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="site">
+<header>
+<nav aria-label="Site"><a href="docs/">Docs</a><a href="manual/">Manual</a><a href="#about">About</a><a href="#get">Get it</a><a href="#protocols">Protocols</a><a href="#cli">CLI</a><a href="#webapp">WebApp</a><a href="#contributing">Contributing</a></nav>
+<a href="https://github.com/thxmuffe/BEAM-Audio">Source on GitHub ↗</a>
+</header>
+<main>
+<div class="intro">
+<h1>BEAM Audio</h1>
+<p><strong>Open-source software for playing the same sound on many devices at the same time.</strong></p>
+<p>Devices meet in a Session. Any of them can send audio, and the others play it on a common clock. Each device decides for itself what it offers: its speaker, its microphone, or nothing.</p>
+<p>It is peer to peer: audio and messages are encrypted and go between the devices in the Session. No server plays, records or listens to them. A relay (TURN) passes the encrypted traffic on only when two devices cannot connect directly.</p>
+</div>
+<section id="about">
+<h2>What it is made of</h2>
+<div class="steps">
+<div><h3>Erlang/OTP in control</h3>
+<p>It handles Sessions, permissions, timing and recovery.</p></div>
+<div><h3>Native code for audio</h3>
+<p>A C++ engine captures, encodes (FLAC), encrypts (SRTP) and plays. Audio never passes through Erlang.</p></div>
+<div><h3>Direct when possible</h3>
+<p>Devices connect to each other. A small service, Reception, only introduces them and cannot read their messages.</p></div>
+<div><h3>Measured, not guessed</h3>
+<p>Devices play test sounds to each other and measure when each one arrives.</p></div>
+<div><h3>Yours to build on</h3>
+<p>Use the command line, the local web app or the documented protocols. An external calibration provider can be plugged in.</p></div>
+</div>
+<p>It runs on macOS and Windows and is embedded in an iPhone app. On Linux the core and Reception run; audio there is not ready. There is no Android app yet.</p>
+<p>The project is under development, and the protocols may still change. Licensed under Apache 2.0.</p>
+<p><strong>Looking for a ready-made app?</strong> <a href="https://avoin.audio">AVOIN</a> is a commercial product built on BEAM Audio, coming soon. BEAM Audio works without it.</p>
+</section>
+<section id="protocols">
+<h2>How a Session works</h2>
+<p>These protocol notes describe the current implementation. Follow one audio stream from the first invitation to the speakers.</p>
+<div class="steps">
+<div><h3><a href="docs/protocols/joining/">1. Join a Session</a></h3>
+<p>Use an invitation to find other devices, request admission and connect to neighbours.</p></div>
+<div><h3><a href="docs/protocols/stream-setup/">2. Set up a stream</a></h3>
+<p>See how a listener receives audio directly from the source or through another device.</p></div>
+<div><h3><a href="docs/protocols/calibration/">3. Measure delay</a></h3>
+<p>Neighbouring devices take turns playing test sounds while microphones measure when each sound arrives.</p></div>
+</div>
+<a href="docs/PROTOCOLS/">Read the protocol overview →</a>
+</section>
+<section id="get">
+<h2>Get the CLI and WebApp</h2>
+<p>There is no ready-made download yet: build both from source. The first build downloads its dependencies and takes a few minutes.</p>
+<div class="steps">
+<div><h3>Mac</h3>
+<p>Install Xcode and <a href="https://brew.sh">Homebrew</a>, then run <code>brew install erlang elixir rebar3 cmake pkgconf</code> and <code>mix local.hex --force</code>. Erlang/OTP 29 is needed.</p></div>
+<div><h3>Windows</h3>
+<p>Install Git, Python 3 and Visual Studio's C++ tools. The build fetches the rest. Use Git Bash.</p></div>
+<div><h3>Linux</h3>
+<p>Install Erlang/OTP 29, Elixir, rebar3 and Python 3. You get the core and the WebApp, without audio.</p></div>
+</div>
+<pre><code>git clone https://github.com/thxmuffe/BEAM-Audio.git
+cd BEAM-Audio
+./build.sh core
+export PATH="$PWD/scripts/cli:$PATH"
+beamaudio ui</code></pre>
+<p>The last command starts a Device on your computer and opens its WebApp in the browser. Create a Session there, and open its link on another Device. To stop the Device, run <code>beamaudio stop all --yes</code>.</p>
+<a href="docs/BUILDING/">More about building →</a>
+</section>
+<section id="cli">
+<h2>Command line</h2>
+<p>Start a Device, join a Session or inspect its status from a terminal.</p>
+<pre><code>beamaudio list
+beamaudio help</code></pre>
+<a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/src/Apps/cli/README.md">CLI examples →</a>
+</section>
+<section id="reports">
+<h2>Explore a session report</h2>
+<p>Run <code>beamaudio report --ui</code> to compare devices over time. Try these interactive examples with synthetic readings. In the larger session, some speaker readings are missing while playback counters continue.</p>
+<a href="report-4.html">Four speakers →</a> · <a href="report-24.html">24 speakers with gaps in reporting →</a>
+</section>
+<section id="webapp">
+<h2>Local WebApp</h2>
+<p><code>beamaudio ui</code> opens a local Device in your browser. The browser sends commands and displays status. Audio stays on the Device.</p>
+<p>Use Main to create or join a Session, approve requests and go on air. Open Share to invite others by link or QR code.</p>
+<a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/src/Apps/webapp/README.md">More about the web service →</a>
+</section>
+<section id="contributing">
+<h2>Contributing</h2>
+<p>Contributions of tooling, bug fixes and optimizations are welcome. For a specific new feature, consider contributing it here or building your own BEAM Audio application.</p>
+<p><a href="docs/EXTENDING/">Read how to extend BEAM Audio</a> with your own code on top of it.</p>
+<a href="https://github.com/thxmuffe/BEAM-Audio/issues">Report a bug or suggest a feature →</a>
+</section>
+</main>
+<footer><a href="https://github.com/thxmuffe/BEAM-Audio/blob/main/LICENSE">Apache 2.0</a><a href="privacy/">AVOIN privacy policy</a></footer>
+</body>
+</html>

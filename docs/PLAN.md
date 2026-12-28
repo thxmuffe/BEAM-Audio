@@ -8,11 +8,10 @@ after a relay is lost. Retest that on the phones with new builds. The Swarm API
 can ask one peer or the whole swarm (step 2), and answers spread out over time.
 Every whole-swarm question now goes through it.
 
-The core is split into `Audio_src/` and `Swarm_src/` ([layout](BUILDING.md#where-things-live)).
-[Swarm has no static calls to Audio](#removing-swarm-dependencies-on-audio).
-The combined application still supplies its workers, gossip owners and
-providers. [Multiple local Devices](#multiple-devices-in-one-beam-vm) now run
-their Device services independently. Next, scope Session trees by Device.
+The [layout](BUILDING.md#where-things-live) now separates Swarm, Audio,
+Apps and Website. AVOIN supplies the assistant and MCP adapter.
+Rebuild both repositories and check the apps manually first. Then run
+regressions and compare [shared and separate VMs](#multiple-devices-in-one-beam-vm).
 
 Product features, packaging and business development are tracked in AVOIN
 under `docs/internal/PLAN.md`.
@@ -24,7 +23,7 @@ Review one step at a time. The first read spans steps 1 and 2.
 Keep BEAM Audio running through each step. Preserve invitation links, existing
 Session IDs, rights, return behaviour, CLI contracts and native media paths.
 
-1. **Specify and trace one request (done in a fixture).** Follow an existing [read and reply](../Swarm_src/session/gossip/swarm_gossip_send.erl) over A–B–C. Document what happens if B leaves, the request expires or two replies arrive. Write down what the caller must know. Apply the same contract on paper to the 20-speaker case. Keep the existing wire format.
+1. **Specify and trace one request (done in a fixture).** Follow an existing [read and reply](../src/Swarm/session/gossip/swarm_gossip_send.erl) over A–B–C. Document what happens if B leaves, the request expires or two replies arrive. Write down what the caller must know. Apply the same contract on paper to the 20-speaker case. Keep the existing wire format.
 2. **Introduce the Swarm API and hide return routing.** Implement the smallest group values first, a peer and the whole swarm. Move one existing caller behind the contract without changing delivery. Today the first incoming hop is stored with a request. Keep that short-lived mechanism as the baseline. Compare it with a bidirectional stream to a known endpoint and, separately, a routed query implementation such as Zenoh. A direct stream still needs discovery and cannot by itself collect multiple replies. Measure state per outstanding request, bytes, expiry cleanup and success after link loss. Never retry a non-idempotent action blindly.
 3. **Isolate connectivity and negotiate one role.** Move join, leave, discovery and link recovery behind a swarm handle. Keep tab management, audio consent and playback lifecycle in BEAM Audio. Separate link lifecycle from neighbour policy. Specify bootstrap, versions, refusal and older-peer behaviour with [CDDL](protocols/neighbour.cddl) and examples. Exercise an optional capability on one link before forwarding it. Compare Iroh with ExICE only at this boundary. Keep existing wire identity and rights.
 
@@ -46,7 +45,7 @@ of packaging. They need not delay extraction. See the [evaluation criteria](PROT
 
 The host decides placement. Device code should work the same alone and
 alongside other Devices. Keep the existing default Device for app and CLI
-callers. [Local API and limits](../Swarm_src/README.md#local-device-handles).
+callers. [Local API and limits](../src/Swarm/README.md#local-device-handles).
 
 1. **Done.** Introduce Device handles and scoped execution.
 2. **Done.** Isolate identity, settings and optional persistent storage.
@@ -59,7 +58,7 @@ callers. [Local API and limits](../Swarm_src/README.md#local-device-handles).
    Verified ICE and STUN on shared loopback. External NAT and TURN remain untested.
 6. **Done locally.** Two silent Devices exchanged requests over real loopback
    paths, left, rejoined and recovered after a Device restart.
-7. **Done for silent Devices.** The CLI can [share a VM](../Swarm_src/cli/README.md#shared-vm-tests).
+7. **Done for silent Devices.** The CLI can [share a VM](../src/Apps/cli/README.md#shared-vm-tests).
    Keep separate VMs as the default. Audio and the Monitor use separate VMs.
 8. **Next.** Compare 50 Devices in one VM with
    separate VMs before testing larger Azure deployments. Keep hardware and
@@ -69,7 +68,7 @@ callers. [Local API and limits](../Swarm_src/README.md#local-device-handles).
 
 Work in reviewable steps within the two source trees. BEAM Audio assembles the
 application. Swarm owns networking. Keep wire formats, permissions, CLI responses
-and lifecycle ordering stable. Recheck the [dependency baseline](../Swarm_tests/control/swarm-audio-baseline.txt)
+and lifecycle ordering stable. Recheck the [dependency baseline](../tests/Swarm/control/swarm-audio-baseline.txt)
 after each step. Count module pairs, not individual call sites.
 
 1. **Done.** Separate inspection and monitoring. Keep peer names, join history, network

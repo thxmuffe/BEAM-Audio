@@ -5,8 +5,8 @@ COPY rebar.config rebar.lock ./
 RUN rebar3 compile --deps_only
 COPY config ./config
 COPY src ./src
-RUN rebar3 release && cp -R /app/builds/Reception/default/rel/reception /release
-RUN mkdir -p /release/licenses && for dep in /app/builds/Reception/default/lib/*; do \
+RUN rebar3 release && cp -R /app/builds/Swarm/Reception/default/rel/reception /release
+RUN mkdir -p /release/licenses && for dep in /app/builds/Swarm/Reception/default/lib/*; do \
     for file in "$dep"/LICENSE*; do if [ -f "$file" ]; then \
     cp "$file" "/release/licenses/$(basename "$dep")-$(basename "$file")"; fi; done; done
 

@@ -1,5 +1,0 @@
-#!/bin/sh
-set -eu
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-product=${AVOIN_ROOT:-"$root/../AVOIN"}
-exec bash "$product/scripts/test-azure" "$@"

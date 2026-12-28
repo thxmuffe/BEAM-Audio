@@ -18,7 +18,7 @@ manual(Root) ->
     ok=file:set_cwd(Root),
     Files=lists:sort(lists:append([filelib:fold_files(D,"\\.(erl|swift|cpp|h|mjs|js|py|c|m|kt)$",true,
         fun(F,A) -> case lists:suffix(".min.js",F) orelse lists:any(fun(P) -> lists:member(string:lowercase(P),["old-stuff","test","tests",".build","builds","node_modules","vendor"]) end,filename:split(F)) of
-            true -> A; false -> [F|A] end end,[]) || D <- ["Swarm_src","Audio_src","services/reception/src"], filelib:is_dir(D)])),
+            true -> A; false -> [F|A] end end,[]) || D <- ["src","services/reception/src"], filelib:is_dir(D)])),
     unicode:characters_to_binary([index(F) || F <- Files]).
 
 index(F) ->

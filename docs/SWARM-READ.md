@@ -2,12 +2,12 @@
 
 A wants the name, playback offer and audio status of C. The only links are
 A ↔ B and B ↔ C. B has no reason to interpret a speaker error. The first
-[Swarm implementation](../Swarm_src/session/requests/swarm.erl) keeps the existing
+[Swarm implementation](../src/Swarm/session/requests/swarm.erl) keeps the existing
 request protocol and moves the asynchronous call out of the Device cache.
 
 ## What A knows
 
-Previously [ba_device_facts](../Swarm_src/device/ba_device_facts.erl) spawned a
+Previously [ba_device_facts](../src/Swarm/device/ba_device_facts.erl) spawned a
 scoped worker, called `swarm_reads:read(Device, Read, 5000)` and sent itself
 `{facts, Device, Result}`. Now it asks for one peer in the current swarm.
 
@@ -32,9 +32,9 @@ server monitors the worker, which can finish after the cache goes away.
 
 ## What C knows
 
-The [read adapter](../Swarm_src/session/requests/swarm_reads.erl) binds the verified
+The [read adapter](../src/Swarm/session/requests/swarm_reads.erl) binds the verified
 requester and wire ID in a local callback. Swarm captures the receiving scope.
-The [Device handler](../Audio_src/device/monitoring/ba_inspection.erl) receives the
+The [Device handler](../src/Audio/playback/reports/ba_inspection.erl) receives the
 requester's identity for consent and an opaque handle for the answer.
 
 ```erlang
@@ -53,9 +53,9 @@ submitted the blocks for sending. It gives no confirmation of delivery.
 
 | Hop | Action |
 |---|---|
-| A → B | [swarm_reads](../Swarm_src/session/requests/swarm_reads.erl) creates a random request ID. [ba_requests](../Swarm_src/session/requests/ba_requests.erl) publishes a signed `request:<id>` addressed to C. Direct delivery to C fails. [swarm_gossip_send](../Swarm_src/session/gossip/swarm_gossip_send.erl) sends a sealed relay envelope to B. |
-| B → C | [swarm_gossip_receive](../Swarm_src/session/gossip/swarm_gossip_receive.erl) verifies the record and stores the expiry and previous hop A in its private route table under `{A,C,RequestTopic}` before forwarding the signed request directly to C. A duplicate revision keeps the first hop. |
-| C → B | C stores B as its previous hop. [ba_inspection](../Audio_src/device/monitoring/ba_inspection.erl) allows the public read without metrics and obtains local capabilities. The worker encodes the result in up to 32 blocks of 720 bytes. Each signed `answer:<id>:<n>` names A as recipient. C looks up the request and relays via B. |
+| A → B | [swarm_reads](../src/Swarm/session/requests/swarm_reads.erl) creates a random request ID. [ba_requests](../src/Swarm/session/requests/ba_requests.erl) publishes a signed `request:<id>` addressed to C. Direct delivery to C fails. [swarm_gossip_send](../src/Swarm/session/gossip/swarm_gossip_send.erl) sends a sealed relay envelope to B. |
+| B → C | [swarm_gossip_receive](../src/Swarm/session/gossip/swarm_gossip_receive.erl) verifies the record and stores the expiry and previous hop A in its private route table under `{A,C,RequestTopic}` before forwarding the signed request directly to C. A duplicate revision keeps the first hop. |
+| C → B | C stores B as its previous hop. [ba_inspection](../src/Audio/playback/reports/ba_inspection.erl) allows the public read without metrics and obtains local capabilities. The worker encodes the result in up to 32 blocks of 720 bytes. Each signed `answer:<id>:<n>` names A as recipient. C looks up the request and relays via B. |
 | B → A | B looks up the same key using the answer recipient, signer and request ID. Its saved hop is A, so it sends the block directly. A accepts blocks from C for the outstanding ID, assembles them by number and validates the decoded result before delivery. |
 
 Only the small request can branch at an intermediate relay. At the origin,
@@ -86,12 +86,12 @@ rules](SWARM-ROUTING.md#expiry-and-cleanup).
 See [measured state, cleanup and routing alternatives](SWARM-ROUTING.md)
 for the unanswered retry case.
 
-[swarm_capabilities_via_one_relay_test](../Swarm_tests/unit/swarm_gossip_tests.erl) drives
+[swarm_capabilities_via_one_relay_test](../tests/Swarm/unit/swarm_gossip_tests.erl) drives
 three gossip states, the real reads server, signing, forwarding and the facts
 cache. It substitutes transport endpoints and C's local capabilities. The
 second case, `swarm_retry_after_relay_loss_test`, removes B before C sends.
 The real retry timer fires and a new direct A–C path completes the original
-lookup under a fresh wire ID. The [deadline tests](../Swarm_tests/unit/swarm_reads_deadline_tests.erl)
+lookup under a fresh wire ID. The [deadline tests](../tests/Swarm/unit/swarm_reads_deadline_tests.erl)
 also check scope restoration, expiry and cleanup. Live link loss, scale and
 physical playback remain untested here.
 

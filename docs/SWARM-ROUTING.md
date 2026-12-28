@@ -1,14 +1,14 @@
 # What a Swarm read costs
 
 **Relays and responders now keep one compact return hop per incoming peer read.**
-The [gossip owner](../Swarm_src/session/gossip/swarm_gossip.erl) manages a private
+The [gossip owner](../src/Swarm/session/gossip/swarm_gossip.erl) manages a private
 table in each swarm. The [paired experiment](#compact-storage-experiment)
 measured 65% less relay ETS growth. The origin, collections and watches keep
 their existing storage. The baseline below describes the earlier relay path.
 
 ## Baseline on 27 December 2026
 
-The [opt-in fixture](../Swarm_tests/unit/swarm_measure.erl) started 500 concurrent
+The [opt-in fixture](../tests/Swarm/unit/swarm_measure.erl) started 500 concurrent
 public capabilities reads from A to C without replies. This deliberately
 bypasses the Device facts cache's coalescing. Each real Swarm worker used
 the five-second deadline. The fixture intercepted the outgoing gossip casts,
@@ -29,10 +29,10 @@ Samples follow completion of each batch. The timers are set for 2,500 and
 **A.** The waiting map measured 227,432 bytes initially and 207,576 after
 retry. The 500 monitored worker processes reported 1,439,008 bytes combined,
 about 2.9 kB each. All original workers exited and every sampled timer was
-inactive at timeout. This case had no partial blocks. [swarm_reads](../Swarm_src/session/requests/swarm_reads.erl)
+inactive at timeout. This case had no partial blocks. [swarm_reads](../src/Swarm/session/requests/swarm_reads.erl)
 also holds received blocks while a reply is incomplete.
 
-**B.** The [table](../Swarm_src/session/gossip/ba_gossip_table.erl) filters expired
+**B.** The [table](../src/Swarm/session/gossip/ba_gossip_table.erl) filters expired
 observations on read. Physical cleanup runs on the first store when a scan
 is due, then sets the next scan 60 seconds ahead. A quiet relay can retain
 expired entries indefinitely until another store or shutdown. With frequent
@@ -60,7 +60,7 @@ the packet, value or other metadata. Audit those dependencies first.
 The signed request was 377 bytes, 441 sealed directly and 498 sealed for
 relay. A separate signed 720-byte answer block at index 31 measured 1,039,
 1,103 and 1,160 bytes respectively. That leaves **40 bytes** inside the
-[1,200-byte limit](../Swarm_src/network/swarm_direct_path.erl) for a relayed full block.
+[1,200-byte limit](../src/Swarm/network/swarm_direct_path.erl) for a relayed full block.
 These sizes exclude lower transport headers.
 
 Heap estimates use `erts_debug:size/1` times word size. ETS figures use the
@@ -89,7 +89,7 @@ so they do not supply a private response channel on their own.
 
 ## Compact storage experiment
 
-The [route store](../Swarm_src/session/gossip/swarm_read_routes.erl) is a private ETS set owned by
+The [route store](../src/Swarm/session/gossip/swarm_read_routes.erl) is a private ETS set owned by
 one swarm's gossip process. The fixture acts as that
 owner. The usual row is `{{Author, Subject, RequestTopic}, ExpiresAt, PreviousPeer}`.
 Only mismatched legacy IDs require an extra lookup entry.
@@ -101,10 +101,10 @@ answer block. Deleting it after the first block would break larger replies.
 
 | Location | What needs to survive |
 |---|---|
-| A, origin | [make and sign_own](../Swarm_src/session/gossip/swarm_gossip.erl) consult prior values and revisions. The [reads server](../Swarm_src/session/requests/swarm_reads.erl) separately owns timers, callers and incomplete answers. Origin behaviour stays unchanged, including looped-back requests from A. |
-| B, relay | [keep and applied](../Swarm_src/session/gossip/swarm_gossip_receive.erl) compare revisions before forwarding. Equal or older revisions cannot replace the first hop. A newer revision can. [send_answer](../Swarm_src/session/gossip/swarm_gossip_send.erl) needs both endpoints and the request topic to recover that hop. |
+| A, origin | [make and sign_own](../src/Swarm/session/gossip/swarm_gossip.erl) consult prior values and revisions. The [reads server](../src/Swarm/session/requests/swarm_reads.erl) separately owns timers, callers and incomplete answers. Origin behaviour stays unchanged, including looped-back requests from A. |
+| B, relay | [keep and applied](../src/Swarm/session/gossip/swarm_gossip_receive.erl) compare revisions before forwarding. Equal or older revisions cannot replace the first hop. A newer revision can. [send_answer](../src/Swarm/session/gossip/swarm_gossip_send.erl) needs both endpoints and the request topic to recover that hop. |
 | C, responder | The Device handler consumes the validated payload. The reply handle binds the requester and request ID. C needs the same return lookup as B, including the case where the incoming hop is unavailable. |
-| Diagnostics | [trace_received](../Swarm_src/session/gossip/swarm_gossip_heard.erl) runs once when the private store accepts a new revision. Duplicates remain suppressed after the trace ring wraps. |
+| Diagnostics | [trace_received](../src/Swarm/session/gossip/swarm_gossip_heard.erl) runs once when the private store accepts a new revision. Duplicates remain suppressed after the trace ring wraps. |
 | Other gossip | Reads are addressed, finite and excluded from river repair and durable storage. Lane replay selects infinite lifetimes. Current explicit replay callers request chat and publications. Collection questions and watches also have return hops, but use other delivery and renewal rules. They remain in the general store. |
 
 ### Initial paired results (before idle table release)
@@ -134,7 +134,7 @@ all 1,000 until the next write. That write took 11,476 µs including packet
 processing and both storage paths. These timings measure different operations.
 Repeated full scans under sustained load remain unmeasured.
 
-The [isolated lookup comparison](../Swarm_tests/unit/swarm_measure.erl) used 1,000
+The [isolated lookup comparison](../tests/Swarm/unit/swarm_measure.erl) used 1,000
 keys and fresh copies for queries. Two batches of 100,000 hits each took
 9.79–9.90 ms for the existing map lookup and 14.83–15.01 ms for private ETS
 including a clock read and lifetime check. The difference was about 51 ns
@@ -143,7 +143,7 @@ p99 latency was measured.
 
 ### Paired forwarding check
 
-The [gossip fixture](../Swarm_tests/unit/swarm_gossip_tests.erl) ran each case with general
+The [gossip fixture](../tests/Swarm/unit/swarm_gossip_tests.erl) ran each case with general
 storage and again with private routes. The reader A kept its ordinary store.
 B and C each had a distinct private table in compact runs. The test checked
 that the request key was absent from their general record maps and that the
@@ -158,10 +158,10 @@ private entries pointed to A and B respectively.
 | Older sender with unrelated topic and payload IDs | C found no matching return entry and used the newly available direct path to A. |
 
 After integration the fixture exercises the same code as the normal build.
-The [receiver](../Swarm_src/session/gossip/swarm_gossip_receive.erl)
+The [receiver](../src/Swarm/session/gossip/swarm_gossip_receive.erl)
 uses the acceptance result to trace a new revision once. The existing map is
 immutable, whereas an ETS insert is already visible to a subsequent lookup.
-The [sender](../Swarm_src/session/gossip/swarm_gossip_send.erl) looks up the
+The [sender](../src/Swarm/session/gossip/swarm_gossip_send.erl) looks up the
 return hop for every answer block. Signing, verification, forwarding, reassembly and retry use the real
 code. The fixture supplies transport endpoints and C's capability values.
 No live traffic, sustained load or p99 comparison was exercised.
@@ -171,7 +171,7 @@ No live traffic, sustained load or p99 comparison was exercised.
 The compact store uses the signed request revision plus the topic
 lifetime (currently 60 seconds). The existing five-second capabilities wait
 and the lifetime of an answer block are separate. A fresh answer cannot
-extend the request. The [route lookup](../Swarm_src/session/gossip/swarm_read_routes.erl) checks
+extend the request. The [route lookup](../src/Swarm/session/gossip/swarm_read_routes.erl) checks
 the deadline before every block, even while the cleanup timer waits.
 
 | Evidence at the sender or relay | Compact behaviour |
@@ -199,9 +199,9 @@ second released the entire table while general storage still contained all
 1,000 records. The next write created a 2,840-byte table. These are local
 fixture observations, not timing guarantees.
 
-The [timer tests](../Swarm_tests/unit/swarm_read_routes_tests.erl) exercise two bursts,
+The [timer tests](../tests/Swarm/unit/swarm_read_routes_tests.erl) exercise two bursts,
 stale references, a surviving retry, and legacy ID expiry. The [forwarding
-fixture](../Swarm_tests/unit/swarm_gossip_tests.erl) checks that neither a responder nor a
+fixture](../tests/Swarm/unit/swarm_gossip_tests.erl) checks that neither a responder nor a
 relay sends a fresh answer to an expired request before or after a sweep.
 The `relay_owner_releases_idle_routes_test` case sends a signed read near
 expiry through the GenServer and checks that its own timer releases the
@@ -255,7 +255,7 @@ Session contributed measurements. All temporary CLI Devices were stopped.
 
 ## Retry after relay loss
 
-During the phone test [swarm_reads](../Swarm_src/session/requests/swarm_reads.erl) scheduled one retry at
+During the phone test [swarm_reads](../src/Swarm/session/requests/swarm_reads.erl) scheduled one retry at
 2,500 ms from admission if the remaining budget exceeds that delay.
 It gives the retry a fresh wire ID, discards partial blocks and keeps the
 original deadline. A path_connected event triggered gossip repair alone. A locally accepted direct send skips relays
@@ -343,7 +343,7 @@ The fixture takes about 66 seconds and is excluded from automatic EUnit runs.
 
 ```sh
 d=$(mktemp -d)
-erlc -Werror -o "$d" Swarm_tests/unit/swarm_measure.erl Swarm_tests/unit/swarm_read_routes_tests.erl &&
+erlc -Werror -o "$d" tests/Swarm/unit/swarm_measure.erl tests/Swarm/unit/swarm_read_routes_tests.erl &&
   erl -noshell -pa "$d" builds/intermediates/control/test/lib/*/ebin \
     -eval 'ok=eunit:test(swarm_read_routes_tests),ok=swarm_measure:lookup_cost(),ok=swarm_measure:run(),halt().'
 ```

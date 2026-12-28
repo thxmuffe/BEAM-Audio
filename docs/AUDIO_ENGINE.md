@@ -12,18 +12,18 @@ sample or encoded packet passes through Erlang; no decision is made in C++.
 ```
 UI (Swift / web)            commands and state only
         │
-Erlang/OTP (Swarm_src/)
+Erlang/OTP (src/Swarm/)
   trust, keys, peers, routes, network changes, Session clock,
   stream setup, supervision, crash reporting to chat
         │  control protocol (length-prefixed messages)
         ▼
-C++ engine (Audio_src/native/audio_engine)            one codebase, all platforms
+C++ engine (src/Audio/native/audio_engine)            one codebase, all platforms
   UDP sockets · SRTP · FLAC · NACK/RTX · RTCP sender reports ·
   timestamp ring buffer · clock mapping · one resampling stage at the player ·
   mixing · DSP · counters
         │  two C functions, in-process
         ▼
-Platform adapter (Audio_src/native/audio_engine/adapters/<platform>)
+Platform adapter (src/Audio/native/audio_engine/adapters/<platform>)
   permissions, audio session, device callbacks, system capture
         │
 OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
@@ -180,7 +180,7 @@ than behind a portable audio library.
 | Android | AAudio | C++ + Kotlin |
 | Linux | PipeWire | C++ |
 
-## Source layout (`Audio_src/native/audio_engine/`)
+## Source layout (`src/Audio/native/audio_engine/`)
 
 | File | Role |
 | --- | --- |
@@ -208,12 +208,12 @@ than behind a portable audio library.
 | `bridge/term.*` | Erlang external term format via OTP's `ei` |
 | `diagnostics/crash.cpp` | crash reports (cpptrace) |
 
-The macOS adapter is `Audio_src/native/audio_engine/adapters/macOS/adapter.mm`; the Erlang owner
-is `Audio_src/engine/ba_audio_engine.erl`. Build with
+The macOS adapter is `src/Audio/native/audio_engine/adapters/macOS/adapter.mm`; the Erlang owner
+is `src/Audio/engine/ba_audio_engine.erl`. Build with
 `scripts/platforms/macOS/build-engine.sh` (pinned libraries via
 `prepare-engine-deps.py`).
 
-With the core and engine built, `escript Audio_tests/macOS/audio-engine-sync.escript --routing`
+With the core and engine built, `escript tests/Audio/macOS/audio-engine-sync.escript --routing`
 runs the synth's tone through two local ICE connections between two engine processes.
 It checks that real duplicate observations lead Erlang to hold a route, that
 packets continue on one route, and that the held connection can resume without

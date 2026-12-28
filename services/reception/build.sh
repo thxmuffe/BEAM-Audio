@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compile the local Reception into builds/Reception.
+# Compile the local Reception into builds/Swarm/Reception.
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$(cd ../.. && pwd)

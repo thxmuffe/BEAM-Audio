@@ -1,18 +1,18 @@
 # Stream setup
 
 How a listener gets a stream from a publisher, directly or through relays.
-Code: [ba_stream_host](../../Audio_src/streams/ba_stream_host.erl) (state),
-[ba_stream_routing](../../Audio_src/streams/ba_stream_routing.erl) (decides),
-[ba_stream_builder](../../Audio_src/streams/ba_stream_builder.erl) (sets up and
-tears down), [ba_stream_format](../../Audio_src/streams/ba_stream_format.erl)
+Code: [ba_stream_host](../../src/Audio/streams/ba_stream_host.erl) (state),
+[ba_stream_routing](../../src/Audio/streams/ba_stream_routing.erl) (decides),
+[ba_stream_builder](../../src/Audio/streams/ba_stream_builder.erl) (sets up and
+tears down), [ba_stream_format](../../src/Audio/streams/ba_stream_format.erl)
 (records).
 
 ## Optional optimization
 
 The Session's ba_streams_sup supervises one ba_stream_host for all streams.
-Routes are data in that host. [ba_stream_route](../../Audio_src/streams/ba_stream_route.erl)
+Routes are data in that host. [ba_stream_route](../../src/Audio/streams/ba_stream_route.erl)
 validates paths and tracks primary and held connections for one publication.
-[ba_stream_routing_optimizer](../../Audio_src/streams/ba_stream_routing_optimizer.erl)
+[ba_stream_routing_optimizer](../../src/Audio/streams/ba_stream_routing_optimizer.erl)
 can suggest holding a redundant input when another input delivers 16
 consecutive packets first and on time within 250 ms. This applies only to
 concurrent inputs. Ordinary subscriptions explicitly select a held standby.

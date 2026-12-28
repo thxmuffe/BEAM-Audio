@@ -51,7 +51,7 @@ jobs:
             ios) python3 scripts/platforms/iOS/prepare-runtime.py --target device ;;
             android)
               bash scripts/platforms/Android/build-android.sh
-              gradle -p Swarm_tests/Android assembleDebug
+              gradle -p tests/Apps/Android assembleDebug
               ;;
           esac
       - if: inputs.target == 'android'

@@ -1,6 +1,6 @@
 """Build the audio engine executable for Windows from the pinned libraries.
 
-Output: builds/CLI/ba_audio_engine.exe and its .pdb (crash traces need the
+Output: builds/Audio/ba_audio_engine.exe and its .pdb (crash traces need the
 PDB for file:line), ba_audio_engine_host.exe, ba_synth.exe and ba_analysis.exe.
 Requires Visual Studio's C++ tools; CMake and Ninja come with them. OTP's
 ei.lib comes from the pinned OTP that setup.py fetches.
@@ -14,11 +14,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[3]
 DEPS = ROOT / "builds/intermediates/engine-deps/Windows"
 WORK = ROOT / "builds/intermediates/engine/Windows"
-OUTPUT = ROOT / "builds/CLI/ba_audio_engine.exe"
-HOST_SOURCE = ROOT / "Audio_src/native/audio_engine/adapters/Windows/process_host.cpp"
-HOST_OUTPUT = ROOT / "builds/CLI/ba_audio_engine_host.exe"
+OUTPUT = ROOT / "builds/Audio/ba_audio_engine.exe"
+HOST_SOURCE = ROOT / "src/Audio/native/audio_engine/adapters/Windows/process_host.cpp"
+HOST_OUTPUT = ROOT / "builds/Audio/ba_audio_engine_host.exe"
 OTP = ROOT / "builds/intermediates/Windows/otp"
-SOURCES = sorted((ROOT / "Audio_src/native/audio_engine").glob("*/*.cpp")) + [ROOT / "Audio_src/native/audio_engine/adapters/Windows/adapter.cpp"]
+SOURCES = sorted((ROOT / "src/Audio/native/audio_engine").glob("*/*.cpp")) + [ROOT / "src/Audio/native/audio_engine/adapters/Windows/adapter.cpp"]
 LIBRARIES = ["FLAC.lib", "srtp2.lib", "samplerate.lib", "juice.lib", "cpptrace.lib", "ei.lib",
              "ws2_32.lib", "bcrypt.lib", "iphlpapi.lib", "dbghelp.lib", "ole32.lib", "avrt.lib", "mmdevapi.lib",
              "advapi32.lib", "user32.lib"]
@@ -79,12 +79,12 @@ def main():
     print(f"Built and tested audio process host: {HOST_OUTPUT}", flush=True)
     # The synth: its own program beside the engine (docs/PLAN.md, Synth and DSP processes).
     synth = OUTPUT.with_name("ba_synth.exe")
-    subprocess.run([cl, "/nologo", "/std:c++17", "/O2", "/EHsc", "/MT", "/W3", str(ROOT / "Audio_src/native/synth/synth.cpp"),
+    subprocess.run([cl, "/nologo", "/std:c++17", "/O2", "/EHsc", "/MT", "/W3", str(ROOT / "src/Audio/native/synth/synth.cpp"),
                     f"/Fo{WORK / 'synth.obj'}", f"/Fe{synth}", "/link", "ws2_32.lib"], check=True, env=env)
     print(f"Built synth: {synth}", flush=True)
     # The analysis: measurements on recordings, its own program too.
     analysis = OUTPUT.with_name("ba_analysis.exe")
-    subprocess.run([cl, "/nologo", "/std:c++17", "/O2", "/EHsc", "/MT", "/W3", str(ROOT / "Audio_src/native/analysis/analysis.cpp"),
+    subprocess.run([cl, "/nologo", "/std:c++17", "/O2", "/EHsc", "/MT", "/W3", str(ROOT / "src/Audio/native/analysis/analysis.cpp"),
                     f"/Fo{WORK / 'analysis.obj'}", f"/Fe{analysis}"], check=True, env=env)
     print(f"Built analysis: {analysis}", flush=True)
 

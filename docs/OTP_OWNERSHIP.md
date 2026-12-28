@@ -63,9 +63,9 @@ normal shutdown explicitly cancels and waits for tracked jobs, while abnormal
 owner death propagates through links. Mute completion passes through the original
 audio worker instead of a job sending directly to its handler.
 
-Sources: Audio_src/io/ba_audio_worker.erl,
-Audio_src/diagnostics/ba_audio_observer.erl,
-Swarm_src/base/ba_session_scope.erl.
+Sources: src/Audio/io/ba_audio_worker.erl,
+src/Audio/diagnostics/ba_audio_observer.erl,
+src/Swarm/base/ba_session_scope.erl.
 
 ### Fixed: standalone engines shared one named ETS publication
 
@@ -83,9 +83,9 @@ snapshots. Only the normal Session engine publishes these statistics. Published
 sections now belong to the single Device-local graph, which monitors publishers;
 standalone snapshots continue to use their explicit owner/event channel.
 
-Sources: `Audio_src/engine/ba_audio_engine.erl:init/1`,
-`Swarm_src/base/ba_published_state.erl:open/1`,
-`Swarm_src/base/ba_local_graph.erl` (the report built from those sections: `Audio_src/streams/ba_device_report.erl:snapshot/0`).
+Sources: `src/Audio/engine/ba_audio_engine.erl:init/1`,
+`src/Swarm/base/ba_published_state.erl:open/1`,
+`src/Swarm/base/ba_local_graph.erl` (the report built from those sections: `src/Audio/streams/ba_device_report.erl:snapshot/0`).
 
 ### Fixed: process groups and their consumers recover together
 
@@ -105,8 +105,8 @@ recovery. Native owner/port/OS-process teardown and fresh engine startup passed
 for both pg faults on macOS. iOS/Windows and active hardware playback recovery
 remain untested.
 
-Sources: Swarm_src/swarm_device_sup.erl, Swarm_src/bridge/ba_view_stream.erl and
- Swarm_tests/unit/ba_device_recovery_tests.erl.
+Sources: src/Swarm/swarm_device_sup.erl, src/Apps/bridge/ba_view_stream.erl and
+ tests/Swarm/unit/ba_device_recovery_tests.erl.
 
 ### Fixed: temporary work follows its local Device owner
 
@@ -129,8 +129,8 @@ The focused run (including recovery, consent, views and join/restore checks)
 passed 23 tests. Already-dispatched operations are not transactions and are not
 rolled back; existing supervision still owns the actual neighbour/media workers.
 
-Source: Swarm_src/session/ba_sessions.erl; tests in
- Swarm_tests/unit/ba_device_recovery_tests.erl.
+Source: src/Swarm/session/ba_sessions.erl; tests in
+ tests/Swarm/unit/ba_device_recovery_tests.erl.
 
 ## Ownership that is already clear
 

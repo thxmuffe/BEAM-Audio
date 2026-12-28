@@ -5,9 +5,9 @@ first way below that is enough.
 
 | You want to | Use | Written in |
 |---|---|---|
-| Script or automate Devices | The [CLI](../Swarm_src/cli/README.md) with JSON output | Anything |
-| Control a running Device from your program | The [Device API](../Swarm_src/cli/README.md#generic-device-api-calls) | Anything |
-| Make your own interface | Your own [web assets](../Swarm_src/webapp/README.md#start-it): `beamaudio ui --assets DIR` | HTML and JavaScript |
+| Script or automate Devices | The [CLI](../src/Apps/cli/README.md) with JSON output | Anything |
+| Control a running Device from your program | The [Device API](../src/Apps/cli/README.md#generic-device-api-calls) | Anything |
+| Make your own interface | Your own [web assets](../src/Apps/webapp/README.md#start-it): `beamaudio ui --assets DIR` | HTML and JavaScript |
 | Run your own code inside a Device | An OTP application, below | Erlang or Elixir |
 | Work out calibration your own way | A [calibration provider](protocols/calibration.md#calibration-provider) | Erlang or Elixir |
 | Take part in a Session with your own software | The [protocols](PROTOCOLS.md) | Anything |

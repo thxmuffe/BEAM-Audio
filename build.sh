@@ -6,13 +6,13 @@ PLATFORM=$(uname -s)
 if [ "$#" -gt 1 ]; then echo 'Only one target argument is supported.' >&2; exit 2; fi
 TARGET=${1:-all}
 TARGET=${TARGET#--}  # `--core` is `core`
-if [ "$TARGET" = ui ]; then exec bash "$ROOT/Swarm_src/webapp/build-ui.sh"; fi
+if [ "$TARGET" = ui ]; then exec bash "$ROOT/src/Apps/webapp/build-ui.sh"; fi
 CORE=false; [ "$TARGET" != core ] || CORE=true
 state="$ROOT/scripts/build-state.py"
 cli_settings() {
-  bash "$ROOT/Swarm_src/webapp/build-ui.sh"
-  mkdir -p "$ROOT/builds/CLI"
-  bash "$ROOT/scripts/device-settings.sh" "$ROOT/builds/CLI/device.config"
+  bash "$ROOT/src/Apps/webapp/build-ui.sh"
+  mkdir -p "$ROOT/builds/Audio"
+  bash "$ROOT/scripts/device-settings.sh" "$ROOT/builds/Apps/CLI/device.config"
 }
 case "$PLATFORM" in
   MINGW*|MSYS*|CYGWIN*)
@@ -28,9 +28,9 @@ case "$PLATFORM" in
     TOOLS="$ROOT/builds/intermediates/tools"
     export PATH="$ROOT/scripts/build-tools:$OTP/bin:$TOOLS/elixir/bin:$PATH" REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache" MIX_HOME="$TOOLS/mix" HEX_HOME="$TOOLS/hex"
     (cd "$ROOT" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
-    (cd "$ROOT/Swarm_src/webapp" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
-    mkdir -p "$ROOT/builds/webapp"
-    bash "$ROOT/scripts/device-settings.sh" "$ROOT/builds/webapp/device.config"
+    (cd "$ROOT/src/Apps/webapp" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
+    mkdir -p "$ROOT/builds/Apps/webapp"
+    bash "$ROOT/scripts/device-settings.sh" "$ROOT/builds/Apps/webapp/device.config"
     bash "$ROOT/services/reception/build.sh"
     python "$ROOT/scripts/place-elixir-runtime.py"
     python "$ROOT/scripts/platforms/Windows/build-engine.py"
@@ -83,11 +83,10 @@ if [ "$TARGET" = android ] || { [ "$TARGET" = all ] && [ -n "${ANDROID_HOME:-}" 
   if [ "$TARGET" = android ]; then exit 0; fi
 fi
 cli_settings
-if [ "$PLATFORM" = Darwin ]; then bash "$ROOT/Swarm_src/cli/build-keychain.sh"; fi
 if [ "$PLATFORM" = Darwin ] || [ "$CORE" = true ]; then
   bash "$ROOT/services/reception/build.sh"
 fi
-if [ "$TARGET" != ios ]; then (cd "$ROOT/Swarm_src/webapp" && rebar3 compile); fi
+if [ "$TARGET" != ios ]; then (cd "$ROOT/src/Apps/webapp" && rebar3 compile); fi
 if [ "$PLATFORM" = Linux ]; then
   python3 "$state" finish "$before" linux
   echo "$(bash "$ROOT/scripts/cli/beamaudio" --version) build complete: linux. Artifacts: $ROOT/builds"

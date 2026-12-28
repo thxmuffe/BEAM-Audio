@@ -7,4 +7,4 @@ ERL=erl
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) ERL="${BA_OTP_ROOT:-../../builds/intermediates/Windows/otp}/bin/erl.exe" ;;
 esac
-exec "$ERL" -noshell -noinput -pa ../../builds/Reception/default/lib/*/ebin -eval '{ok, _} = application:ensure_all_started(reception, permanent)'
+exec "$ERL" -noshell -noinput -pa ../../builds/Swarm/Reception/default/lib/*/ebin -eval '{ok, _} = application:ensure_all_started(reception, permanent)'

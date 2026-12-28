@@ -37,7 +37,7 @@ A message between neighbours is built in layers.
 | `control` | | An addressed record: reads, answers, stream setup |
 | `relay` | `to` (Device key), `message` (an inner `control` frame) | A neighbour carries an addressed record onward to a Device it is not linked to |
 
-4. **Record.** The [gossip receiver](../Swarm_src/session/gossip/swarm_gossip_receive.erl) accepts
+4. **Record.** The [gossip receiver](../src/Swarm/session/gossip/swarm_gossip_receive.erl) accepts
    `digest`, `offer`, `want`, `announce`, `prune` and `fold` only from connected,
    unbanned direct peers. These sealed frames carry binary data in `record`
    without a separate record signature. For the other frames,
@@ -99,7 +99,7 @@ The current implementation uses Reception for ICE setup and as a fallback
 for addressed control. After a direct send fails, setup in progress, no
 available relay neighbour or an oversized relay envelope can cause a
 Reception send even without TURN. Collection replies follow their return
-route without that fallback. See [the sender](../Swarm_src/session/gossip/swarm_gossip_send.erl).
+route without that fallback. See [the sender](../src/Swarm/session/gossip/swarm_gossip_send.erl).
 The join-only design below would narrow this further.
 
 Connect to `/reception` over an authenticated WebSocket. The service challenges
@@ -123,7 +123,7 @@ acknowledgement. Media never travels through this WebSocket protocol.
 The current source of exact operations/bounds is
 [ba_reception_sessions](../services/reception/src/ba_reception_sessions.erl)
 and the [service guide](../services/reception/README.md). Client integration is
-in Swarm_src/network/reception. Ordinary client features must not require changing
+in src/Swarm/network/reception. Ordinary client features must not require changing
 the public service or making it interpret application messages.
 
 ### Connection cost and the TURN relay
@@ -207,10 +207,10 @@ not explained in the code or design are marked **rationale unrecorded**.
 | Reception lookup | 3 s | Bounds one lookup response. Exact value's rationale is unrecorded. |
 | Reception connection | 5 s DNS/connect/TLS; 10 s handshake | Bound connection setup; retries use exponential backoff from 500 ms to 10 s plus up to 250 ms jitter. See [Reception boundary](#4-reception-boundary). |
 
-Source: [neighbour discovery](../Swarm_src/session/ba_neighbours.erl),
-[direct path](../Swarm_src/network/swarm_direct_path.erl),
-[gossip](../Swarm_src/session/gossip/swarm_gossip.erl), and
-[Reception connection](../Swarm_src/network/reception/ba_reception_connection.erl).
+Source: [neighbour discovery](../src/Swarm/session/ba_neighbours.erl),
+[direct path](../src/Swarm/network/swarm_direct_path.erl),
+[gossip](../src/Swarm/session/gossip/swarm_gossip.erl), and
+[Reception connection](../src/Swarm/network/reception/ba_reception_connection.erl).
 
 ### Reads and graph collection
 
@@ -230,10 +230,10 @@ Collection questions and watches retain their own routing rules.
 | Graph Watch | CLI and web UI request 5 s reports with leases of 10 s and 30 s respectively | The asker keeps the latest report per Device and renews while readers keep asking. Reading more often does not trigger a new report each time. |
 
 Coverage describes known Devices. A complete view of a connected component
-can miss a separate component. See [Device reads](../Swarm_src/session/requests/swarm_reads.erl),
-[collection](../Swarm_src/session/requests/swarm_collection.erl),
-[graph assembly](../Audio_src/streams/ba_connection_map.erl) and
-[Watches](../Swarm_src/session/requests/swarm_watch.erl).
+can miss a separate component. See [Device reads](../src/Swarm/session/requests/swarm_reads.erl),
+[collection](../src/Swarm/session/requests/swarm_collection.erl),
+[graph assembly](../src/Audio/streams/ba_connection_map.erl) and
+[Watches](../src/Swarm/session/requests/swarm_watch.erl).
 
 ### Audio setup and teardown
 
@@ -250,10 +250,10 @@ can miss a separate component. See [Device reads](../Swarm_src/session/requests/
 Normal off-air propagation sends an updated publication as soon as the source
 is withdrawn; receivers act when they receive it. Network delivery, queued
 work and native commands can still delay teardown. Sources:
-[stream host](../Audio_src/streams/ba_stream_host.erl) and [builder](../Audio_src/streams/ba_stream_builder.erl),
-[media session](../Audio_src/io/ba_media_session.erl),
-[capture](../Audio_src/io/ba_audio_capture.erl), and
-[gossip](../Swarm_src/session/gossip/swarm_gossip.erl).
+[stream host](../src/Audio/streams/ba_stream_host.erl) and [builder](../src/Audio/streams/ba_stream_builder.erl),
+[media session](../src/Audio/io/ba_media_session.erl),
+[capture](../src/Audio/io/ba_audio_capture.erl), and
+[gossip](../src/Swarm/session/gossip/swarm_gossip.erl).
 
 ### Regression time limit
 
@@ -261,12 +261,12 @@ work and native commands can still delay teardown. Sources:
 SECONDS: a command's `--timeout`, and the `--wait` within which
 `monitor --output graph --until` must see its condition (it collects again
 each second until then). The limit is a test criterion, not a replacement for
-the runtime timers above. See [regression usage](../Swarm_tests/control/README.md).
+the runtime timers above. See [regression usage](../tests/Swarm/control/README.md).
 
 ### Stall reporting
 
-[Swarm](../Swarm_src/base/swarm_stall.erl) records runtime stalls in the
-configured history and log. [Audio](../Audio_src/diagnostics/ba_audio_trace.erl)
+[Swarm](../src/Swarm/base/swarm_stall.erl) records runtime stalls in the
+configured history and log. [Audio](../src/Audio/diagnostics/ba_audio_trace.erl)
 reports engine stalls in debug chat. The thresholds below control reporting.
 
 | Measured | Reported when | Purpose and evidence |
@@ -278,7 +278,7 @@ reports engine stalls in debug chat. The thresholds below control reporting.
 | Engine report | Waited 100 ms or more for the packet thread | The once-a-second report runs on the packet thread; a long wait shows that thread was blocked. |
 
 The engine measures the gaps itself and sends them with its once-a-second connection
-report. [session.h](../Audio_src/native/audio_engine/engine/session.h) holds the counters.
+report. [session.h](../src/Audio/native/audio_engine/engine/session.h) holds the counters.
 
 ### Candidates for measurement
 

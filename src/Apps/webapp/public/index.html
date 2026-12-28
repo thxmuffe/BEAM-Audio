@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BEAM Audio</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/home-share.css">
+<link rel="stylesheet" href="/app.css">
+<script defer src="/qrcode.js"></script>
+<script type="module" src="/main.mjs"></script>
+</head>
+<body class="session-window">
+<a class="skip" href="#main">Skip to content</a>
+<header class="target-bar">
+<div class="sessions-corner">
+<button id="sessions-button" class="air-tool" type="button" data-on="false" aria-label="Sessions" title="Sessions" aria-expanded="false" aria-controls="sessions-panel" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8c3-3 6-3 9 0s6 3 9 0"/><path d="M3 13c3-3 6-3 9 0s6 3 9 0"/><path d="M3 18c3-3 6-3 9 0s6 3 9 0"/></svg></button>
+<div id="sessions-panel" class="requests-panel" hidden><h2>Sessions</h2><ul id="session-list" class="session-list" aria-label="Sessions"></ul></div>
+</div>
+<div id="local-device" class="local-device"><span class="eyebrow">My Device</span><strong id="device">Connecting…</strong><small id="status" role="status"></small></div>
+<div class="air-group device-controls" role="group" aria-label="This Device">
+<button id="mic" class="air-tool" type="button" data-look="disabled" data-pending="false" aria-pressed="false" aria-label="Microphone" title="Microphone" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/><path class="slash" d="m4 4 16 16"/></svg></button>
+<span class="speaker-corner"><button id="speaker" class="air-tool" type="button" data-look="disabled" data-pending="false" data-muted="false" aria-haspopup="menu" aria-pressed="false" aria-label="Mute speaker" title="Speaker" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path class="waves" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/><path class="slash" d="m16 9 6 6m0-6-6 6"/></svg></button><div id="speaker-menu" class="requests-panel speaker-menu" role="menu" aria-label="Speaker" hidden></div></span>
+<button id="on-air" type="button" aria-pressed="false" data-on="false" data-look="disabled" data-pending="false" disabled>OFF AIR</button>
+<div class="requests-corner"><button id="requests-button" class="requests-button" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="requests-panel" data-has="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span id="requests-count" class="requests-count" hidden>0</span></button><div id="requests-panel" class="requests-panel" hidden><h2>Notifications</h2><p id="requests-empty" class="muted">Nothing needs you</p><ul id="requests-list"></ul></div></div>
+</div>
+</header>
+<div class="shell"><main id="main" tabindex="-1">
+<p role="alert" id="error"></p>
+<section id="home" class="landing" aria-label="BEAM Audio home">
+<div id="home-settings"><h2>Settings</h2>
+<div class="home-toggle" role="group" aria-label="Settings"><button type="button" data-home-preset="friendly" aria-pressed="false">Friendly</button><button type="button" data-home-preset="strict" aria-pressed="false">Strict</button></div>
+<p id="home-preset-note" class="muted" role="status"></p></div>
+<h1><img src="/beam-audio.svg" width="48" height="48" alt="">BEAM Audio</h1>
+<p class="home-text">Get an invitation from a friend or scan a QR code, then <button type="button" id="home-join" class="link" disabled>paste the link</button>. Invite others with <button type="button" class="link" data-go="share">Share</button>. Playback starts as soon as someone goes on air. To broadcast from your device, <button type="button" id="home-air" class="link">go on air</button>. Calibration is automatic.</p>
+<ul id="home-session" class="session-list" aria-label="Sessions"></ul>
+<p id="app-version" class="app-version"></p>
+</section>
+<section id="share" hidden></section>
+</main></div>
+<nav class="view-nav" aria-label="Views">
+<div class="nav-side"><button type="button" data-view="home" title="Main" aria-label="Main" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></button></div>
+<button type="button" class="nav-share" data-view="share" title="Share" aria-label="Share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m8 7 4-4 4 4"/><path d="M8 10H6.5A1.5 1.5 0 0 0 5 11.5v8A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-8a1.5 1.5 0 0 0-1.5-1.5H16"/></svg></button>
+<div class="nav-side" aria-hidden="true"></div>
+</nav>
+<dialog id="dialog">
+<h2 id="title"></h2><div id="body"></div>
+<p id="task-error" role="alert"></p>
+<form method="dialog"><button>Close</button><button type="button" class="primary" id="confirm"></button></form>
+</dialog>
+</body></html>

@@ -24,7 +24,7 @@ client feature, role or audio changes must work without deploying Reception.
 Only an actual transport-contract or service-operational change needs a service
 update; do not add aliases, a membership database or application logic here.
 
-The separate [Device Web service](../../Swarm_src/webapp/README.md) uses the same Cowboy
+The separate [Device Web service](../../src/Apps/webapp/README.md) uses the same Cowboy
 web server for an owner-local HTTP command API. It serves
 frontend assets supplied by an app; Reception remains public authentication and
 routing infrastructure. Neither service needs a Python bridge. There is no
@@ -50,7 +50,7 @@ From Git Bash on Windows, or on macOS/Linux with OTP 29 and rebar3 installed:
 services/reception/run.sh
 ```
 
-`build.sh` only compiles, into `builds/Reception`. On Windows both use the core's
+`build.sh` only compiles, into `builds/Swarm/Reception`. On Windows both use the core's
 pinned OTP and rebar3 and fetch them when missing; nothing is installed system-wide.
 `BA_OTP_ROOT` selects another OTP there. The default Reception is
 `ws://127.0.0.1:8765/reception` and its landing page is `http://127.0.0.1:8765/`.

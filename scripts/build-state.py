@@ -12,12 +12,12 @@ PRODUCTS = {
         f"intermediates/Android/Resources-{abi}/runtime/lib/ba_device-0.1.0/ebin/ba_device.app",
         f"intermediates/Android/otp-{abi}/erts-17.1.1/lib/libbeam.a",
         f"intermediates/engine-deps/Android-{abi}/lib/libjuice.a")],
-    "mac": ["CLI/ba_audio_engine", "CLI/ba_synth", "CLI/ba_analysis"],
+    "mac": ["Audio/ba_audio_engine", "Audio/ba_synth", "Audio/ba_analysis"],
     "ios": ["intermediates/iOS/Resources-device/runtime/lib/ba_device-0.1.0/ebin/ba_device.app",
             "intermediates/iOS/engine-device/libba_audio_engine.a",
             "intermediates/iOS/engine-device/libba_audio_engine_broadcast.a"],
-    "linux": ["webapp/default/lib/ba_device_web/ebin/ba_device_web.app"],
-    "windows": ["CLI/ba_audio_engine.exe", "CLI/ba_audio_engine_host.exe", "CLI/ba_synth.exe", "CLI/ba_analysis.exe"],
+    "linux": ["Apps/webapp/default/lib/ba_device_web/ebin/ba_device_web.app"],
+    "windows": ["Audio/ba_audio_engine.exe", "Audio/ba_audio_engine_host.exe", "Audio/ba_synth.exe", "Audio/ba_analysis.exe"],
 }
 
 
@@ -26,8 +26,8 @@ def fingerprint():
         return subprocess.check_output(["git", *args], cwd=ROOT)
     digest = hashlib.sha256(git("rev-parse", "HEAD"))
     files = git("ls-files", "-co", "--exclude-standard", "-z", "--", "build.sh", "rebar.*",
-                "scripts", "Swarm_src", "Audio_src", "services").decode().split("\0")
-    for name in sorted(set(files) | {"Swarm_src/base/configuration/device.local.config"}):
+                "scripts", "src", "services").decode().split("\0")
+    for name in sorted(set(files) | {"src/Swarm/base/configuration/device.local.config"}):
         path = ROOT / name
         if name and path.is_file():
             digest.update(name.encode() + b"\0")

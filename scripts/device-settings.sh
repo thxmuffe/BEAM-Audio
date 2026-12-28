@@ -3,7 +3,7 @@
 # device.local.config if there is one (Git ignores it; a later entry wins).
 set -euo pipefail
 [ "$#" -ge 1 ] || { echo "Usage: device-settings.sh DESTINATION [LOCAL_SETTINGS]" >&2; exit 2; }
-CONFIG=$(cd "$(dirname "$0")/../Swarm_src/base/configuration" && pwd)
+CONFIG=$(cd "$(dirname "$0")/../src/Swarm/base/configuration" && pwd)
 LOCAL=${2:-$CONFIG/device.local.config}
 mkdir -p "$(dirname "$1")"
 cat "$CONFIG/device.config" > "$1"
