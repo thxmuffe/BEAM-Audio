@@ -5,7 +5,7 @@
 // share one memory-mapped file (BA_TEST_ROOM): each writes its mono output
 // mix there, and every microphone hears its own seat 50 ms later and the others
 // 55 ms later, plus a 3 ms capture timestamp offset. Each seat plays 3 dB quieter
-// and hears 2 dB better than the one before, and starts with another volume. Built by cli-session-calibration-integration.py.
+// and hears 2 dB better than the one before, and starts with another volume. Built by cli_session.py.
 #include "engine/common.h"
 #include "engine/engine.h"
 #include "adapters/shared/volume_keys.h"

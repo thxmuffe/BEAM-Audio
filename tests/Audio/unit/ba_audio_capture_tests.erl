@@ -155,3 +155,8 @@ listen() ->
 unlisten() ->
     _=pg:leave(ba_published_state,{ba_session_scope:current(),audio_input_changed},self()),
     case erase(started_pg) of undefined -> ok;Pg -> gen_server:stop(Pg) end.
+
+%% Going off air while a listener's route changes must not take the audio worker down.
+route_after_stop_test() ->
+    Stopped=#{kind => broadcast,state => stopped,peers => #{}},
+    ?assertEqual({reply,ok,Stopped},ba_audio_capture:handle_call({stream,{add_peers,self(),[{standby,27}]}},{self(),make_ref()},Stopped)).

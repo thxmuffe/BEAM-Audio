@@ -78,7 +78,7 @@ A controller requests all 20 assigned left-surround speakers in a cinema, includ
 
 Freeze a versioned participant set for the round. Address it through bounded messages, independent of neighbour count. Distinguish readiness from scheduling and measured acoustic success. A route change must not repeat a sweep. Support larger sets by paging membership and coordinating subsets where the calibration method allows it. Document any method-specific limits separately.
 
-Current [selection](../src/Audio/calibration/ba_session_calibration.erl) takes at most eight participants including the starter from directly connected candidates. The [wire validator](../src/Audio/calibration/ba_calibration_records.erl) also caps the list at eight and round messages are neighbour-only. Raising one constant cannot achieve this goal. Start with a silent readiness check. Review timing, participant roles, message size and compatibility before any audible test.
+AVOIN's current selection takes at most eight participants including the starter from directly connected candidates. The [wire validator](../src/Audio/calibration/ba_calibration_records.erl) also caps the list at eight and round messages are neighbour-only. Raising one constant cannot achieve this goal. Start with a silent readiness check. Review timing, participant roles, message size and compatibility before any audible test.
 
 ## Extraction boundary
 

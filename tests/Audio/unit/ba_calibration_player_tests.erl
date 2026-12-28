@@ -1,4 +1,5 @@
 -module(ba_calibration_player_tests).
+-export([init/1,start_link/0,handle_call/3,handle_cast/2]).
 -include_lib("eunit/include/eunit.hrl").
 
 %% Only a Device with a real speaker says anything about calibration.
@@ -79,3 +80,31 @@ controller_events_test() ->
         ba_calibration:event(Event),
         receive {'$gen_cast',Event} -> ok after 100 -> error(missing_record) end
     after unregister(ba_calibration) end.
+
+%% A Session opened before the application that brings the controller gets it too.
+install_test() ->
+    ok=ba_session_scope:init(),
+    Old=application:get_env(ba_device,calibration_controller),
+    application:unset_env(ba_device,calibration_controller),
+    try
+        ba_session_scope:run(<<"tab1">>,fun() ->
+            {ok,Sup}=supervisor:start_link(ba_session_scope:registration(ba_session_device_sup),?MODULE,<<"tab1">>),
+            ?assertMatch([{ba_calibration,undefined,_,_}],supervisor:which_children(Sup)),
+            ok=ba_calibration:install(?MODULE),
+            ?assertMatch([{ba_calibration,Pid,_,_}] when is_pid(Pid),supervisor:which_children(Sup)),
+            ?assertEqual(ok,ba_calibration:request(started)),
+            unlink(Sup),Ref=monitor(process,Sup),exit(Sup,shutdown),receive {'DOWN',Ref,_,_,_} -> ok end
+        end)
+    after
+        case Old of {ok,V} -> application:set_env(ba_device,calibration_controller,V);undefined -> application:unset_env(ba_device,calibration_controller) end,
+        ets:delete(ba_session_registry)
+    end.
+
+%% The supervisor and the controller of install_test/0.
+init(controller) -> {ok,none};
+init(Scope) ->
+    ok=ba_session_scope:enter(Scope),
+    {ok,{#{},[#{id => ba_calibration,start => {ba_calibration,start_link,[]}}]}}.
+start_link() -> gen_server:start_link(ba_session_scope:registration(ba_calibration),?MODULE,controller,[]).
+handle_call(started,_,S) -> {reply,ok,S}.
+handle_cast(_,S) -> {noreply,S}.

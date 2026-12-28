@@ -125,7 +125,9 @@ A completed round with no clipping and at least one detected path replaces
 rates and channel pairs. Other rounds preserve the previous file.
 Open AVOIN's Space view with `avoin ui` and select Space. Positions are assumed.
 
-Chat `/calibrate` starts a separate neighbour round: the typing Device and
+A neighbour round needs an application that starts it, such as AVOIN. This
+repository's Devices take part and are measured. In AVOIN, Chat `/calibrate`
+starts one: the typing Device and
 its connected neighbours. Busy, observing or non-consenting neighbours count
 themselves out. Calibration set to No or a missing input or output skips
 the round. Microphone set to No permits speaker-only participation without
@@ -158,7 +160,7 @@ Device, how far its own speakers are from its microphone at most, by its type:
 80 for a phone, 150 for a tablet, 200 for a MacBook, 350 for an iMac. Two-way distances use
 onboard outputs only; separate speakers are placed from what every
 microphone heard.
-`beamaudio calibrate all` starts the same round from the command line,
+`avoin calibrate` starts the same round from the command line,
 waits up to 15 minutes and prints this Device's result, or its failure from Chat.
 Large hardware configurations take longer because outputs play in sequence.
 It waits up to 20 s more for the other members' arrivals. Under `peers` the
@@ -184,10 +186,9 @@ scripts/cli/beamaudio call calibration_results Room
 Session arrivals are relative to the scheduled output time and include
 clock and hardware offsets. AVOIN's Space view shows the same results.
 
-`offsets` comes from the Device's
-[calibration provider](../../../docs/protocols/calibration.md#calibration-provider),
-such as AVOIN's. A Device started from this repository alone has none: it
-measures, `offsets` is empty, and you set `output_correction` by hand.
+`offsets` comes from the application that runs the round. A Device started from
+this repository alone has none: it plays so that others can measure it, `offsets` is
+empty, and you set `output_correction` by hand.
 `offsets` gives, per Device ID, how many ms its playback output (channel 1,
 the route normal audio uses) plays later than the median Device in that
 round. Two-way readings between onboard speakers cancel distances and
@@ -207,15 +208,6 @@ an output that is not in the list.
 Each pair also says `onboard` and `bluetooth` (Mac and iPhone report
 Bluetooth outputs; Windows does not yet). A round
 measures playback without the correction, so each value replaces the last.
-
-
-Set this Device's placement using the round ID from `calibration_results`.
-The position is XYZ in metres with Y up. Use `[]` for automatic placement.
-Omitted fields retain their values. A role is a label, with no DSP effect.
-
-```sh
-beamaudio call device --request '{"method":"set_spatial","round":"ROUND_ID","role":"rear_left","position":[-2,1,-3]}'
-```
 
 ## Runtime measurements
 
@@ -1154,29 +1146,11 @@ keys, audio or message bodies.
   or not_solved), `calibration_volume` and `volume_request`, and `clock_sync` or
   `clock_sync_failed` for each reading of UTC.
 
-### Calibrate, or measure first and apply later
+### How well the clocks agree
 
 ```sh
-beamaudio calibrate all         # silences the Devices that take part; plays sweeps
-beamaudio solfeggio             # over the music, with short solfeggio notes
-beamaudio measure output_sync   # an audible round over the music; no delay changes
-beamaudio apply                 # everyone in that round uses what it measured
-beamaudio measure clock_sync    # how well every Device knows UTC
+beamaudio measure clock_sync
 ```
-
-`calibrate all` and `solfeggio` apply the result at once. The sweeps also give
-loudness and the full frequency response. `solfeggio` and `measure output_sync`
-play the same notes, and music keeps
-playing and Devices stay on air. Only a microphone on air is silent for the few
-seconds the sounds last, or its listeners would play them again. An iPhone on
-Bluetooth measures only that speaker, because changing speakers would move the
-music too. Both commands then print the speaker list: compare
-Measured offset with Applied offset. `apply` reaches every member of this
-Device's latest round and changes output delays only. Working out a delay needs
-a calibration provider such as AVOIN's.
-
-Every Device in a round over the music needs this build; an older one is left out
-and reported as not answering. `calibrate all` works with older ones too.
 
 `measure clock_sync` shows each Device's own latest reading of UTC: its source,
 the error that source allows, the last change and what is still being corrected.

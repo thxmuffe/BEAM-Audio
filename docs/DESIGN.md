@@ -599,7 +599,7 @@ ba_device_sup                     rest_for_one: later children depend on earlier
 │  │        │  ├─ ba_session_device_worker_sup   local audio attempts; children built by the handler
 │  │        │  ├─ ba_audio_observer
 │  │        │  ├─ ba_session_volume   the last volume anyone set
-│  │        │  └─ ba_calibration_results   what calibration rounds found
+│  │        │  └─ ba_calibration   an application's calibration rounds, if it brings them
 │  │        ├─ swarm_reads           signed requests and answers
 │  │        ├─ ba_device_facts
 │  │        ├─ swarm_collection   bounded collections

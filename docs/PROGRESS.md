@@ -1185,7 +1185,7 @@ Two live graphs covered 78 Devices. All advanced playback callbacks and packets 
   that for lateness (about 50 ms too much), while music already follows the sender's clock. A ThinkPad
   was about 20 ms wrong the same way.
 - Each Device now keeps its engine's clock at an even pace during a round and subtracts how
-  far the sender's clock is from its own ([protocol](protocols/calibration.md#steps)).
+  far the sender's clock is from its own ([protocol](protocols/calibration.md)).
 - The other large error, about 285 ms on the ThinkPad's Web UI, was an old correction: its start script
   did not run AVOIN's solver. Fixed in AVOIN; needs a Windows build.
 - Checked: 662 unit tests; the calibration scenario with and without AVOIN's solver; and AVOIN's
@@ -1662,7 +1662,7 @@ as file properties; the resource has not been compiled. Reception was not deploy
 
 Working out delay corrections moved from `ba_session_calibration` to AVOIN. The
 core asks an optional process registered as `ba_calibration_provider`
-([contract](protocols/calibration.md#calibration-provider)). Without one, a
+(contract). Without one, a
 Device takes part in rounds and measures, but corrects nothing by itself.
 `BA_EXTENSIONS` names applications to start beside the Device.
 
@@ -2063,7 +2063,7 @@ without success, and some relay allocations were refused. The cause is not known
 Session calibration now asks every Device to use the starter's volume and shows
 how loud each one is, in dB against the middle Device. Nothing is corrected yet:
 first repeat a round three times and see whether the numbers agree within 2 dB.
-Rules: [calibration](protocols/calibration.md#volume-and-loudness).
+Rules: [calibration](protocols/calibration.md).
 
 Checked: unit tests, and a simulated room where seats differ by 3 dB in speaker,
 2 dB in microphone and start at different volumes: all took the starter's volume
@@ -5580,7 +5580,19 @@ solfeggio notes joined by glides over the music, 0.3 s apart (Bluetooth 1.5 s). 
 air pauses while the runs sound. Every Device in such a round needs this build. `calibrate` still
 silences the Devices, plays the 4 s sweep and applies, also together with older builds.
 Checked: a simulated echoing room with eight speakers, up to music 10 dB louder (every arrival within
-0.5 ms), the native measurement test, simulated rounds with and without AVOIN's solver, and
-`cli-measure-over-music-integration.py`, where a listener's music had no gap during a round. Not
+0.5 ms), the native measurement test, simulated rounds with AVOIN's solver, and
+a live test (now AVOIN's `measure-over-music-integration.py`), where a listener's music had no gap during a round. Not
 tried with real speakers, and the iPhone, Android and Windows engines were not built.
 The simulated sound card now uses the synth's clock, so streams from the synth play in it.
+
+## Calibration rounds moved to AVOIN (2026-12-28)
+
+Starting and planning rounds, working out delays and the commands `solfeggio`, `measure output_sync`
+and `apply` are AVOIN's. BEAM Audio keeps the sounds, playing in a neighbour's round, local
+`calibrate`, the record formats, the delay in force and `measure clock_sync`. The solver
+contract (`ba_calibration_provider`) is gone: an application brings the whole
+[controller](protocols/calibration.md#session-controller) instead. Checked with both unit suites and the
+simulated live tests. No app package was built and no real round was run.
+
+Fixed on the way: a listener's route that changed just as a Device went off air crashed its capture
+and the audio worker with it (`ba_audio_capture`).

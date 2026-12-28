@@ -148,8 +148,8 @@ Then read the logs and histories from the time you noted.
   For calibration they did: until 2026-12-25 a Device whose clock was 70 ms off got a correction
   about 70 ms wrong. A round's `started` now carries `clock_us` (the reference clock minus its own)
   and `clock_from`, and that is subtracted.
-- A round in which one Device is `not_solved` and others are not: it has no calibration solver
-  running. It keeps its old correction, however wrong.
+- A round in which one Device is `not_solved` and others are not: it was not
+  heard well enough. It keeps its old correction, however wrong.
 
 **Finding the cause**
 - Compare Devices first. The same fault at the same moment points to the source or

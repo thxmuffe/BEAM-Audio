@@ -165,7 +165,10 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
             if p.name in ('srtp-rejoin.py', 'engine-control.py'):
                 platform = 'darwin'
                 required.append(CORE/'builds/intermediates/engine-deps/macOS/lib/libsrtp2.a')
-            if p.name.endswith(('session-calibration-integration.py', 'calibration-clock-integration.py')):
+            # The simulated room (room_engine.cpp) is built with Xcode.
+            if p.name in ('session-calibration-integration.py', 'calibration-clock-integration.py', 'calibration-playback-integration.py',
+                          'measure-over-music-integration.py', 'session-volume-integration.py'):
+                platform = 'darwin'
                 required.append(CORE/'builds/intermediates/engine-deps/macOS/lib/libsrtp2.a')
             if p.name == 'clock-filter.py':
                 platform = 'darwin'
@@ -186,9 +189,8 @@ def catalog(product, load_sizes=LOAD_DEVICES, scope='both'):
             # Lab VM code (bash, load average, POSIX file modes) runs on Linux; macOS can test it too.
             if (area.startswith('tests/lab/azure/') or p.name == 'test_azure_status.py') and sys.platform == 'win32':
                 platform = 'linux'
-            # session-volume builds the simulated room (room_engine.cpp) with Xcode.
             if (area.startswith('tests/control/cli-') and p.name != 'cli-self-listen-integration.py') or p.name in (
-                    'desktop-web-instances-smoke.py', 'session-volume-integration.py'):
+                    'desktop-web-instances-smoke.py',):
                 platform = 'darwin'
             if area.startswith('tests/control/'):
                 required.append(CORE/'builds/intermediates/control/default/lib/ba_device/ebin')

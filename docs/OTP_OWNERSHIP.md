@@ -45,11 +45,8 @@ Hardware correction is shared. `ba_session_alignment` holds and saves the delay
 in force, which is added only in that Session's native context.
 `ba_session_volume` tells the Session the new volume when a volume key is pressed
 on this Device, and the engine the volume that stands.
-`ba_calibration_results` owns the
-[local Session audio profile](protocols/calibration.md). It asks the optional
-[calibration provider](protocols/calibration.md#calibration-provider), which
-another application supervises, and never waits for it. It starts last, so its
-restart stops no audio. Closing one controller releases only its own
+An application's optional [calibration controller](protocols/calibration.md#session-controller)
+runs last in this tree, so its restart stops no audio. Closing one controller releases only its own
 streams and hardware references. See [the control protocol](AUDIO_ENGINE.md#hosting-and-the-control-protocol).
 
 ## Findings

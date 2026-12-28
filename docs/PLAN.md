@@ -128,7 +128,8 @@ acknowledgement and capture confirmation separately.
 
 ## Calibration: separate measuring, and a faster sound
 
-Owner's request, 2026-12-28. AVOIN decides; BEAM Audio plays, records and measures.
+Owner's request, 2026-12-28. AVOIN decides; BEAM Audio plays, records and measures. The rounds and
+their commands moved to AVOIN the same day.
 
 1. **Done.** Command cleanup.
 2. **Done.** Two settings files: `system.device.config` (an app's defaults) and

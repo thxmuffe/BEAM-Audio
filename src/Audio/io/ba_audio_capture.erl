@@ -112,6 +112,8 @@ on_call({stream,describe},_,#{started := true,engine := Engine,ssrc := Ssrc,rate
     {ok,#{packet_index := Index,position := Position}}=ba_audio_engine:command(Engine,#{op => capture_index,ssrc => Ssrc}),
     {reply,{ok,#{ssrc => Ssrc,key => maps:get(key,S),rate => Rate,packet_index => Index,position => Position}},S};
 on_call({stream,describe},_,S) -> {reply,{error,capture_starting},S};
+%% A listener's route can change just as the capture stops: nothing is left to route.
+on_call({stream,{add_peers,_,_}},_,S) when not is_map_key(engine,S) -> {reply,ok,S};
 on_call({stream,{add_peers,Media,Peers}},_,#{peers := Known}=S) ->
     Monitors=maps:get(peer_monitors,S,#{}),
     NextMonitors=case maps:is_key(Media,Monitors) of true -> Monitors;false -> Monitors#{Media => monitor(process,Media)} end,
