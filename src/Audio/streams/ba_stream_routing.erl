@@ -11,7 +11,7 @@
 -module(ba_stream_routing).
 -export([inputs/4,track/5,track/6,remove/2,observe/2,probe/1,reset/1,received_flow/4,received_observation/4]).
 
--export([check_stall/3,stall_reply/2,verify_switch/5]).
+-export([check_stall/3,stall_reply/2,verify_switch/4]).
 -ifdef(TEST).
 -export([stall_decision/2]).
 -endif.
@@ -28,7 +28,6 @@
 %% A route switched to should deliver within a round trip.
 -define(VERIFY_MS,300).
 -define(SILENT_MS,200).
--define(VERIFY_TRIES,6).
 -define(SHARED_DEADLINE_PERCENT,80).
 
 observe(Rows,S) -> update_feeds(fun(F,At) -> ba_stream_route:observe(Rows,At,F) end,S).
@@ -80,8 +79,8 @@ check_stall(_,_,S) -> S.
 
 stall_reply(Message,#{stall_checks := Checks}=S) ->
     case gen_server:check_response(Message,Checks,true) of
-        {Reply,{verify,Engine,Ssrc,Conn,Tries},Rest} ->
-            verified(Reply,Engine,Ssrc,Conn,Tries,checked(Rest,S));
+        {Reply,{verify,Engine,Ssrc,Conn},Rest} ->
+            verified(Reply,Engine,Ssrc,Conn,checked(Rest,S));
         {Reply,{Engine,Event},Rest} ->
             Next=checked(Rest,S),
             case {ba_stream_payload:engine(),Reply} of
@@ -166,7 +165,7 @@ apply_decision(switch,Engine,#{ssrc := Ssrc,conn := Conn},S) ->
                         next_conn => maps:get(primary,Next)}),
                     upstreams(Ssrc,Next),
                     send_feed_actions(Actions,Next),
-                    verify_later(Engine,Ssrc,maps:get(primary,Next),?VERIFY_TRIES),
+                    verify_later(Engine,Ssrc,maps:get(primary,Next)),
                     count_decision(switched,S#{feeds := Feeds#{Key := Next}})
             end;
         error -> S
@@ -175,28 +174,31 @@ apply_decision(switch,Engine,#{ssrc := Ssrc,conn := Conn},S) ->
 %% 5. A switch recovers only if the new route delivers. Silence there too
 %%    means both providers are gone: replace one now, instead of swapping
 %%    between them until a connection is declared lost.
-verify_later(Engine,Ssrc,Conn,Tries) ->
-    erlang:send_after(?VERIFY_MS,self(),{verify_switch,Engine,Ssrc,Conn,Tries}).
+verify_later(Engine,Ssrc,Conn) ->
+    erlang:send_after(?VERIFY_MS,self(),{verify_switch,Engine,Ssrc,Conn}).
 
-verify_switch(Engine,Ssrc,Conn,Tries,S) ->
+verify_switch(Engine,Ssrc,Conn,S) ->
     case {ba_stream_payload:engine(),maps:get({stream,Ssrc},maps:get(feeds,S,#{}),undefined)} of
         {Engine,#{mode := standby,primary := Conn}} when is_pid(Engine) ->
             Checks=maps:get(stall_checks,S,gen_server:reqids_new()),
             Request=ba_stream_payload:primary_progress(Engine),
-            S#{stall_checks => gen_server:reqids_add(Request,{verify,Engine,Ssrc,Conn,Tries},Checks)};
+            S#{stall_checks => gen_server:reqids_add(Request,{verify,Engine,Ssrc,Conn},Checks)};
         _ -> S
     end.
 
-verified({reply,{ok,#{host_ns := Now,primaries := Rows}}},Engine,Ssrc,Conn,Tries,S) ->
+verified({reply,{ok,#{host_ns := Now,primaries := Rows}}},Engine,Ssrc,Conn,S) ->
     Silent=[At || #{ssrc := I,conn := C,primary_progress_ns := At} <- Rows,I=:=Ssrc,C=:=Conn,
                   Now-At>=?SILENT_MS*?NS_PER_MS],
     case {Silent,ba_stream_payload:engine()} of
-        {[_|_],Engine} -> replace_silent(Engine,Ssrc,Conn,Tries,S);
+        {[_|_],Engine} -> replace_silent(Ssrc,Conn,S);
         _ -> S
     end;
-verified(_,_,_,_,_,S) -> S.
+verified(_,_,_,_,S) -> S.
 
-replace_silent(Engine,Ssrc,Conn,Tries,#{subscriptions := Subs}=S) ->
+%% Drop the silent standby and ask every other neighbour afresh. Earlier
+%% confirmations may come from Devices that are just as stuck; only one that
+%% answers now can be picked.
+replace_silent(Ssrc,Conn,#{subscriptions := Subs}=S) ->
     Key={stream,Ssrc},
     case maps:get(Key,maps:get(feeds,S,#{}),undefined) of
         #{primary := Conn,inputs := #{Conn := {Peer,_,_}}=Inputs,held := Held}=Feed when map_size(Held)>0 ->
@@ -205,19 +207,15 @@ replace_silent(Engine,Ssrc,Conn,Tries,#{subscriptions := Subs}=S) ->
             Records=maps:to_list(Subs)++[{Id,R} || {{Id,_},R} <- maps:to_list(maps:get(standbys,S,#{}))],
             case [{Id,R} || {Id,#{attempt := A}=R} <- Records,A=:=Attempt] of
                 [{Id,#{intent := #{device := Origin,source_key := Source},incarnation := Inc}}|_] ->
-                    Pub={Origin,Source,Inc},Peers=neighbours(),Connected=[Peer,OldPeer],
+                    Pub={Origin,Source,Inc},
                     ba_stream_history:event(starved,both_silent,#{ssrc => Ssrc,conn => Conn,peer => Peer}),
-                    case confirmed_for(Pub,Peers,S)--Connected of
-                        [] ->
-                            [verify_later(Engine,Ssrc,Conn,Tries-1) || Tries>1],
-                            ensure_search(Pub,Peers--Connected,S);
-                        _ ->
-                            Deferred=defer_peer(Id,OldPeer,silent,defer_peer(Id,Peer,silent,S)),
-                            #{feeds := Feeds}=Deferred,
-                            Dropped=drop_provider(Id,OldPeer,silent,
-                                Deferred#{feeds := Feeds#{Key := ba_stream_route:starved(Feed)}}),
-                            fill_paths(Id,maps:get(Id,maps:get(subscriptions,Dropped)),Pub,Peers,Dropped)
-                    end;
+                    Deferred=defer_peer(Id,OldPeer,silent,defer_peer(Id,Peer,silent,S)),
+                    #{feeds := Feeds}=Deferred,
+                    Forgotten=Deferred#{feeds := Feeds#{Key := ba_stream_route:starved(Feed)},
+                        confirmed_feeds => maps:remove(Pub,maps:get(confirmed_feeds,Deferred,#{}))},
+                    [send_seek({Pub,Other,swarm_hex:random(16),0,make_ref()})
+                     || Other <- neighbours()--[Peer,OldPeer]],
+                    drop_provider(Id,OldPeer,silent,Forgotten);
                 [] -> S
             end;
         _ -> S

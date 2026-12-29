@@ -393,4 +393,7 @@ stream on the held standby. Promotion requires 16 consecutive timely wins
 in 250 ms from native duplicate observations. After 1.5 seconds the evidence
 window closes and the next feed tick holds an unsuccessful standby again.
 Trials are spaced at least 30 seconds apart per feed. Confirmed stalls retain
-the existing immediate recovery path.
+the existing immediate recovery path. If the route switched to delivers
+nothing for 300 ms either, both providers are treated as gone: the standby is
+dropped, earlier feed confirmations are forgotten and every other neighbour is
+asked again, so only a Device that answers now is picked.

@@ -6168,3 +6168,21 @@ target 4, Response time 1500 ms, one broadcaster. One run of each.
 
 Not tried: a Device that is busy rather than stopped, other floods than chat, separate
 computers, real networks, a larger Session.
+
+## A listener with both sources stuck — 2026-12-29
+
+The 8.5 s came from two things. A route switched to was judged only after 2 s of silence,
+so two stuck providers were swapped back and forth until a link was declared lost. And
+the next source was picked from earlier feed confirmations, which could name a Device
+that was stuck too. Now a switch is checked after 300 ms, and if nothing arrives the
+listener forgets those confirmations and asks its other neighbours again.
+
+The same 16-Device test, one run, two freeze rounds of 4 Devices each, chosen so that
+3 to 5 listeners had every source frozen:
+
+- **First round:** worst gap 0.5 s (about 0.6 s of audio for each of seven listeners).
+- **Second round:** worst gap 2.5 s, eight listeners missed 0.3 to 2.1 s. Not examined.
+- **Slowed and flooded rounds:** no missing audio, as before.
+
+The goal of no gap is still not met. 868 unit tests and the dependency check pass. Not
+tried: real Devices or networks, a Device that is busy rather than stopped.
