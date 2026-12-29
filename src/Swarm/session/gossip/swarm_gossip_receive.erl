@@ -78,21 +78,27 @@ accept(Channel,Peer,Packet,#{context := C}=S) ->
             rejected(S);
         {ok,#{topic := Topic}=Record} ->
             Definition=swarm_gossip_record:topic(Topic),
-            Next=receive_record(Channel,swarm_gossip_record:delivery(Definition),Peer,Packet,Record,Definition,S),
-            case maps:get(rejected,Next)=:=maps:get(rejected,S) of
-                true ->
-                    %% An answer shows the way to the Device that was read.
-                    _=case Definition of #{kind := answer} -> swarm_gossip_heard:learn_way(map_get(author,Record),Peer);_ -> ok end,
-                    swarm_gossip_heard:measure_received(Channel,Record,Packet,S),
-                    case Definition of
-                        #{kind := request} -> ok; %% traced on first acceptance in keep/6
-                        _ -> swarm_gossip_heard:trace_received(Record,S)
-                    end;
-                false -> ok
-            end,
-            Next;
+            case swarm_gossip_work:request(Peer,maps:get(kind,Definition),S) of
+                {drop,Limited} -> Limited;
+                {ok,Allowed} -> accepted(Channel,Peer,Packet,Record,Definition,Allowed)
+            end;
         error -> rejected(S)
     end.
+
+accepted(Channel,Peer,Packet,Record,Definition,S) ->
+    Next=receive_record(Channel,swarm_gossip_record:delivery(Definition),Peer,Packet,Record,Definition,S),
+    case maps:get(rejected,Next)=:=maps:get(rejected,S) of
+        true ->
+            %% An answer shows the way to the Device that was read.
+            _=case Definition of #{kind := answer} -> swarm_gossip_heard:learn_way(map_get(author,Record),Peer);_ -> ok end,
+            swarm_gossip_heard:measure_received(Channel,Record,Packet,S),
+            case Definition of
+                #{kind := request} -> ok; %% traced on first acceptance in keep/6
+                _ -> swarm_gossip_heard:trace_received(Record,S)
+            end;
+        false -> ok
+    end,
+    Next.
 
 %% The river delivers byte-identical copies through several neighbours.
 %% Reuse verification only for the exact packet still retained in this Session.
@@ -251,7 +257,8 @@ forget_neighbour(Peer,#{neighbour_records := Neighbours,records := Records,heard
     Table=swarm_gossip_table:table(),
     [ets:delete(Table,Key) || Key <- [{heard,Peer}|Keys]],
     swarm_gossip_events:path_closed(Peer),
-    S#{neighbour_records := maps:remove(Peer,Neighbours),records := maps:without(Keys,Records),
+    S#{request_buckets => maps:remove(Peer,maps:get(request_buckets,S,#{})),
+       neighbour_records := maps:remove(Peer,Neighbours),records := maps:without(Keys,Records),
        heard := maps:remove(Peer,Heard)}.
 rejected(S) ->
     swarm_gossip_heard:count_rejected(),

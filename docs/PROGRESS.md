@@ -6097,3 +6097,14 @@ Shell and embedded Erlang syntax checked. Local replay of the launcher loop
 with simulated starts and no sleeps gave 1, 2, 3, 1 when Device 1 failed.
 No Azure deployment, live playback test or scale measurement. The local
 shared CLI host has no automatic bulk restart loop and remains unchanged.
+
+## Overload protection, step 4
+
+Swarm limits incoming work by delivering neighbour. Sixteen focused EUnit
+tests passed, including datagram refill and suppression, request isolation,
+queue capacity and release, and existing relay and collection replies.
+Of 900 queued reports from one sender, 800 were admitted and 100 dropped.
+A second sender's report was processed. This was a queue test with simulated
+traffic. It does not establish a bound on the link owner's own mailbox,
+latency under a sustained flood, graph completeness at scale or uninterrupted
+playback. No live Session or Azure run.

@@ -304,3 +304,26 @@ can be longer. No extra retry timers or changes to search deadlines.
 Connection success clears the peer's streak. A local network change clears
 all streaks. Losing a working link allows immediate repair. Keep at most
 256 peer entries and disregard failures older than ten minutes.
+
+## Per-neighbour limits
+
+Limits apply to the immediate sender in one Session, including traffic it
+forwards for other Devices. Initial settings for local evaluation follow.
+
+| Work | Sustained rate | Burst or occupancy |
+| --- | ---: | ---: |
+| Direct control datagrams, before opening the seal | 800/s | 400 |
+| Signed requests, collection questions and graph Watch renewals combined | 16/s | 32 |
+| Incoming reports and repairs | Existing scheduler | 800 of 1,600 slots per queue |
+
+Token buckets refill with monotonic time. The direct link drops excess
+packets before sending them to gossip. Path status counts these in both
+`received` and `limited`. Reception bypasses this first limit. The queue
+and signed request checks still apply. The scheduler counts either refusal
+in `dropped`. Answers use the datagram and queue budgets only. Queue slots
+return on dequeue, including expiry. Request buckets clear on path close,
+with at most 64 tracked senders and fully replenished entries reusable.
+
+There is no new retry or wire response. A lost block can leave a report
+incomplete. A busy relay can spend its allowance on behalf of many authors.
+The queues remain FIFO within each class. Native media is outside these limits.

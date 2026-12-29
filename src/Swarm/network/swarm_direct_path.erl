@@ -106,11 +106,15 @@ publish_result(#{paths := Previous},{noreply,#{paths := Paths}}=Result) when Pre
     Result;
 publish_result(_,Result) -> Result.
 
-path_view(Paths) -> maps:map(fun(_,#{link := Link}=P) ->
-    maps:merge(maps:with([received,neighbour],P),swarm_link:status(Link))
+path_view(Paths) -> maps:map(fun(Peer,#{link := Link}=P) ->
+    View=maps:merge(maps:with([received,neighbour],P),swarm_link:status(Link)),
+    case ets:lookup_element(table(),{limited,Peer},2,0) of
+        0 -> View;
+        N -> View#{limited => N,received := maps:get(received,P)+N}
+    end
 end,Paths).
 
-%% #{Peer => #{state, received}}: received counts datagrams that came on the path.
+%% #{Peer => #{state, received}}: received includes rate-limited datagrams.
 handle_call(status,_,#{paths := Paths}=S) ->
     {reply,path_view(Paths),S};
 handle_call(diagnostic_links,_,#{paths := Paths}=S) ->
@@ -219,7 +223,7 @@ close(Peer,#{paths := Paths,handles := Handles}=S,Notify) ->
         {#{link := Link}=Path,Rest} ->
             _=cancel_expiry(Path),
             swarm_link:close(Link),
-            ets:delete(table(),Peer),ets:delete(table(),{setup,Peer}),
+            ets:delete(table(),Peer),ets:delete(table(),{setup,Peer}),ets:delete(table(),{limited,Peer}),
             ets:delete(table(),{neighbour,Peer}),ets:delete(table(),{route,Peer}),
             (swarm_settings:component(network_events)):path_closed(Peer),
             [notify_session({path_down,Peer}) || Notify],
@@ -319,17 +323,26 @@ event(Peer,up,#{link := Before},#{link := Link,neighbour := Neighbour}=Path,S) -
 event(Peer,down,Before,#{link := Link},S) -> put_path(Peer,(unavailable(Peer,Before))#{link := Link},S);
 event(Peer,failed,_,_,S) -> failed(Peer,S);
 %% Data stays on the datagram path.
-event(Peer,{data,Sealed},_,#{link := Link,received := N}=Path,S) ->
+event(Peer,{data,Sealed},_,Path,S) ->
+    Now=erlang:monotonic_time(millisecond),
+    case swarm_rate_limit:take(datagram,maps:get(bucket,Path,undefined),Now) of
+        drop ->
+            %% No graph publication or message to gossip on a drop.
+            ets:update_counter(table(),{limited,Peer},1,{{limited,Peer},0}),S;
+        {ok,Bucket} -> deliver(Peer,Sealed,Path#{bucket => Bucket},Now,S)
+    end;
+event(Peer,ignore,_,Path,S) -> put_path(Peer,Path,S).
+
+deliver(Peer,Sealed,#{link := Link,received := N}=Path,Now,S) ->
     (swarm_settings:component(network_events)):datagram(Peer,Sealed),
     Next=case swarm_link:connected(Link) of
         true ->
             ets:insert(table(),{Peer,swarm_link:handle(Link)}),
             %% A selected pair can change without a new connection-state event.
-            refresh_route(Peer,Path,erlang:monotonic_time(millisecond));
+            refresh_route(Peer,Path,Now);
         false -> Path
     end,
-    put_path(Peer,Next#{received := N+1},S);
-event(Peer,ignore,_,Path,S) -> put_path(Peer,Path,S).
+    put_path(Peer,Next#{received := N+1},S).
 
 put_path(Peer,Path,#{paths := Paths}=S) -> S#{paths := Paths#{Peer => Path}}.
 notify_session(Message) -> (swarm_settings:component(network_events)):notify_session(Message).

@@ -202,3 +202,14 @@ setup_backoff_test() ->
     ?assertMatch(#{backoff := #{a := {2000,_,_}}},swarm_direct_path:backoff(a,End+600000,Last)),
     Many=lists:foldl(fun(N,S) -> swarm_direct_path:backoff(N,N,S) end,#{},lists:seq(1,300)),
     ?assertEqual(256,map_size(maps:get(backoff,Many))).
+
+flood_stops_before_gossip_test() ->
+    with_connected_neighbour(fun(Peer,Agent,#{paths := Paths}=S) ->
+        Path=maps:get(Peer,Paths),
+        Exhausted=Path#{bucket => {erlang:monotonic_time(millisecond)+100,0}},
+        Limited=S#{paths := #{Peer => Exhausted}},
+        Event={ex_ice,Agent,{data,<<"packet">>}},
+        ?assertEqual({noreply,Limited},swarm_direct_path:handle_info(Event,Limited)),
+        ?assertMatch({reply,#{Peer := #{limited := 1,received := 1}},_},
+                     swarm_direct_path:handle_call(status,self(),Limited))
+    end).

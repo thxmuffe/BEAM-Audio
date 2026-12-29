@@ -72,3 +72,30 @@ synchronization_status_survives_graph_wire_validation_test() ->
         <<"errors">> => [],<<"gossip_synchronization">> => Status},
     {ok,Decoded}=ba_device_report:decode(ba_device_report:encode(Report),Id,Session),
     ?assertEqual(Status,maps:get(<<"gossip_synchronization">>,Decoded)).
+
+neighbour_queue_limit_test() ->
+    Flood={incoming,udp,a,data},Quiet={incoming,udp,b,data},
+    S=lists:foldl(fun(_,Acc) -> swarm_gossip_work:put(report,Flood,Acc) end,#{},lists:seq(1,900)),
+    Next=swarm_gossip_work:put(repair,Flood,swarm_gossip_work:put(report,Quiet,S)),
+    ?assertMatch(#{report_waiting := 801,repair_waiting := 1,dropped := 100},swarm_gossip_work:stats(Next)),
+    {work,Flood,A}=swarm_gossip_work:take(Next),
+    {work,Flood,B}=swarm_gossip_work:take(A),
+    C=lists:foldl(fun(_,Acc) -> {work,Flood,D}=swarm_gossip_work:take(Acc),D end,B,lists:seq(1,799)),
+    {work,Quiet,Done}=swarm_gossip_work:take(C),
+    ?assertEqual(#{},maps:get(queued,maps:get(bulk,Done))),
+    cancel_tick(Done).
+
+request_limit_test() ->
+    S=lists:foldl(fun(_,Acc) -> {ok,Next}=swarm_gossip_work:request(a,request,Acc),Next end,
+                  #{},lists:seq(1,32)),
+    {drop,Limited}=swarm_gossip_work:request(a,collect_request,S),
+    ?assertMatch(#{dropped := 1},swarm_gossip_work:stats(Limited)),
+    ?assertEqual({ok,Limited},swarm_gossip_work:request(a,answer,Limited)),
+    ?assertMatch({ok,_},swarm_gossip_work:request(b,watch_graph,Limited)).
+
+datagram_refill_test() ->
+    Empty=lists:foldl(fun(_,B) -> {ok,Next}=swarm_rate_limit:take(datagram,B,-100),Next end,
+                      undefined,lists:seq(1,400)),
+    ?assertEqual(drop,swarm_rate_limit:take(datagram,Empty,-99)),
+    ?assertMatch({ok,_},swarm_rate_limit:take(datagram,Empty,-98)),
+    ?assertEqual({ok,{900,399000}},swarm_rate_limit:take(datagram,Empty,900)).
