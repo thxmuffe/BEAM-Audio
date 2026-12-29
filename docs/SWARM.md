@@ -275,6 +275,26 @@ Timing includes local queues, remote processing and transport. A timeout
 depends on the caller's deadline. No background probes run, so a connected
 neighbour may have unknown responsiveness. Never infer overload from silence.
 
+## Peer observations and ranking
+
+```erlang
+Snapshot = swarm_group:snapshot(swarm:neighbours(swarm:current())),
+Rows = swarm_peer_metrics:sample(Snapshot),
+Ordered = swarm_topology:rank(Rows, fun swarm_topology:defer/1).
+```
+
+Sampling uses the snapshot's Device and swarm scope. Each selected member
+gets one row, even if its path has since closed. For a single ID in the
+current scope use `swarm_peer_metrics:get(Peer)`. Rows include the neighbour
+health fields above, `peer`, advertised `availability` and control `route`
+(local, direct, server or unknown). Availability and route observation ages
+are currently unknown. Reading the local tables sends no traffic.
+
+Ranking sorts by ascending key and keeps ties in input order. The example
+puts deferred peers last without removing them. The default `defer/1` is
+true for reported busy status or a latest timeout with at least two recent
+timeouts. Audio adds its own locality and subscription failure preferences.
+
 ## Admission under load
 
 `swarm_load:busy/0` reads local Session state without waiting for gossip.

@@ -31,7 +31,7 @@ observe(Rows,S) -> update_feeds(fun(F,At) -> ba_stream_route:observe(Rows,At,F) 
 probe(S) -> schedule_feed_probe(update_feeds(fun probe_route/2,maps:remove(feed_probe,S))).
 probe_route(Feed,Now) ->
     case ba_stream_route:probe(Feed,Now) of
-        {Ready,[]} -> ba_stream_route:prefer(Ready,Now,fun preference/1);
+        {Ready,[]} -> ba_stream_route:prefer(Ready,Now,fun(Peer) -> preference(swarm_peer_metrics:get(Peer)) end);
         Result -> Result
     end.
 
@@ -614,13 +614,14 @@ open(Id,#{intent := #{device := Origin,source_key := Key},incarnation := Inc}=R,
 %% Keep the failed peer eligible when it is the only choice.
 prioritize(Id,Peers,S) ->
     Now=now_ms(),Deferred=maps:get(refused,S,#{}),
-    Ranked=[{{maps:get({Id,P},Deferred,Now)>Now,preference(P)},P} || P <- Peers],
-    [P || {_,P} <- lists:keysort(1,Ranked)].
+    Rows=[swarm_peer_metrics:get(P) || P <- Peers],
+    Key=fun(#{peer := P}=Row) -> {maps:get({Id,P},Deferred,Now)>Now,preference(Row)} end,
+    [P || #{peer := P} <- swarm_topology:rank(Rows,Key)].
 
-preference(Peer) ->
-    case swarm_neighbour_health:avoid(Peer) of
+preference(Row) ->
+    case swarm_topology:defer(Row) of
         true -> 2;
-        false -> case swarm_direct_path:local(Peer) of true -> 0;false -> 1 end
+        false -> case maps:get(route,Row) of local -> 0;_ -> 1 end
     end.
 
 after_exit(Id,Peer,engine_setup_timeout,S) -> defer_peer(Id,Peer,engine_setup_timeout,S);

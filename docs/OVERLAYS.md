@@ -1,7 +1,7 @@
 # Two overlays, one Device
 
-Phase 1 design for review against BEAM-Audio `e42ac3dc`. Only the inventory
-describes running code. The current [wire protocol](PROTOCOLS.md) and
+Phase 1 inventory against BEAM-Audio `e42ac3dc`, updated for phase 2a.
+Observation and ranking are implemented. Later changes are proposals. The current [wire protocol](PROTOCOLS.md) and
 [Swarm API](SWARM.md) remain in force. See the [phase order](PLAN.md#architectural-renewal).
 
 **Decision proposed:** keep a resilient control network across the swarm.
@@ -33,7 +33,7 @@ provide audio. A provider can be a relay several hops from the origin.
 | Identity, rights, consent and extensions | [Device](../src/Device/device.erl), [rights](../src/Device/device_rights.erl), [consent](../src/Device/device_consent.erl) | Device owns permissions and capabilities. A preferred peer gets no additional authority. |
 | Bootstrap and repair | [Neighbours](../src/Swarm/session/swarm_neighbours.erl), [policy](../src/Swarm/session/swarm_neighbour_policy.erl), [outside link](../src/Swarm/session/swarm_outside_link.erl), [optional spares](../src/Swarm/session/swarm_spares.erl) | Keep Reception, introductions, bounded search and diversity. Separate sampling from ranking. |
 | Control transport | [Direct path](../src/Swarm/network/swarm_direct_path.erl) owns links. [swarm_link](../src/Swarm/network/swarm_link.erl) understands ExICE. | Keep identity and setup policy outside a replacement transport. Locality is a hint from a selected control pair. |
-| Observation and overload | [Health](../src/Swarm/session/swarm_neighbour_health.erl), [load](../src/Swarm/session/swarm_load.erl), [rate limits](../src/Swarm/network/swarm_rate_limit.erl) | Health currently interprets the rating published by Audio and makes a binary avoidance decision. Separate these responsibilities first. |
+| Observation and overload | [Health](../src/Swarm/session/swarm_neighbour_health.erl), [load](../src/Swarm/session/swarm_load.erl), [rate limits](../src/Swarm/network/swarm_rate_limit.erl) | Peer metrics reads evidence. Topology owns the shared deferral rule. Audio ranks its providers. |
 | Delivery | [Per-author eager/lazy trees](../src/Swarm/session/gossip/swarm_gossip_tree.erl), [repair](../src/Swarm/session/gossip/swarm_gossip_river.erl), [addressed requests](../src/Swarm/session/gossip/swarm_gossip_send.erl) | Preserve signed records, bounded return hops and alternate learned routes. Topic delivery and peer membership are different decisions. |
 | Groups | [swarm](../src/Swarm/session/requests/swarm.erl) and [swarm_group](../src/Swarm/session/requests/swarm_group.erl) | Direct negotiation and indirect protocol reads already exist. Indirect discovery samples up to 16 known identities. Neither implies complete coverage. |
 
@@ -103,8 +103,7 @@ group, global registry, protocol ID or library dependency is proposed.
 
 ### 1. Observe once, rank per use
 
-Keep the existing selector and immutable snapshot. The last two calls below
-are proposed. The application supplies a local ranking function.
+Phase 2a uses the existing selector and immutable snapshot. The application supplies a local ranking function.
 
 ```erlang
 Swarm = swarm:current(),
@@ -187,9 +186,8 @@ age, incarnation and missing-value semantics. Existing peers must keep working.
 
 ## Decisions and order of work
 
-1. **Approve or revise** the split between reusable observations, local
-   ranking and publication-specific choices. First implementation would
-   extract the observation adapter and replay existing decisions unchanged.
+1. **Phase 2a implemented.** The observation adapter and stable ranking
+   preserve the existing read and provider decisions in focused replay tests.
 2. Keep the [current control and alternate implementations](SWARM-COMPARISON.md).
    Use [T-Man](https://www.cs.unibo.it/~babaoglu/courses/cas06-07/papers/pdf/tman.pdf)
    for ranking, [Vicinity](https://www.distributed-systems.net/my-data/papers/2007c.cpe.pdf)

@@ -2,19 +2,19 @@
 
 ## Now
 
-Review the [two overlays and proposed Erlang interfaces](OVERLAYS.md)
-before changing code. Phase 1 is documented against e42ac3dc. The interfaces
-are proposals. The current implementation remains the control.
+Phase 2a separated [peer observations and ranking](SWARM.md#peer-observations-and-ranking).
+The existing ordering remains the control. Next, review decay and freshness
+for each source of evidence before changing any selection rule.
 
 ## Architectural renewal
 
 These phases order the work below. Original step identifiers still refer to
 their own sections. Keep changes reviewable one step at a time.
 
-1. **Two overlays. Review pending.** Agree on evidence, ranking, discovery
-   and media ownership. No new runtime or wire changes in this phase.
-2. **Assessment and topology.** First separate observations from decisions
-   and replay today's ordering unchanged. Then consider decaying evidence,
+1. **[Two overlays](OVERLAYS.md) documented.** Keep control discovery and
+   media delivery separate. Later interfaces remain proposals.
+2. **Assessment and topology.** 2a implemented and replayed locally.
+   Next consider decaying evidence,
    T-Man ranking and recipient-specific Vicinity recommendations alongside
    random sampling. Preserve the outside link. Study X-BOT before replacing
    live neighbours. Keep experimental spare exchange optional.

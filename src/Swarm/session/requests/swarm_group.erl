@@ -1,7 +1,7 @@
 %% A live selector is scoped to one Device and swarm. A snapshot is an
 %% ordinary immutable Erlang value, with no subscription or release step.
 -module(swarm_group).
--export([protocol/3,resolve/2,snapshot/1,members/1,unanswered/1,selection/2,read/3]).
+-export([protocol/3,resolve/2,snapshot/1,members/1,map/2,unanswered/1,selection/2,read/3]).
 
 protocol({Scope,Swarm},Name,Versions) when Scope=:=neighbours;Scope=:=indirect ->
     Vs=lists:usort(Versions),
@@ -33,6 +33,10 @@ snapshot({resolved,Swarm,Name,Answers}) -> {snapshot,Swarm,Name,Answers}.
 
 members({snapshot,_,_,Answers}) ->
     lists:sort([P || {P,V} <- maps:to_list(Answers),V=/=unknown,V=/=0]).
+
+%% The snapshot may have been taken in another local Device or swarm.
+map(Fun,{snapshot,Swarm,_,_}=Snapshot) ->
+    swarm:within(Swarm,fun() -> lists:map(Fun,members(Snapshot)) end).
 
 unanswered({snapshot,_,_,Answers}) ->
     lists:sort([P || {P,unknown} <- maps:to_list(Answers)]).

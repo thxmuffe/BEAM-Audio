@@ -77,7 +77,7 @@ usable({ok,Via}=Hop,From) when Via=/=From ->
     case swarm_direct_path:connected(Via) of true -> Hop;false -> none end;
 usable(_,_) -> none.
 
-preferred({ok,Via}) -> not swarm_neighbour_health:avoid(Via);
+preferred({ok,Via}) -> not swarm_topology:defer(swarm_peer_metrics:get(Via));
 preferred(none) -> false.
 routed(Via,To,Packet,S) ->
     Wire=seal((relay(To,Packet))#{<<"kind">> := <<"route">>},S),

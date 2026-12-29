@@ -6127,3 +6127,12 @@ Multicast with the control and proposes interfaces for review. The phase
 order is recorded in [PLAN](PLAN.md#architectural-renewal). Documentation
 only. No runtime, application, protocol or test changes. No build, playback
 test, deployment or new performance measurement.
+
+## Phase 2a — peer observations and selection
+
+Extracted local peer sampling and pure, stable ranking. Read fallback and
+Audio provider selection consume the same observations. No changes to wire
+messages, sampling traffic, thresholds or membership. Eight focused EUnit
+tests passed covering frozen membership with fresh readings, ties, refusal,
+timeout and recovery, routed reads, provider order and standby trials.
+No live or scale run. Route and availability observation ages remain unknown.
