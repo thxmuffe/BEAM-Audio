@@ -186,7 +186,8 @@ integrated terminals on Windows and macOS. Then `build`, `beamaudio`,
 `regress-test 16 5`, `deploy`, `testall` work from any directory within those terminals.
 `build` forwards its arguments to the selected build scripts (for example,
 `build help` or `build web`). After changing
-the settings, close old terminals and create a new terminal. Builds do not
+the settings, close old terminals and create a new terminal. For other terminals,
+add both `aliases` folders to PATH in your shell profile. Builds do not
 modify shell profiles or the user's or system's PATH. `deploy azure` runs the sibling
 AVOIN checkout's `scripts/azure-lab.py`; set `AVOIN_ROOT` to use a different checkout.
 `deploy ios` instead builds the iPhone app as Xcode's Run does, installs it on

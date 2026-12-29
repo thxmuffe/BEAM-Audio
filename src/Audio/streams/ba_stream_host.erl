@@ -141,7 +141,7 @@ changed(S,Next0) ->
     %% Publish before waking automation: its first read must see this change.
     [publish(Next) || S=/=Next],
     notify(S,Next),
-    Keys=[offers,subscriptions,contracts,sources,suspended,lapses,standbys,confirmed_feeds,peer_paths,searches],
+    Keys=[offers,subscriptions,contracts,sources,suspended,lapses,standbys,confirmed_feeds,peer_paths,discovery],
     case maps:with(Keys,S)=:=maps:with(Keys,Next) of
         true -> Next;
         false -> queue(Next)
@@ -412,10 +412,8 @@ schedule(#{subscriptions := Subs,lapses := Lapses}=S) ->
     %% A past-due restore that did not start is waiting for a prerequisite
     %% (e.g. a custom clock adapter without a readiness event).
     Retries=[case At=<Now of true -> Now+?BLOCKED_RETRY_MS;false -> At end || {_,At} <- ba_stream_routing:restores(S)],
-    Searches=maps:values(maps:get(searches,S,#{})),
-    Seeks=[At || #{pending := [_|_],next := At} <- Searches,is_integer(At)],
-    SeekRetries=[At || #{pending := [],retry := At} <- Searches],
-    case Resends++Expiries++Retries++Seeks++SeekRetries of
+    Seeks=swarm_route_search:deadlines(maps:get(discovery,S,#{})),
+    case Resends++Expiries++Retries++Seeks of
         [] -> arm(undefined,S);
         Deadlines -> arm(lists:min(Deadlines),S)
     end.

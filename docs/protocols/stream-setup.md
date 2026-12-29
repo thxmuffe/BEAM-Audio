@@ -37,12 +37,19 @@ promotion, retries and reopening held inputs still work.
    on air with an offer, or off air (`null`). The newest revision stands.
 2. **Subscribe.** A listener that wants it (the on-air broadcast, by
    default) opens a subscription in the host.
-3. **Seek** (routing). The listener sends `seek:<source>` to up to 4
-   neighbours. Each forwards it to its own neighbours, at most 4 hops. Requests
-   are 500 ms apart; a search repeats every 2 s until it has a feed.
+3. **Seek** (discovery). Audio orders the listener's candidates.
+   [Swarm](../../src/Swarm/session/requests/swarm_route_search.erl) schedules
+   one neighbour at a time for each publication. The listener starts at depth
+   0. Relays skip the sender and origin, choose at most four neighbours and
+   stop forwarding at depth 4. A Device can still answer at that depth.
+   Sends are paced 500 ms from gossip processing. A listener still looking
+   for a feed retries 2 s after the last send with a fresh search ID.
 4. **Feed.** A Device that has the stream, or can reach it, answers
    `feed:<source>`, saying whether it is confirmed and naming the path the
    audio takes. A path through the listener itself is never used.
+   Each reply covers one hop. A relay records the upstream path and waits
+   for fresh input on its selected connection before confirming to waiting
+   listeners. It appends its own ID to the path.
 5. **Choose** (routing). From the confirmed feeds routing picks a
    playing connection and a standby. A Device that refused or timed out is
    asked last for 10 s.
@@ -63,7 +70,7 @@ promotion, retries and reopening held inputs still work.
 | Who | Sends | To | How |
 | --- | --- | --- | --- |
 | Publisher | `publication:` | everyone | river |
-| Listener | `seek:` | neighbours, up to 4 hops | path |
+| Listener | `seek:` | neighbours, depths 0–4 | path |
 | Any Device with a feed | `feed:` | the seeker | path |
 | Listener | `listen:` | its chosen neighbour | path, resent each second |
 | Provider | `stream:` | the listener | path |

@@ -42,10 +42,15 @@ native audio and OTP supervision order as the baseline.
      [snapshot](SWARM.md#negotiated-neighbours).
    - **3e.** Calibration uses the group. Still to verify on hardware with
      mixed builds and a player without a controller.
-4. **Next. Route discovery.** Extract bounded search, duplicate suppression and
-   loop avoidance from Audio. Keep feed selection and standby promotion in
-   Audio. Exercise stream search and calibration selection independently.
-   Verify indirect delivery before extending calibration beyond one hop.
+4. **Route discovery.**
+   - **4a. Done locally.** Extract bounded search, duplicate suppression,
+     pacing and path validation into Swarm. Audio keeps feed selection,
+     capacity, recovery and standby promotion.
+   - **4b. Done locally.** Replayed two-hop stream discovery and recovery
+     with a replacement provider. Each relay confirms its own usable feed.
+   - **4c. Next.** Exercise indirect protocol selection independently of stream
+     search. Verify delivery to the selected group before extending
+     calibration beyond one hop.
 5. **Compare alternatives.** Try HyParView-style spare contact exchange,
    Iroh control links and iroh-gossip separately. Keep the current
    Plumtree-style repair and compact reply routes as controls. Audit each

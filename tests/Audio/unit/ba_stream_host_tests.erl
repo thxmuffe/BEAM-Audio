@@ -109,9 +109,9 @@ search_dedup_and_depth_limit_test() ->
     Search1=binary:copy(<<"4">>,32),Search2=binary:copy(<<"5">>,32),
     S=#{offers => #{},sources => #{},subscriptions => #{},providers => #{},contracts => #{}},
     {noreply,S1}=ba_stream_host:handle_info({stream_setup,B,1,{seek,Key,ba_stream_format:seek(A,Inc,Search1,0)}},S),
-    ?assert(maps:is_key(Search1,maps:get(seen_searches,S1))),
+    ?assert(maps:is_key(Search1,maps:get(seen,maps:get(discovery,S1)))),
     {noreply,S2}=ba_stream_host:handle_info({stream_setup,B,2,{seek,Key,ba_stream_format:seek(A,Inc,Search2,4)}},S1),
-    ?assertNot(maps:is_key(Search2,maps:get(seen_searches,S2,#{}))).
+    ?assertEqual(maps:get(discovery,S1),maps:get(discovery,S2)).
 
 confirmed_feed_records_only_confirmed_status_test() ->
     A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),C=binary:copy(<<"C">>,64),

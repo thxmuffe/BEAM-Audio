@@ -3,7 +3,7 @@
 %% Connections are authenticated inputs; their identifiers and route controls
 %% are caller-owned (ba_stream_routing).
 -module(ba_stream_route).
--export([valid_path/4,path_usable/3,new/1,inputs/3,standby_inputs/4,stalled/3,observe/3,probe/2]).
+-export([path_usable/3,new/1,inputs/3,standby_inputs/4,stalled/3,observe/3,probe/2]).
 
 -define(PROBE_MS,5000).
 
@@ -94,13 +94,7 @@ resume(#{held := Held,inputs := Inputs}=S,Now,Why) ->
     {S#{held := maps:remove(Conn,Held),runs := #{},probe_at := Now+?PROBE_MS,retry => {Conn,2}},
      [{resume,maps:get(Conn,Inputs)}]}.
 
-%% Path vectors are bounded signalling metadata. A held backup must already
-%% have a source path which does not include this Device.
-valid_path(Origin,Peer,[Origin|_]=Path,Self) ->
-    length(Path)=<8 andalso lists:last(Path)=:=Peer andalso
-        length(Path)=:=length(lists:usort(Path)) andalso not lists:member(Self,Path);
-valid_path(_,_,_,_) -> false.
 path_usable({Origin,_,_}=Pub,Peer,S) ->
     Known=maps:get(Pub,maps:get(peer_paths,S,#{}),#{}),
     Path=maps:get(Peer,Known,case Peer=:=Origin of true -> [Origin];false -> [] end),
-    valid_path(Origin,Peer,Path,maps:get(self_id,S,undefined)).
+    swarm_route_search:valid_path(Origin,Peer,Path,maps:get(self_id,S,undefined)).

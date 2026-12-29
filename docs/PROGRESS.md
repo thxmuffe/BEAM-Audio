@@ -1,5 +1,33 @@
 # Current implementation and validation
 
+## Stream discovery replay, step 4b
+
+[Relay recovery test](../tests/Audio/unit/ba_stream_discovery_tests.erl)
+passed locally. Starting with an incoming listener seek, the relay forwards
+to a provider. The provider's confirmation updates the relay's knowledge.
+Only after simulated fresh input does the relay confirm its own extended
+path to the listener. After loss, a fresh search through another provider
+restores confirmation. A delayed old reply cannot overwrite the new path.
+
+The replay uses stream handlers and their direct gossip messages. It supplies
+membership, delivery, connection choice and native freshness events. It does
+not verify sockets, automatic failover, playback or indirect group delivery.
+A feed confirms the immediate sender's ability to supply audio. Indirect
+protocol selection needs an answer attributable to the selected Device.
+
+## Route discovery, step 4a
+
+[swarm_route_search](../src/Swarm/session/requests/swarm_route_search.erl)
+plans sends and deadlines in the caller's state. No additional process or
+wire change. A completed forwarded search used to block later searches for
+the same publication indefinitely. It now holds only the remaining pacing
+interval, then expires. Duplicate IDs remain separately bounded.
+
+48 local EUnit tests passed across route search, stream host, stream route
+and calibration player. The dependency check found zero upward calls.
+Tests exercised search decisions without live transport. Multi-hop delivery,
+hardware playback and large-session performance remain unverified here.
+
 ## Negotiated neighbours and calibration, step 3
 
 The owner confirmed mobility in step 2c. Step 3 adds no join exchange.

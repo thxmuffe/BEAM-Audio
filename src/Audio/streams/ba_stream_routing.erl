@@ -269,11 +269,6 @@ send_feed_actions(Actions,#{ssrc := Ssrc}) ->
     end,Actions).
 
 %% Discovery, selection and recovery
--define(SEARCH_FANOUT,4).
--define(MAX_SEARCH_DEPTH,4).
--define(MAX_SEEN_SEARCHES,256).
--define(SEARCH_RETRY_MS,2000).
--define(SEEK_INTERVAL_MS,500).
 -define(UPSTREAM_LIMIT,2).
 -define(REFUSED_MS,10000).  % ask full or timed-out Devices last for this long
 
@@ -300,18 +295,9 @@ sought(Peer,Wire,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> 
             forward_seek(Peer,Pub,Search,Depth,S)
     end.
 
-forward_seek(From,Pub,Search,Depth,S) when Depth<?MAX_SEARCH_DEPTH ->
-    case maps:is_key(Search,maps:get(seen_searches,S,#{})) of
-        true -> S;
-        false ->
-            Seen=remember_search(Search,S),
-            Targets=search_targets(From,Pub,neighbours()),
-            case Targets=:=[] orelse maps:is_key(Pub,maps:get(searches,Seen,#{})) of
-                true -> Seen;
-                false -> put_search(Pub,Search,Depth+1,Targets,Seen)
-            end
-    end;
-forward_seek(_,_,_,_,S) -> S.
+forward_seek(From,{Origin,_,_}=Pub,Search,Depth,S) ->
+    D=maps:get(discovery,S,#{}),
+    S#{discovery => swarm_route_search:forward(Pub,Search,Depth,From,Origin,neighbours(),now_ms(),D)}.
 
 fed(Peer,Wire,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"status">> := Status}=V,S) ->
     {Key,_}=ba_stream_format:unwire(Wire),
@@ -321,7 +307,7 @@ fed(Peer,Wire,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"status">> := 
     Known=maps:get(Pub,Paths,#{}),
     Confirmed=maps:get(confirmed_feeds,S,#{}),List=maps:get(Pub,Confirmed,[]),
     Result=ba_stream_format:feed_status(Status),
-    Usable=Result=:=confirmed andalso ba_stream_route:valid_path(Origin,Peer,Path,maps:get(self_id,S,undefined)),
+    Usable=Result=:=confirmed andalso swarm_route_search:valid_path(Origin,Peer,Path,maps:get(self_id,S,undefined)),
     FeedReason=case {Result,Usable} of {confirmed,false} -> invalid_path;_ -> Result end,
     ba_stream_history:event(feed_received,FeedReason,#{peer => Peer,origin => Origin,incarnation => Inc,usable => Usable,
         hops => length(Path),search => maps:get(<<"search">>,V,undefined)}),
@@ -348,7 +334,7 @@ source_path({Origin,Key,Inc}=Pub,S) ->
                     maps:values(maps:get(standbys,S,#{})),I=:=Inc,O=:=Origin,K=:=Key],
             Candidates=[Path++[Self] || {Worker,{Ssrc,Conn,{Peer,K,_},_}} <- maps:to_list(maps:get(route_inputs,S,#{})),
                 K=:=ba_stream_format:wire(Key,Inc),lists:member(Worker,Fresh),Primary(Ssrc)=:=Conn,
-                Path <- [maps:get(Peer,Paths,[])],ba_stream_route:valid_path(Origin,Peer,Path,Self),length(Path)<8],
+                Path <- [maps:get(Peer,Paths,[])],swarm_route_search:valid_path(Origin,Peer,Path,Self),length(Path)<8],
             case Candidates of [First|_] -> First;[] -> [] end
     end.
 
@@ -380,57 +366,20 @@ origin_first(Origin,Peers) ->
 
 ensure_search({Origin,_,_}=Pub,Neighbours,S) ->
     Peers=origin_first(Origin,Neighbours),
-    Searches=maps:get(searches,S,#{}),Now=now_ms(),
-    case maps:get(Pub,Searches,undefined) of
-        #{depth := 0,pending := Pending,next := NextAt}=R ->
-            %% Keep the pacing deadline when peers arrive or confirm a feed.
-            Unsent=[P || P <- Pending,lists:member(P,Peers)]++((Peers--Pending)--maps:get(sent,R)),
-            case {Unsent,Peers,maps:get(retry,R,Now)} of
-                {[],[_|_],At} when is_integer(NextAt),At=<Now ->
-                    Search=swarm_hex:random(16),
-                    Next=put_search(Pub,Search,0,Peers,S),
-                    remember_search(Search,Next);
-                {[],[],_} ->
-                    S#{searches => Searches#{Pub := maps:remove(retry,R#{pending := []})}};
-                _ -> S#{searches => Searches#{Pub := R#{pending := Unsent}}}
-            end;
-        _ when Peers=:=[] -> S;
-        _ ->
-            Search=swarm_hex:random(16),
-            put_search(Pub,Search,0,Peers,remember_search(Search,S))
-    end.
+    S#{discovery => swarm_route_search:ensure(Pub,Peers,now_ms(),maps:get(discovery,S,#{}))}.
 
-put_search(Pub,Search,Depth,Peers,S) ->
-    Searches=maps:get(searches,S,#{}),
-    Next=maps:get(next,maps:get(Pub,Searches,#{}),now_ms()),
-    S#{searches => Searches#{Pub => #{id => Search,depth => Depth,pending => Peers,sent => [],next => Next}}}.
-
-send_due_seeks(#{searches := Searches,subscriptions := Subs}=S,Now) ->
-    Peers=neighbours(),
+send_due_seeks(#{discovery := D,subscriptions := Subs}=S,Now) ->
     Live=maps:from_keys(subscription_publications(Subs),true),
-    Active=maps:filter(fun(Pub,#{depth := Depth}) -> Depth>0 orelse maps:is_key(Pub,Live) end,Searches),
-    S#{searches := maps:map(fun({Origin,Key,Inc},R) ->
-        case R of
-            #{id := Search,depth := Depth,pending := Pending,sent := Sent,next := At} when is_integer(At),At=<Now ->
-                case [P || P <- Pending,lists:member(P,Peers)] of
-                    [Peer|Rest] ->
-                        Ref=make_ref(),
-                        ba_stream_history:event(seek,find_feed,#{peer => Peer,origin => Origin,incarnation => Inc,search => Search,
-                            depth => Depth,max_depth => ?MAX_SEARCH_DEPTH,interval_ms => ?SEEK_INTERVAL_MS,
-                            retry_ms => ?SEARCH_RETRY_MS}),
-                        swarm_gossip:direct(Peer,<<"seek:",(ba_stream_format:wire(Key,Inc))/binary>>,ba_stream_format:seek(Origin,Inc,Search,Depth),
-                            {{Origin,Key,Inc},Ref}),
-                        %% Pace from processing, so a busy gossip mailbox cannot release a burst.
-                        maps:remove(retry,R#{pending := Rest,sent := [Peer|Sent],next := {awaiting,Ref}});
-                    [] -> R#{pending := []}
-                end;
-            _ -> R
-        end
-    end,Active)};
+    {Sends,Next}=swarm_route_search:due(Live,neighbours(),Now,D),
+    lists:foreach(fun send_seek/1,Sends),
+    S#{discovery := Next};
 send_due_seeks(S,_) -> S.
 
-search_targets(Exclude,{Origin,_,_},Peers) ->
-    lists:sublist([P || P <- Peers,P=/=Exclude,P=/=Origin],?SEARCH_FANOUT).
+send_seek({{Origin,Key,Inc}=Pub,Peer,Search,Depth,Ref}) ->
+    ba_stream_history:event(seek,find_feed,(swarm_route_search:limits())#{
+        peer => Peer,origin => Origin,incarnation => Inc,search => Search,depth => Depth}),
+    swarm_gossip:direct(Peer,<<"seek:",(ba_stream_format:wire(Key,Inc))/binary>>,
+                        ba_stream_format:seek(Origin,Inc,Search,Depth),{Pub,Ref}).
 
 confirmed_for({Origin,_,_}=Pub,Peers,S) ->
     List=[P || P <- maps:get(Pub,maps:get(confirmed_feeds,S,#{}),[]),lists:member(P,Peers),ba_stream_route:path_usable(Pub,P,S)],
@@ -460,14 +409,6 @@ notify_seekers(Pub,Path,S) ->
     end,Waiting),
     Updated=case map_size(Remaining) of 0 -> maps:remove(Pub,Seekers);_ -> Seekers#{Pub => Remaining} end,
     S#{pending_seekers => Updated}.
-
-remember_search(Search,S) ->
-    Seen=maps:get(seen_searches,S,#{}),
-    Trimmed=case map_size(Seen)>=?MAX_SEEN_SEARCHES of
-        true -> maps:from_list(lists:sublist(maps:to_list(Seen),?MAX_SEEN_SEARCHES div 2));
-        false -> Seen
-    end,
-    S#{seen_searches => Trimmed#{Search => true}}.
 
 %% ---- Connections of each subscription ----------------------------------------
 %% Each subscription has a playing connection and up to ?UPSTREAM_LIMIT-1 held
@@ -600,15 +541,8 @@ standby_opened(Id,Peer,R,S) ->
 retry_due(Id,Peer,S) ->
     S#{path_retry => maps:remove({Id,Peer},maps:get(path_retry,S,#{}))}.
 
-%% A search's seek went out (gossip processed it): the next is due later.
-searched({Pub,Ref},At,#{searches := Searches}=S) ->
-    case maps:get(Pub,Searches,undefined) of
-        #{next := {awaiting,Ref},depth := Depth,pending := Pending}=R ->
-            Next=R#{next := At+?SEEK_INTERVAL_MS},
-            Seek=case {Depth,Pending} of {0,[]} -> Next#{retry => At+?SEARCH_RETRY_MS};_ -> Next end,
-            S#{searches := Searches#{Pub := Seek}};
-        _ -> S
-    end;
+searched(Token,At,#{discovery := D}=S) ->
+    S#{discovery := swarm_route_search:processed(Token,At,D)};
 searched(_,_,S) -> S.
 
 %% ---- Opening a subscription again -------------------------------------------
