@@ -8,7 +8,8 @@ Use the working Device API and Audio application as consumers. Keep the
 
 Keep the [phone retry check](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
 and [shared versus separate VM comparison](#multiple-devices-in-one-beam-vm)
-open. Product plans remain in AVOIN under `docs/internal/PLAN.md`.
+open. The next larger step the owner asked for is
+[tolerating overloaded Devices](#tolerating-overloaded-devices). Product plans remain in AVOIN under `docs/internal/PLAN.md`.
 
 ## Replaceable Swarm components
 
@@ -58,8 +59,8 @@ native audio and OTP supervision order as the baseline.
      the four-neighbour baseline. Normal-target recovery remains open.
    - **5b. Implemented experimentally.** [Spare exchange](SWARM-COMPARISON.md#5b-experimental-spare-exchange)
      is opt-in. The bounded Reception refresh remains the default.
-   - **5c. Next.** Compare recovery and Reception traffic with and without
-     spare exchange, including 1,000 → 10 → 1,000.
+   - **5c. Done.** Spare exchange saved a few Reception lookups when most Devices
+     left and made nothing clearly faster. It stays off by default.
    - **5d–e.** Prototype Iroh control links and compare with ExICE.
    - **5f.** Compare iroh-gossip with current broadcast and repair.
    - **5g.** Audit topic audiences, retention and greeting costs.
@@ -187,6 +188,35 @@ Focus cleanup on Erlang and C++. Check finite choices for internal atoms or enum
 Local healthy and late-join tests showed no consistent savings. Before considering
 buckets, measure sparse differences in large inventories under controlled loss,
 including repair bytes per Device-minute and time to recover missed settings.
+
+## Tolerating overloaded Devices
+
+Owner's requirement, 2026-12-29. Not started. A Device that is stuck, slow or flooded
+must not disturb the others: healthy Devices go around it. The reason is the
+[overload with 431 Devices](PROGRESS.md#overload-with-431-devices-on-azure--2026-12-29),
+where the owner's own Devices probably fell silent because they got their audio through
+overloaded Azure Devices.
+
+HyParView alone does not give this. It replaces neighbours that are gone; an overloaded
+Device still answers now and then and keeps its place. What is needed on top, whatever
+neighbour policy is used:
+
+1. **Judge a neighbour by what it delivers.** Each Device measures its own neighbours
+   and providers: answers, delay, late or missing audio. `ba_rating` already tells the
+   neighbours how busy a Device says it is, but nothing except the screen uses it. A
+   stuck Device may not report itself, so measuring comes first and the rating is a hint.
+2. **Go around it.** Take audio from the provider that delivers, preferring one on the
+   home network. Replace a slow neighbour with a healthy one, slowly enough that
+   Devices do not keep swapping, and never when that would cut a Device off.
+3. **Say no early.** A busy Device refuses new neighbours, listeners and relaying, and
+   keeps its own playback and existing links.
+4. **Do not feed the overload.** Wait longer after each failed link setup, with a random
+   part, and bring the Devices of a restarted VM back a few at a time.
+5. **Limit what one Device may cost.** A bound per neighbour on gossip and requests, so
+   a fast Device cannot flood the others.
+
+Done when some Devices in a local Session are slowed down or flooded and the rest keep
+playing without a gap.
 
 ## Before the next scale test
 

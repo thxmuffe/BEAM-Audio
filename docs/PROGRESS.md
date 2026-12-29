@@ -6053,3 +6053,17 @@ measured. Off air silences all Sessions within 0.1 s.
 
 Checked: 853 unit tests, AVOIN's 55, the page tests and the dependency check. Not tried: real
 Devices or networks, Devices with an older version, a Bridge with weak upload.
+
+## Overload with 431 Devices on Azure — 2026-12-29
+
+- 431 lab Devices, 11 to 18 on each `Standard_B2ats_v2`, joined one Session. Within
+  minutes Linux killed the Erlang VM on 23 of 31 VMs for lack of memory. The four VMs
+  read had no processor time left, and 100 to 300 link setups timed out per VM and minute.
+- The owner's Devices went silent and played again once the lab was deleted. The Mac's
+  log showed audio going only to Azure Devices, none over the home network. So the
+  overload is the likely cause; the build was the same before and after.
+- Not known: what filled the memory (one link setup takes about 0.1 MB), and how much
+  the size of the Session adds to each Device's work. 80 Devices, 5 per VM, ran for
+  five hours on the previous release without a kill.
+- Open: Devices retry failed links without slowing down enough, a restarted VM brings
+  all its Devices back at once, and a source on the home network is not preferred.
