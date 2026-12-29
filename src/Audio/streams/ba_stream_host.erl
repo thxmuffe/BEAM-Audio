@@ -14,8 +14,8 @@
 %% a subscription's playing connection, or a held standby (`standbys`).
 -module(ba_stream_host).
 -behaviour(gen_server).
--export([may_publish/2,start_link/0,on_air_offers/1,broadcast_announced/1,published_snapshot/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
-         playback/2,set_contract/5,clear_contract/3,register_source/1,
+-export([may_publish/2,start_link/0,on_air_offers/1,broadcast_announced/1,published_snapshot/0,published_carriers/0,published_connections/0,published_measurements/0,diagnostic_snapshot/0,subscribe/3,stop/0,stop/1,
+         playback/2,set_contract/5,clear_contract/3,register_source/1,carry/1,forget/1,
          broadcast_incarnation/0,keep_output/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -define(BLOCKED_RETRY_MS,250).
@@ -36,6 +36,8 @@ broadcast_announced(Recent) ->
         end
     end,Recent).
 
+%% Which stream carries each Broadcast heard in this Session; stays in this VM.
+published_carriers() -> maps:get(carriers,swarm_published_state:get(ba_stream_host_state,[],#{}),#{}).
 published_snapshot() ->
     swarm_published_state:get(ba_stream_host_state,[view],#{}).
 
@@ -77,6 +79,10 @@ playback(Id,Action) -> call({playback,Id,Action}).
 set_contract(Direction,Peer,Source,Id,Revision) -> call({contract,Direction,Peer,Source,Id,Revision}).
 clear_contract(Direction,Peer,Source) -> call({clear_contract,Direction,Peer,Source}).
 register_source(Pid) -> call({register,Pid}).
+%% The Broadcasts this Device brings into this Session as a Bridge (ba_stream_bridge).
+carry(Wanted) -> call({carry,Wanted}).
+%% Drop a subscription that has no stream; what it left playing plays out.
+forget(Id) -> call({forget,Id}).
 broadcast_incarnation() ->
     case swarm_session_scope:whereis(?MODULE) of
         undefined -> undefined;
@@ -153,12 +159,22 @@ notify(#{offers := Offers,sources := Sources,subscriptions := Subs},
 notify(S,Next) ->
     case automation_view(S)=:=automation_view(Next) of
         true -> ok;
-        false -> swarm_published_state:notify(audio_input_changed)
+        false ->
+            %% This Device's other Sessions decide by these too (ba_stream_bridge).
+            case shared_view(S)=:=shared_view(Next) of
+                true -> swarm_published_state:notify(audio_input_changed);
+                false -> swarm_published_state:notify_all(audio_input_changed)
+            end
     end.
+shared_view(#{offers := Offers}=S) -> {maps:map(fun(_,O) -> maps:with([incarnation,paused],O) end,Offers),carriers(S)}.
+%% The stream each playing subscription receives, and whether its audio is current.
+carriers(#{subscriptions := Subs}) ->
+    #{{D,K} => {Pid,maps:get(fresh,R,false)} ||
+        _ := #{state := active,media := Pid,intent := #{device := D,source_key := K}}=R <- Subs,is_pid(Pid)}.
 
 %% Ignore retries, transport counters and timing: report only what automation uses.
-automation_view(#{offers := Offers,sources := Sources,subscriptions := Subs}) ->
-    {maps:keys(Sources),maps:keys(Offers),
+automation_view(#{sources := Sources,subscriptions := Subs}=S) ->
+    {maps:keys(Sources),shared_view(S),
      maps:map(fun(_,R) -> maps:with([intent,state,error,mix_ready],R) end,Subs)}.
 
 on_call(broadcast_incarnation,_,S) ->
@@ -180,6 +196,12 @@ on_call({register,Pid},_,#{sources := Sources} = S) when is_pid(Pid),node(Pid)=:
         {reply,ok,announce_publication(Key,S#{sources := Sources#{Key => Entry}})}
     catch throw:on_air_required -> {reply,{error,on_air_required},S};
           _:_ -> {reply,{error,invalid_or_duplicate_publication},S} end;
+on_call({carry,Wanted},_,S) -> {reply,ok,carried(Wanted,S)};
+on_call({forget,Id},_,#{subscriptions := Items}=S) ->
+    {reply,ok,case Items of
+        #{Id := #{media := undefined}} -> persist(S#{subscriptions := maps:remove(Id,Items)});
+        _ -> S
+    end};
 on_call({contract,Direction,Peer,Key,Id,Revision},_,#{contracts := Contracts} = S) ->
     try
         true = Direction=:=publish orelse Direction=:=subscribe,
@@ -234,7 +256,8 @@ handle_cast({keep_output,Keep},S) -> {noreply,ba_stream_builder:hold_output(S#{k
 handle_cast(_,S) -> {noreply,S}.
 %% Close receivers (including standby paths) now, without waiting for the
 %% sender's withdrawal. A renewal of the same capture must not restart it.
-on_info({published_state,_,silence,Target},#{publications := Known}=S) ->
+on_info({published_state,_,silence,Target},#{publications := Known}=S0) ->
+    S=silence_carried(Target,S0),
     Next=maps:fold(fun
         ({_,Key}=Ref,#{<<"offer">> := #{<<"incarnation">> := Inc}}=Body,Acc)
                 when Target=:= <<"all">>;Target=:= <<"microphones">>,Key=:= <<"microphone">>;
@@ -374,7 +397,13 @@ on_info({'DOWN',Ref,process,Pid,Reason},S) ->
     end,
     Tracked=ba_stream_routing:remove(Pid,Next),
     OldSources = maps:get(sources,Tracked),
-    Sources = maps:filter(fun(_,#{monitor := M}) -> M=/=Ref end,OldSources),
+    Sources = maps:filtermap(fun
+        (_,#{monitor := M}) when M=/=Ref -> true;
+        %% A Bridge's stream moved or was lost, not taken off air: the offer
+        %% stands until the Worker says which stream feeds it now.
+        (_,#{bridged := true}=E) -> swarm_published_state:notify(audio_input_changed),{true,E#{pid := undefined}};
+        (_,_) -> false
+    end,OldSources),
     Updated=Tracked#{sources := Sources,connections => maps:remove(Pid,maps:get(connections,Tracked,#{}))},
     {noreply,lists:foldl(fun announce_publication/2,Updated,maps:keys(OldSources)--maps:keys(Sources))};
 on_info({media_measurement,Name,Value},S) when is_atom(Name),is_integer(Value),Value>=0 ->
@@ -458,6 +487,43 @@ receive_publication(Peer,#{<<"source">> := Key,<<"revision">> := Rev}=Body,#{pub
             Next=S#{publications := Known#{Ref => Publication}},
             follow_pause(Ref,offer(Ref,update_lapse(Ref,Next)))
     end.
+
+%% As a Bridge, this Device offers these streams of its other Sessions here. A
+%% stream is offered once it is received; a pause in it does not withdraw it.
+carried(Wanted0,#{sources := Sources}=S) ->
+    Silenced=maps:get(silenced_carried,S,[]),
+    Wanted=maps:filter(fun(Key,#{origin := Origin,fresh := Fresh,offer := #{incarnation := Inc}}) ->
+        publication_allowed(Key) andalso not swarm_exclusions:blocked(Origin) andalso not lists:member(Inc,Silenced)
+            andalso (Fresh orelse maps:is_key(Key,Sources))
+    end,Wanted0),
+    Gone=[Key || {Key,#{bridged := true}} <- maps:to_list(Sources),not maps:is_key(Key,Wanted)],
+    maps:fold(fun carry_one/3,lists:foldl(fun uncarry/2,S,Gone),Wanted).
+carry_one(Key,#{media := Pid,offer := Offer0},#{sources := Sources}=S) ->
+    Offer=Offer0#{source_key => Key},
+    Old=maps:get(Key,Sources,#{}),
+    Entry=case Old of
+        #{pid := Pid} -> Old#{offer := Offer};
+        _ ->
+            [demonitor(M,[flush]) || #{monitor := M} <- [Old]],
+            #{pid => Pid,monitor => case Pid of undefined -> undefined;_ -> monitor(process,Pid) end,offer => Offer,bridged => true}
+    end,
+    Next=S#{sources := Sources#{Key => Entry}},
+    case maps:get(offer,Old,undefined) of
+        Offer -> Next;
+        #{incarnation := Inc} when Inc=/=map_get(incarnation,Offer) ->
+            announce_publication(Key,ba_stream_builder:close_providers_of(Key,publication_rebound,Next));
+        _ -> announce_publication(Key,Next)
+    end.
+uncarry(Key,#{sources := Sources}=S) ->
+    #{Key := #{monitor := M}}=Sources,
+    [demonitor(M,[flush]) || M=/=undefined],
+    announce_publication(Key,ba_stream_builder:close_providers_of(Key,withdrawn,S#{sources := maps:remove(Key,Sources)})).
+%% Session audio was stopped here: that Broadcast does not come back over this Bridge.
+silence_carried(Target,#{sources := Sources}=S) when Target=:= <<"all">>;Target=:= <<"broadcasts">> ->
+    Carried=[{Key,Inc} || {Key,#{bridged := true,offer := #{incarnation := Inc}}} <- maps:to_list(Sources)],
+    Next=S#{silenced_carried => lists:sublist([Inc || {_,Inc} <- Carried]++maps:get(silenced_carried,S,[]),32)},
+    lists:foldl(fun({Key,_},Acc) -> uncarry(Key,Acc) end,Next,Carried);
+silence_carried(_,S) -> S.
 
 %% The offer follows the newest publication, unless that publication lapsed.
 offer({_,Key}=Ref,S) ->
@@ -551,7 +617,11 @@ persist(S) ->
     ok = ba_subscription:save(maps:map(fun(_,R) -> maps:get(intent,R) end,maps:get(subscriptions,S))),S.
 reject(S) -> swarm_diagnostics:count(invalid_control_or_attempt,S#{rejected := maps:get(rejected,S)+1}).
 now_ms() -> erlang:monotonic_time(millisecond).
-terminate(_,S) -> ba_stream_builder:stop_all(S).
+terminate(_,S) ->
+    ba_stream_builder:stop_all(S),
+    %% Leaving this Session: the others take over what this Device heard here.
+    _=publish(S#{offers => #{},subscriptions => #{}}),
+    swarm_published_state:notify_all(audio_input_changed).
 
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([suspended,rejected],S);(log,_) -> [];(_,_) -> redacted end,Status).
 
@@ -564,15 +634,15 @@ resync_clock(Reason) ->
 publish(#{publishing := true,subscriptions := Subs,providers := Providers}=S) ->
     Workers=maps:from_list([{{subscription,Id},Pid} || {Id,#{media := Pid}} <- maps:to_list(Subs),is_pid(Pid)]++
                            [{{provider,Id},Pid} || {Id,#{media := Pid}} <- maps:to_list(Providers),is_pid(Pid)]),
-    View=snapshot_view(S),
+    View=snapshot_view(S),Carriers=carriers(S),
     Paths=maps:get(standbys,S,#{}),
     Pids=maps:values(Workers)++[Pid || #{media := Pid} <- maps:values(Paths),is_pid(Pid)],
     Connections=maps:with(Pids,maps:get(connections,S,#{})),
     Previous=published_connections(),
     Measurements=maps:get(measurements,S,#{}),
     ok=swarm_published_state:publish(ba_stream_host_state,
-        #{view => View,workers => Workers,connections => Connections,measurements => Measurements},
-        {View,Connections,Measurements}),
+        #{view => View,workers => Workers,connections => Connections,measurements => Measurements,carriers => Carriers},
+        {View,Connections,Measurements,Carriers}),
     case lists:sort(Previous)=:=lists:sort(maps:values(Connections)) of
         true -> ok;
         false -> swarm_published_state:notify(ba_media_topology)

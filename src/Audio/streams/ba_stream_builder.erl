@@ -103,7 +103,7 @@ schedule_pending_listeners(S) -> S.
 %% fresh subscription to the same publication.
 provider_source(Key,Inc,#{sources := Sources,subscriptions := Subs}=S) ->
     case maps:find(Key,Sources) of
-        {ok,#{offer := #{incarnation := Inc}}=Source} -> {ok,Source};
+        {ok,#{offer := #{incarnation := Inc},pid := Pid}=Source} when is_pid(Pid) -> {ok,Source};
         _ ->
             case [#{pid => P,offer => #{incarnation => Inc,profiles => #{channel => D}}} ||
                     #{intent := #{source_key := K},incarnation := I,state := active,fresh := true,media := P,descriptor := D} <-

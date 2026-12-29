@@ -21,6 +21,8 @@
 -export([start_link/0,get/2,put/2,update/3,flush/0,saved_file/1,configure/2,configured/3,rewrite/3,lookup/1,lookup_file/2]).
 -export([env/1,env/2,app/1,app/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
+%% Settings that apply at once.
+-define(LIVE(K),(K=:=debug orelse K=:=bridge orelse K=:=reach)).
 -define(TABLE,?MODULE).
 -define(DEFAULTS,swarm_settings_defaults).
 -define(DELAY,200).
@@ -43,9 +45,9 @@ put(Key,Value) -> case swarm_device_scope:where(?MODULE) of undefined -> ok;Pid 
 update(Key,Fun,Default) ->
     case swarm_device_scope:where(?MODULE) of undefined -> Fun(Default);Pid -> gen_server:call(Pid,{update,Key,Fun,Default}) end.
 %% `beamaudio config set`: one named setting from outside the Device.
-%% `debug` is a plain setting; every other name goes into the {runtime,#{}} map.
+%% ?LIVE names are plain settings; every other name goes into the {runtime,#{}} map.
 %% Values are booleans, numbers or strings. Runtime keys are read when the
-%% Device (or its engine) starts, so they need a restart; `debug` is live.
+%% Device (or its engine) starts, so they need a restart; ?LIVE ones are not.
 configure(Name,Value) ->
     case checked(Name,Value) of
         {ok,Key,V} -> gen_server:call(swarm_device_scope:ref(?MODULE),{configure,Key,V});
@@ -54,14 +56,14 @@ configure(Name,Value) ->
 %% The value now in force ({ok,V}, or {ok,null} when nothing sets it), for `config get`.
 lookup(Name) ->
     case checked_name(Name) of
-        {ok,debug} -> {ok,#{key => debug,value => get(debug,false)=:=true}};
+        {ok,Key} when ?LIVE(Key) -> {ok,#{key => Key,value => get(Key,case Key of reach -> 0;_ -> false end)}};
         {ok,Key} -> {ok,#{key => Key,value => case app(Key) of {ok,V} -> json_value(V);_ -> null end}};
         Error -> Error
     end.
 %% The value saved in a settings file of a Device that is not running.
 lookup_file(Path,Name) ->
     case {checked_name(Name),read_all(Path)} of
-        {{ok,debug},{ok,Terms}} -> {ok,#{key => debug,value => proplists:get_value(debug,Terms,false)}};
+        {{ok,Key},{ok,Terms}} when ?LIVE(Key) -> {ok,#{key => Key,value => proplists:get_value(Key,Terms,null)}};
         {{ok,Key},{ok,Terms}} ->
             Runtime=case lists:keyfind(runtime,1,Terms) of {_,M} when is_map(M) -> M;_ -> #{} end,
             {ok,#{key => Key,value => json_value(maps:get(runtime_key(Key,Runtime),Runtime,null))}};
@@ -108,8 +110,11 @@ runtime_key(Name,Map) ->
 
 checked(Name,Value) ->
     case checked_name(Name) of
-        {ok,debug} when is_boolean(Value) -> {ok,debug,Value};
+        {ok,reach} when is_integer(Value),Value>=0,Value=<8 -> {ok,reach,Value};
+        {ok,reach} -> {error,reach_must_be_0_to_8};
+        {ok,K} when ?LIVE(K),is_boolean(Value) -> {ok,K,Value};
         {ok,debug} -> {error,debug_must_be_true_or_false};
+        {ok,bridge} -> {error,bridge_must_be_true_or_false};
         {ok,K} when is_boolean(Value);is_number(Value) -> {ok,K,Value};
         {ok,K} when is_binary(Value) -> {ok,K,unicode:characters_to_list(Value)};
         {ok,_} -> {error,value_must_be_boolean_number_or_string};
@@ -210,10 +215,10 @@ handle_call({update,Key,Fun,Default},_,S) ->
     Value=Fun(get(Key,Default)),{reply,Value,put_value(Key,Value,S)};
 handle_call({configure,Key,V},_,S) ->
     {Scope,New}=case Key of
-        debug -> {plain,V};
+        _ when ?LIVE(Key) -> {plain,V};
         _ -> {runtime,case ets:lookup(swarm_device_scope:table(?TABLE),runtime) of [{_,M}] when is_map(M) -> M#{(runtime_key(Key,M)) => V};_ -> #{Key => V} end}
     end,
-    Stored=case Scope of plain -> debug;runtime -> runtime end,
+    Stored=case Scope of plain -> Key;runtime -> runtime end,
     {reply,{ok,#{key => Key,value => V,scope => Scope,restart_required => Scope=:=runtime}},put_value(Stored,New,S)};
 handle_call(flush,From,#{revision := Revision,flush := Waiters}=S) ->
     {noreply,start_write(cancel_write(S#{flush := [{Revision,From}|Waiters]}))};
@@ -256,8 +261,8 @@ put_value(Key,Value,S) ->
     Modified=ets:lookup(swarm_device_scope:table(?TABLE),Key)=/=[{Key,Value}],
     ets:insert(swarm_device_scope:table(?TABLE),{Key,Value}),
     [swarm_published_state:notify(swarm_settings_view) || Value=/=Old,
-        lists:member(Key,[mic_live,muted,saved_sessions])],
-    case (Key=:=mic_live orelse Key=:=muted) andalso Value=/=Old of
+        lists:member(Key,[mic_live,muted,bridge,reach,saved_sessions])],
+    case lists:member(Key,[mic_live,muted,bridge,reach]) andalso Value=/=Old of
         true -> swarm_published_state:notify_all(audio_changed);
         false -> ok
     end,

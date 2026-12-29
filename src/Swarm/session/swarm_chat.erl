@@ -200,6 +200,8 @@ on_info({privilege_requested,Device,Wire},S) ->
         [T] -> T;[] -> <<"asks for a right">> end,
     {noreply,debug(Device,Text,S)};
 %% A Device starts or stops sending sound to the Session (seen locally).
+on_info({on_air,{Bridge,_,Name},true},S) -> {noreply,info(Bridge,<<"is passing on ",Name/binary,"'s broadcast from another Session">>,S)};
+on_info({on_air,{Bridge,_,Name},false},S) -> {noreply,debug(Bridge,<<"stopped passing on ",Name/binary,"'s broadcast">>,S)};
 on_info({on_air,Device,true},S) -> {noreply,info(Device,<<"is going on air">>,S)};
 on_info({on_air,Device,false},S) -> {noreply,debug(Device,<<"went off air">>,S)};
 on_info({session_privileges,New},#{privileges := undefined}=S) -> {noreply,S#{privileges := New}};

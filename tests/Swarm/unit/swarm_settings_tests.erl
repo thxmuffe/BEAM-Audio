@@ -40,6 +40,16 @@ earlier_name_moves_test() -> fixture(fun(Dir) ->
     after os:unsetenv("BA_DEFAULT_SETTINGS"),restart() end
 end).
 
+%% Bridge and Reach apply at once, and wrong values are refused.
+bridge_settings_are_live_test() -> fixture(fun(_) ->
+    ?assertMatch({ok,#{restart_required := false}},swarm_settings:configure(<<"bridge">>,true)),
+    ?assertMatch({ok,#{restart_required := false}},swarm_settings:configure(<<"reach">>,3)),
+    ?assertEqual({true,3},{swarm_settings:get(bridge,false),swarm_settings:get(reach,0)}),
+    ?assertMatch({ok,#{value := 3}},swarm_settings:lookup(<<"reach">>)),
+    ?assertMatch({error,_},swarm_settings:configure(<<"reach">>,9)),
+    ?assertMatch({error,_},swarm_settings:configure(<<"bridge">>,1))
+end).
+
 %% A crash loses at most the last ?DELAY ms; an orderly stop loses nothing.
 stop_writes_pending_changes_test() -> fixture(fun(_) ->
     ok=swarm_settings:put(on_air,true),gen_server:stop(swarm_settings),{ok,_}=swarm_settings:start_link(),

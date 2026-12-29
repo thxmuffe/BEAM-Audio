@@ -123,7 +123,7 @@ function rebuild() {
   for (const o of snap.audio?.offers || []) {
    if (o.paused) continue;
    const d = next.get(o.device) || {};
-   put(o.device, {air: d.air || o.source_key === 'default-output', mic: d.mic || o.source_key === 'microphone'});
+   put(o.device, {air: d.air || o.source_key === 'default-output' || !!o.source_key?.startsWith('bridge:'), mic: d.mic || o.source_key === 'microphone'});
   }
  }
  for (const [id, d] of next) { if (!d.name) d.name = id.slice(0, 12); }

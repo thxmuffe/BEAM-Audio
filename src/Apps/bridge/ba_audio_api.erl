@@ -58,6 +58,10 @@ commands() -> [
         [{<<"enabled">>,<<"boolean">>,required,<<"Open or closed.">>}]},
     {speaker_mute,window,action,<<"Mute or unmute this Device's speaker.">>,
         [{<<"muted">>,<<"boolean">>,required,<<"Muted or not.">>}]},
+    {bridge,window,action,<<"As a Bridge, pass Broadcasts on between all Sessions this Device is in.">>,
+        [{<<"enabled">>,<<"boolean">>,required,<<"On or off (the default).">>}]},
+    {reach,window,action,<<"How many Bridges this Device's Broadcast may cross.">>,
+        [{<<"crossings">>,<<"integer">>,required,<<"0 (the default: only the Sessions this Device is in) to 8.">>}]},
     {speakers,window,read,<<"The outputs this Device can play on, the one in use first, and the chosen one (empty: the system's default).">>,[]},
     {choose_speaker,window,action,<<"Play on this output, also after a restart.">>,
         [{<<"output">>,<<"string">>,required,<<"An id from speakers; empty follows the system's default; ios opens the iPhone's own list.">>}]},
@@ -141,6 +145,8 @@ command(microphone_live,#{<<"enabled">> := B}) when is_boolean(B) ->
 command(speaker_mute,#{<<"muted">> := B}) when is_boolean(B) ->
     ok=swarm_device_config:take_control(speaker,not B),
     ok=swarm_settings:put(muted,B);
+command(bridge,#{<<"enabled">> := B}) when is_boolean(B) -> swarm_settings:put(bridge,B);
+command(reach,#{<<"crossings">> := N}) when is_integer(N),N>=0,N=<8 -> swarm_settings:put(reach,N);
 command(speakers,_) ->
     {ok,Engine}=ba_audio_engine:ensure(),
     case ba_audio_engine:command(Engine,#{op => audio_devices}) of

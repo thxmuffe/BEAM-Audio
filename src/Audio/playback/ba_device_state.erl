@@ -38,7 +38,8 @@ snapshot() ->
     Network=swarm_device_state:network(Join),
     Config=swarm_device_config:published(),
     Base=Network#{profile => session_control,
-        live => #{microphone => swarm_settings:get(mic_live,false)=:=true,muted => swarm_settings:get(muted,false)=:=true},
+        live => #{microphone => swarm_settings:get(mic_live,false)=:=true,muted => swarm_settings:get(muted,false)=:=true,
+            bridge => ba_stream_bridge:enabled(),reach => ba_stream_bridge:reach()},
         configuration => Config,consent => (maps:get(consent,Config,#{}))#{broadcast => Broadcast},
         audio_diagnostics => ba_audio_diagnostics:options(),audio => #{},clock => #{state => idle},
         unavailable_capabilities => ba_audio_controls:unavailable(),session_volume => null},
@@ -89,7 +90,7 @@ session_activity(Peers,Handler,Audio) ->
         #{audio := #{broadcast := #{state := running}}} -> true;
         _ -> false
     end,
-    case {LocalBroadcast orelse ba_stream_host:on_air_offers(Audio)=/=[],Peers} of
+    case {LocalBroadcast orelse ba_stream_bridge:on_air(Audio)=/=[],Peers} of
         {true,_} -> on_air;
         {false,[]} -> empty;
         {false,_} -> quiet

@@ -6026,3 +6026,30 @@ through Reception. Several Sessions as such are not the problem: three local Dev
 three overlapping Sessions left and rejoined in under 2 s each time.
 
 Checked: 846 unit tests, the dependency check and that local run. Not tried on real networks.
+
+## Bridges: a Broadcast crosses from one Session to another (2026-12-29)
+
+A Device with `bridge` on passes Broadcasts on between all its Sessions, with its speaker on
+or off. The broadcaster's `reach` (0 to 8, default 0) says how many Bridges it may cross.
+Both apply at once: `beamaudio config set bridge true`, `config set reach 8`, or the Bridge
+and Wider reach switches in AVOIN's settings. Design in
+[PLAN.md](PLAN.md#bridges-between-sessions-for-100000-devices).
+
+49 local Devices, 7 Sessions of 7 and one Session joining the first Device of each:
+
+| | No Bridge | Broadcaster joins all 7 | Bridges |
+|---|---:|---:|---:|
+| Others who hear it | 12 of 48 | 48 | 48 |
+| Until all play | 0.1 s | 0.3 s | 0.4 s |
+| Erlang while on air, cores / MiB | 0.62 / 272 | 1.07 / 339 | 0.77 / 324 |
+| Engine while on air, cores / MiB | 0.46 / 295 | 1.12 / 593 | 1.02 / 499 |
+
+One run each, Response time 1500 ms, no packets missing or late.
+
+A ring of 6 Sessions of 3 with 6 Bridges, speakers on and off: Reach 0 and 1 stop where they
+should; with 8 everyone hears it, up to three crossings away. Switching a Bridge off, or its
+leaving a Session, moves the listeners to the other way round; how long the gap is was not
+measured. Off air silences all Sessions within 0.1 s.
+
+Checked: 853 unit tests, AVOIN's 55, the page tests and the dependency check. Not tried: real
+Devices or networks, Devices with an older version, a Bridge with weak upload.

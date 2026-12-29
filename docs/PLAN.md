@@ -294,9 +294,10 @@ To settle before building:
 
 A first step could be macOS: one engine process serving two Devices of a shared VM.
 
-## Idea: Bridges between Sessions, for 100,000 Devices
+## Bridges between Sessions, for 100,000 Devices
 
-Owner's idea, 2026-12-29. Not started; the owner accepted the terms. It replaces the first
+Owner's idea and terms, 2026-12-29. The Bridge itself is built and works between local
+Devices ([PROGRESS.md](PROGRESS.md)); not yet tried on real ones. It replaces the first
 version with a top layer: there is no master Session, only Sessions and Devices that are
 in several of them. Bridges can be added or removed at any time. Each Session has its own
 invitation and gossip, and may run another implementation of the same protocols.
@@ -321,20 +322,22 @@ Agreed with the owner, 2026-12-29:
 2. **The broadcaster sets the Reach.** By default a Broadcast stays in the Sessions its
    broadcaster is in; going further over Bridges is a choice.
 
-Proposed, to work out when building:
+In the owner's words: a Device has several Sessions and has neighbours in all of them. It
+does not relay gossip, but it can relay audio through the ordinary stream subscriptions.
 
-3. A Broadcast has one identity everywhere. A Device that already has it ignores further
-   offers, except as a standby, and plays it once. That also stops loops.
-4. In each Session a Bridge is an ordinary member that is on air, naming the Broadcast's
-   origin. It needs the usual `on_air` right there, so there is no new trust to design.
-5. It forwards the encoded stream with its original timestamps and does not decode it.
-6. Only Broadcasts cross. Gossip, chat, volume, privileges, kick and ban do not.
+How it is built (`ba_stream_bridge.erl`):
 
-Today: going on air applies to every Session the Device is in, where it has the right, but
-each Session gets its own capture with its own stream identity. A listening Device relays
-inside one Session, only while its speaker is on. Nothing crosses Sessions. So three things
-are needed first: one identity per Broadcast, the engine forwarding a stream from one
-Session's context to another's (the largest part), and the setting with its Reach.
+3. In each Session a Bridge is an ordinary member on air there, with the usual `on_air`
+   right. Its offer's source key names the broadcaster, the crossings made and those left.
+4. A Device hears each Broadcast once, from the copy with the fewest crossings. A Bridge
+   offers a stream only where no copy is as near, so a ring of Bridges cannot feed itself.
+5. The engine session that receives the stream sends it on, encoded and with its original
+   timestamps; only the link's setup goes through the other Session. The engine is unchanged.
+6. Only Broadcasts cross. Gossip, chat, volume, privileges, kick, ban and microphones do not.
+
+Next: try it on real Devices, then across networks, where the Response time each crossing
+needs is still unknown. A Session has its own Response time, so Sessions joined by a Bridge
+play together only when theirs are equal.
 
 ### Estimate: 1,000 Sessions of 100 Devices, each Bridge in 10 Sessions
 
@@ -370,7 +373,7 @@ in the core, so any app or implementation can use them.
 Not to be built now. When AVOIN's UI reaches a limit because of Session size, fall back to
 this: large Sessions get a dedicated UI, rather than bending the ordinary one to fit them.
 
-First experiment, on one Mac: 10 Sessions of 10 Devices and 10 Bridges in a ring, each in two
+Experiment still to do, on one Mac (a ring of 6 Sessions of 3 Devices works): 10 Sessions of 10 Devices and 10 Bridges in a ring, each in two
 neighbouring Sessions. Every Session has two Bridges and the farthest is five crossings away.
 Go on air in one, measure the Response time each crossing needs, then stop a Bridge. About 4
 cores and 2 GB, estimated from 40 playing Devices taking 1.4 cores and 720 MiB.

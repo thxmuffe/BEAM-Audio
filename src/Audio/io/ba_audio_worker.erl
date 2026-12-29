@@ -117,49 +117,64 @@ reconcile(S) ->
     Consent=case swarm_settings:app(audio_suspended,false) of
         true -> maps:map(fun(_,_) -> false end,Desired);false -> Desired
     end,
+    %% A Bridge with its speaker off still receives, silently, to pass it on.
+    Play=maps:get(speaker,Consent),
+    Listen=Play orelse (ba_stream_bridge:enabled() andalso maps:get(speaker,Gates) andalso not swarm_settings:app(audio_suspended,false)),
     [ba_audio_capture:stop(K) || K <- [microphone,broadcast],not maps:get(K,Consent),maps:get(state,ba_audio_capture:status(K))=/=stopped],
     case Current of
         {ok,Session,Contacts} ->
             ok=ba_audio_sup:ensure_started(),
+            Reach=ba_stream_bridge:reach(),
+            maps:get(reach,S,0)=:=Reach orelse swarm_gossip:promise(<<"reach">>,Reach),
             %% With the speaker on, the engine runs even before anything plays.
             [_=ba_audio_engine:ensure() || maps:get(speaker,Consent),ba_audio_engine:available()],
             ba_stream_host:keep_output(maps:get(speaker,Consent)),
             ba_audio_capture:speaker(broadcast,maps:get(speaker,Consent)),
-            Connected=S,
+            Connected=S#{reach => Reach},
             Captured=lists:foldl(fun(K,Acc) -> capture(K,maps:get(K,Consent),Acc) end,Connected,[microphone,broadcast]),
             View=ba_stream_host:published_snapshot(),
             Self=swarm_authentication:device_id(),
             Local=[ba_audio:describe(P) || P <- ba_audio:sources()],
             Publish=[{publish,P,maps:get(source_key,O),ba_subscription:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
                 || P <- Contacts,not swarm_exclusions:blocked(P),O <- Local],
-            Offers=[O || O <- maps:get(offers,View,[]),not swarm_exclusions:blocked(maps:get(device,O))],
+            %% Heard once: a Broadcast this Device receives better in another of
+            %% its Sessions is left alone here, and as a Bridge offered on.
+            {Skip,Carry}=ba_stream_bridge:plan(swarm_session_scope:current()),
+            Offers=[O || #{device := D,source_key := K}=O <- maps:get(offers,View,[]),not swarm_exclusions:blocked(D),
+                not swarm_exclusions:blocked(ba_stream_bridge:origin(D,K)),not lists:member({D,K},Skip)],
+            ok=ba_stream_host:carry(case Listen of true -> Carry;false -> #{} end),
+            Carried=[{publish,P,K,ba_subscription:contract(Session,Self,#{receiver => P,source => K})}
+                || P <- Contacts,not swarm_exclusions:blocked(P),Listen,K <- maps:keys(Carry)],
             %% "Open your speakers": an ON AIR Device's offer asks this Device's
             %% Playback consent; with Ask, its user sees which Device asks.
             case maps:get(speaker,Gates) of
                 false -> [swarm_device_config:request_async(speaker,maps:get(device,O)) || O <- Offers];
                 true -> ok
             end,
-            Receive=case maps:get(speaker,Consent) of
+            Receive=case Listen of
                 true -> [{subscribe,maps:get(device,O),maps:get(source_key,O),
                     ba_subscription:contract(Session,maps:get(device,O),#{receiver => Self,source => maps:get(source_key,O)})} || O <- Offers];
                 false -> []
             end,
             %% A receiving Device can also provide that stream to its contacts.
             %% The provider still waits until it has fresh authenticated audio.
-            Forward=case maps:get(speaker,Consent) of
+            Forward=case Listen of
                 true -> [{publish,P,maps:get(source_key,O),
                     ba_subscription:contract(Session,Self,#{receiver => P,source => maps:get(source_key,O)})}
                     || P <- Contacts,not swarm_exclusions:blocked(P),O <- Offers,P=/=maps:get(device,O)];
                 false -> []
             end,
-            Existing=Publish++Receive,
+            Existing=Publish++Receive++Carried,
             Wanted=lists:sublist(Existing++[C || C <- lists:usort(Forward),not lists:member(C,Existing)],32),
             [ba_stream_host:clear_contract(D,P,K) || {D,P,K,_}=C <- maps:get(contracts,S),not lists:member(C,Wanted)],
             [ba_stream_host:set_contract(D,P,K,C,1) || {D,P,K,C} <- Wanted],
             Subs=maps:get(subscriptions,View,#{}),
-            [ba_stream_host:stop(Id) || {Id,I} <- maps:to_list(Subs),
-                not maps:get(speaker,Consent) orelse swarm_exclusions:blocked(maps:get(device,I))],
-            Playback=case maps:get(speaker,Consent) of
+            [ba_stream_host:stop(Id) || {Id,#{device := D,source_key := K}} <- maps:to_list(Subs),
+                not Listen orelse swarm_exclusions:blocked(D) orelse lists:member({D,K},Skip)],
+            %% The key of a bridged Broadcast changes with its route.
+            [ba_stream_host:forget(Id) || {Id,#{device := D,source_key := K}} <- maps:to_list(Subs),ba_stream_bridge:bridged(K)=/=false,
+                not lists:any(fun(#{device := P,source_key := Q}) -> P=:=D andalso Q=:=K end,maps:get(offers,View,[]))],
+            Playback=case Listen of
                 false -> [];
                 true ->
                     [begin P=maps:get(device,O),K=maps:get(source_key,O),
@@ -167,7 +182,8 @@ reconcile(S) ->
                             false -> ba_stream_host:subscribe(P,K,channel);true -> ok
                         end
                     end || O <- Offers],
-                    [ba_stream_host:playback(Id,start) || {Id,#{state := active,playing := false}} <- maps:to_list(Subs)]
+                    [ba_stream_host:playback(Id,case Play of true -> start;false -> stop end) ||
+                        {Id,#{state := active,playing := Playing}} <- maps:to_list(Subs),Playing=/=Play]
             end,
             NextView=ba_stream_host:published_snapshot(),
             Speaker=case maps:get(speaker,Consent) of
@@ -190,9 +206,10 @@ reconcile(S) ->
             end,
             %% A Device is on air while it sends sound to the Session: this Device
             %% when it publishes a source, a peer when it offers one.
-            OnAirNow=lists:usort([Self || Local=/=[]]++[maps:get(device,O) || O <- maps:get(offers,View,[])]),
+            OnAirNow=lists:usort([Self || Local=/=[]]++
+                ba_stream_bridge:heard(maps:get(offers,View,[])++[O#{device => Self,source_key => K} || K := #{offer := O} <- Carry,Listen])),
             Reported=report_audio(Audio,Captured),
-            Pending=lists:any(fun(#{state := State}) -> State=:=waiting_for_clock end,maps:values(Audio))
+            Pending=(Listen andalso lists:any(fun(#{fresh := Fresh}) -> not Fresh end,maps:values(Carry))) orelse lists:any(fun(#{state := State}) -> State=:=waiting_for_clock end,maps:values(Audio))
                 orelse lists:any(fun({error,_}) -> true;(_) -> false end,Playback),
             announce_on_air(OnAirNow,retry(Pending,Reported#{contracts := Wanted}));
         _ ->
@@ -220,9 +237,12 @@ announce_on_air(Now,S) ->
     Before=maps:get(on_air,S,[]),
     case swarm_session_scope:whereis(swarm_chat) of
         undefined -> ok;
-        Chat -> [Chat ! {on_air,D,true} || D <- Now--Before],[Chat ! {on_air,D,false} || D <- Before--Now]
+        Chat -> [Chat ! {on_air,D,true} || D <- Now,not known(D,Before)],[Chat ! {on_air,D,false} || D <- Before,not known(D,Now)]
     end,
     S#{on_air => Now}.
+%% A broadcaster's name may arrive after its broadcast.
+known({D,Origin,_},Rows) -> lists:any(fun({P,O,_}) -> {P,O}=:={D,Origin};(_) -> false end,Rows);
+known(D,Rows) -> lists:member(D,Rows).
 capture(K,false,S) -> S#{audio => (maps:get(audio,S,#{}))#{K => #{state => disabled}}};
 capture(K,true,S) ->
     case capture_allowed(K,true,S) of

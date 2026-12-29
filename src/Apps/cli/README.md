@@ -353,8 +353,9 @@ beamaudio statistics [--devicename NAME] [--all] [--wait 20s]
 
 `config get KEY` prints the value in force on the Device (`null` when nothing
 sets it; with `--mac`, the value saved in the Mac app's file). `config set KEY VALUE` changes one setting of the selected Device (default
-`AVOIN`) and saves it to that Device's `user.device.config`. `debug` is a plain
-setting and applies at once. Every other KEY goes into the `{runtime,#{}}` map
+`AVOIN`) and saves it to that Device's `user.device.config`. `debug`,
+`bridge` (`true`/`false`: pass Broadcasts on between this Device's Sessions) and `reach` (0 to 8:
+Bridges its own Broadcast may cross) apply at once. Every other KEY goes into the `{runtime,#{}}` map
 and applies when the Device next starts (the reply says `restart_required`).
 VALUE is `true`/`false`, a number or a string. Key names are not checked against
 a list, so a typo creates an unused key. Names without an existing Erlang

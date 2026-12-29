@@ -32,22 +32,30 @@
 -define(HEARTBEAT,250).
 -define(SETUP_TIMEOUT,15000).
 -define(NETWORK_CHECK,2000).
+%% Listeners one received stream is sent on to, in all Sessions together.
+-define(FORWARDS,64).
 
 start_link(Args) -> gen_server:start_link(?MODULE,Args,[]).
 
 init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Peer}=Args) ->
     process_flag(trap_exit,true),
     %% A provider sends what its source captures: system audio or microphone.
-    Permission=case Role of
-        provider -> {ok,Kind}=gen_server:call(maps:get(source_pid,Args),{stream,kind},1000),Kind;
-        receiver -> playback
+    %% A relayed stream is sent by the engine session that receives it, which on
+    %% a Bridge belongs to another Session than the listener.
+    {Permission,Receiving}=case Role of
+        provider ->
+            case gen_server:call(maps:get(source_pid,Args),{stream,kind},1000) of
+                {ok,Kind} -> {Kind,undefined};
+                {ok,Kind,Pid} -> {Kind,Pid}
+            end;
+        receiver -> {playback,undefined}
     end,
     case ba_audio_policy:enter(Permission) of
         {ok,Token} ->
             Watch=[Owner|[P || P <- [maps:get(source_pid,Args,undefined)],is_pid(P)]],
             [monitor(process,P) || P <- Watch],
             %% ba_audio_sup:start_media started the engine before this worker.
-            Engine=swarm_session_scope:whereis(ba_audio_engine),
+            Engine=case Receiving of undefined -> swarm_session_scope:whereis(ba_audio_engine);_ -> Receiving end,
             monitor(process,Engine),
             {Public,Private}=crypto:generate_key(ecdh,x25519),
             S=#{owner => Owner,role => Role,descriptor => D,attempt => Attempt,peer => Peer,
@@ -103,7 +111,7 @@ handle_call(status,_,S) ->
     {reply,#{open => maps:get(open,S),role => maps:get(role,S),connected => media_connected(S),
         setup => #{stage => case maps:get(open,S) of true -> open;false -> engine_negotiating end},
         stats => engine_stats(S)},S};
-handle_call({stream,kind},_,#{role := receiver}=S) -> {reply,{ok,playback},S};
+handle_call({stream,kind},_,#{role := receiver,engine := Engine}=S) -> {reply,{ok,playback,Engine},S};
 handle_call({stream,describe},_,#{role := receiver,open := true,engine := Engine,ssrc := Ssrc}=S) ->
     Reply=case ba_audio_engine:command(Engine,#{op => receiver_index,ssrc => Ssrc}) of
         {ok,#{packet_index := Index,position := Position}} ->
@@ -112,8 +120,9 @@ handle_call({stream,describe},_,#{role := receiver,open := true,engine := Engine
     end,
     {reply,Reply,S};
 handle_call({stream,describe},_,#{role := receiver}=S) -> {reply,{error,capture_starting},S};
-handle_call({attach,Pid},{Owner,_},#{role := receiver,owner := Owner,open := true,forward_peers := Peers}=S)
-        when is_pid(Pid),node(Pid)=:=node(),map_size(Peers)<16 ->
+%% From this Session's stream host, or on a Bridge from another Session's.
+handle_call({attach,Pid},_,#{role := receiver,open := true,forward_peers := Peers}=S)
+        when is_pid(Pid),node(Pid)=:=node(),map_size(Peers)<?FORWARDS ->
     monitor(process,Pid),{reply,ok,S#{forward_peers := Peers#{Pid => []}}};
 handle_call({stream,{add_peers,Pid,Routes}},{Pid,_},#{role := receiver,forward_peers := Peers}=S)
         when is_map_key(Pid,Peers),is_list(Routes),length(Routes)=<1 ->
@@ -340,7 +349,9 @@ send_routes(#{role := provider,source := Source}=S) ->
         #{old_conn := Old} -> [Old];
         _ -> []
     end,
-    ok=gen_server:call(Source,{stream,{add_peers,self(),Routes}},1000);
+    %% A source that has just stopped is no fault: its 'DOWN' ends this worker.
+    try ok=gen_server:call(Source,{stream,{add_peers,self(),Routes}},1000)
+    catch exit:{Reason,_} when Reason=:=normal;Reason=:=noproc;Reason=:=shutdown;element(1,Reason)=:=shutdown -> ok end;
 send_routes(_) -> ok.
 forward_routes(#{engine := Engine,ssrc := Ssrc,attempt := Attempt,forward_peers := Peers}) ->
     case ba_audio_engine:command(Engine,(route_conns(Peers))#{op => forward_route,ssrc => Ssrc,owner => Attempt}) of
