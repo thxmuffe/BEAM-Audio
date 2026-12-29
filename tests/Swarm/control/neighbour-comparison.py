@@ -1,5 +1,6 @@
 """Paired local silent recovery checks. Population includes the Monitor."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,65 @@ def reception_counts(path):
                 return dict(zip(("lookup", "send", "other"), map(int, values)))
         time.sleep(.025)
     raise RuntimeError("Reception counter unavailable")
+
+
+def own_view(record):
+    """What one Device says of itself, asked directly and not through the Session."""
+    name = record.parent.name
+    try:
+        run = json.loads(record.read_text())
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.settimeout(20)
+            sock.connect(run["socket"])
+            sock.sendall(json.dumps(dict(method="snapshot", instance=run["instance"])).encode() + b"\n")
+            reply = json.loads(sock.makefile("rb").readline())
+        view = reply.get("result", reply)
+        return name, {k: view.get(k) for k in ("device", "session", "connected_neighbours", "direct", "receptions", "error")}
+    except (OSError, ValueError, KeyError) as error:
+        return name, dict(unreadable=repr(error))
+
+
+def own_views(home):
+    with ThreadPoolExecutor(8) as pool:
+        return dict(pool.map(own_view, sorted(home.glob("*/running.json"))))
+
+
+def groups(views):
+    """Sets of Devices joined by links that either end reports, largest first."""
+    names = {v["device"]: n for n, v in views.items() if v.get("device")}
+    links = {n: set() for n in names.values()}
+    for name, view in views.items():
+        for peer in view.get("connected_neighbours") or []:
+            if peer in names:
+                links[name].add(names[peer])
+                links[names[peer]].add(name)
+    found, left = [], set(links)
+    while left:
+        group, todo = set(), {left.pop()}
+        while todo:
+            name = todo.pop()
+            group.add(name)
+            todo |= links[name] - group
+        left -= group
+        found.append(sorted(group))
+    return sorted(found, key=len, reverse=True)
+
+
+def timings(graph, since_ms):
+    """The Devices' own join times, from the graph: exact, where the settlement
+    check only looks every few seconds. Searches begun before the phase are left out."""
+    rows = graph["join_graph"]["observations"]
+    begun = {}
+    for row in sorted(rows, key=lambda r: (r["started_ms"], r["attempt"], r["seq"])):
+        if row["started_ms"] >= since_ms:
+            begun[row["device"]] = row
+    result = dict(joined=len(begun),
+                  last_change_s=round(max([r["at_ms"] - since_ms for r in rows] + [0]) / 1000, 3))
+    for key in ("half_ms", "full_ms"):
+        values = sorted(r[key] for r in begun.values() if r[key] is not None)
+        result[key] = {f"p{p}": values[max(0, -(-len(values) * p // 100) - 1)] for p in (50, 95, 100)} if values else None
+        result[key + "_missing"] = len(begun) - len(values)
+    return result
 
 
 def traffic(graph, previous):
@@ -67,12 +127,13 @@ def trial(args, exchange, home, output):
 
     try:
         load["write_local_settings"](settings, sntp.port, True, exchange)
+        settings.write_text(settings.read_text().replace("neighbour_target => 4", f"neighbour_target => {args.target}"))
         before = reception_counts(counts)
         cli("monitor", "--createsession", "--reception", url, "--timeout", wait)
         previous = {}
         for phase, total in [("join", args.total), ("warm", args.total),
-                             ("shrink", args.keep), ("regrow", args.total)]:
-            start = time.monotonic()
+                             *[("shrink", args.keep), ("regrow", args.total)] * args.cycles]:
+            start, start_ms = time.monotonic(), int(time.time() * 1000)
             if phase == "warm":
                 time.sleep(args.warm)
             else:
@@ -88,11 +149,18 @@ def trial(args, exchange, home, output):
                        reports=len(graph), settled=report["satisfied"], rounds=report["rounds"],
                        change_s=round(changed-start, 3), check_s=round(end-changed, 3),
                        elapsed_s=round(end-start, 3),
+                       **timings(report["graph"], start_ms),
                        **{k: after[k]-before[k] for k in after})
             if len(graph) == total:
                 row.update(traffic(graph, previous))
             if not row["settled"]:
                 row["failed"] = [c["name"] for c in report["checks"] if not c["passed"]]
+                views = own_views(home)
+                time.sleep(20)
+                later = own_views(home)
+                row["groups"] = [len(g) for g in groups(later)]
+                (output.parent / f"failed-{phase}.json").write_text(json.dumps(
+                    dict(row=row, groups=groups(later), views=views, later=later, report=report)))
             print(json.dumps(row), flush=True)
             with output.open("a") as out:
                 print(json.dumps(row), file=out)
@@ -121,6 +189,8 @@ def main():
     parser.add_argument("--keep", type=int, default=10)
     parser.add_argument("--warm", type=int, default=30)
     parser.add_argument("--wait", type=int, default=120)
+    parser.add_argument("--target", type=int, default=4, help="neighbours each Device looks for (the apps use 7)")
+    parser.add_argument("--cycles", type=int, default=1, help="shrink and regrow this many times")
     parser.add_argument("--only", choices=["control", "spares"], help="resume one arm of a comparison")
     parser.add_argument("--reverse", action="store_true")
     args = parser.parse_args()

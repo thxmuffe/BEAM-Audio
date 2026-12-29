@@ -204,6 +204,23 @@ class DeviceTest(unittest.TestCase):
         c.graph = {"devices": {}}
         self.assertIsNone(c.data()["devices"][0]["gossip_scheduling"])
 
+    def test_links_parts_and_devices_that_stopped_answering(self):
+        c = report.Collection("Inspector", 1_000_000)
+        def look(devices):
+            graph = {"session": "S", "devices": devices, "names": {}, "coverage": {"missing": []},
+                     "stats": {"gossip_kinds": {"relay": {"copies": [2, 500]}}}}
+            with patch.object(report, "cli", return_value=(json.dumps(graph), None)):
+                self.assertIsNone(c.look())
+            return c.data()
+        first = look({"A": {"neighbours": ["B"]}, "B": {"neighbours": ["A"]}, "C": {"neighbours": ["D"]}, "D": {"neighbours": []}})
+        self.assertEqual(sorted(first["coverage"]["groups"]), [["A", "B"], ["C", "D"]])
+        self.assertEqual(first["coverage"]["gone"], {})
+        self.assertEqual(first["devices"][0]["now"]["links"], ["B"])
+        self.assertEqual(first["gossip_kinds"]["relay"]["copies"], [2, 500])
+        later = look({"A": {"neighbours": ["B"]}, "B": {"neighbours": ["A"]}})
+        self.assertEqual(set(later["coverage"]["gone"]), {"C", "D"})
+        self.assertEqual(later["coverage"]["groups"], [["A", "B"]])
+
     def test_another_session_is_left_out(self):
         got, _ = levels(1_000_000)
         self.device.add({"levels": ([{**got[0], "session": "other"}], None)})

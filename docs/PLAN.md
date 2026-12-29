@@ -294,6 +294,87 @@ To settle before building:
 
 A first step could be macOS: one engine process serving two Devices of a shared VM.
 
+## Idea: Bridges between Sessions, for 100,000 Devices
+
+Owner's idea, 2026-12-29. Not started; the owner accepted the terms. It replaces the first
+version with a top layer: there is no master Session, only Sessions and Devices that are
+in several of them. Bridges can be added or removed at any time. Each Session has its own
+invitation and gossip, and may run another implementation of the same protocols.
+
+| Term | Meaning |
+|---|---|
+| Session | As today. It does not know that others exist |
+| Relay | As today: passes audio on inside one Session |
+| Bridge | A Device in several Sessions that passes Broadcasts from one to another |
+| Broadcast | The audio of one on-air Device, with the same identity and timestamps in every Session |
+| Home Session | Where a Broadcast starts; any Session can be one |
+| Crossing | One passage of a Broadcast over a Bridge |
+| Reach | How far a Broadcast may go: its home Session only, or a number of crossings |
+| Constellation | All Sessions connected by Bridges. Nobody owns or lists it |
+
+Agreed with the owner, 2026-12-29:
+
+1. **Bridge is a setting of the Device, off by default.** When on, the Device passes every
+   Broadcast whose Reach allows it between all its Sessions, with its speaker on or off.
+   Otherwise a phone in a family Session and a public one would send the family's audio
+   to strangers, and use up mobile data.
+2. **The broadcaster sets the Reach.** By default a Broadcast stays in the Sessions its
+   broadcaster is in; going further over Bridges is a choice.
+
+Proposed, to work out when building:
+
+3. A Broadcast has one identity everywhere. A Device that already has it ignores further
+   offers, except as a standby, and plays it once. That also stops loops.
+4. In each Session a Bridge is an ordinary member that is on air, naming the Broadcast's
+   origin. It needs the usual `on_air` right there, so there is no new trust to design.
+5. It forwards the encoded stream with its original timestamps and does not decode it.
+6. Only Broadcasts cross. Gossip, chat, volume, privileges, kick and ban do not.
+
+Today: going on air applies to every Session the Device is in, where it has the right, but
+each Session gets its own capture with its own stream identity. A listening Device relays
+inside one Session, only while its speaker is on. Nothing crosses Sessions. So three things
+are needed first: one identity per Broadcast, the engine forwarding a stream from one
+Session's context to another's (the largest part), and the setting with its Reach.
+
+### Estimate: 1,000 Sessions of 100 Devices, each Bridge in 10 Sessions
+
+Assumes 1.5 Mbit/s per stream (24-bit FLAC music, not measured), so 0.675 GB an hour per
+copy; one Broadcast; Azure list prices of 2026-12-29 at the start of a month (traffic
+USD 0.08/GB, falling to 0.04; small VM about 0.01 and address 0.005 an hour).
+
+| | 1,000 Bridges, 10 per Session | 300 Bridges, 3 per Session |
+|---|---:|---:|
+| Crossings to reach every Session (simulated) | 2, rarely 3 | 3 |
+| Copies sent by Azure, one per Bridge and Session | 10,000 | 3,000 |
+| Traffic from Azure | 15 Gbit/s | 4.5 Gbit/s |
+| VMs and addresses, USD an hour | about 15 | about 5 |
+| Traffic, USD an hour | about 530 | about 155 |
+
+- Traffic is nearly the whole cost, and it doubles with a second simultaneous Broadcast.
+- The members must pass audio on among themselves: about one upload each. If the Bridges fed
+  all 100,000 directly it would be 150 Gbit/s and about USD 4,400 for the first hour.
+- Three Bridges per Session seem enough: one plays, two are spare.
+- Ten memberships on one small VM is plausible, since 18 playing Devices ran on one. A
+  relay-only release that never decodes should need less. Neither is measured for Bridges.
+- The trial subscription's 36 VMs could, on paper, serve 120 Sessions or 12,000 Devices.
+
+To settle first: the Response time, which must cover every crossing and is the largest
+unknown; who decides which Broadcasts a Bridge carries; and how newcomers are given a
+Session. A Session that splits can lose its Bridges, so the split must be fixed before this.
+
+**AVOIN Constellation** (owner's idea, 2026-12-29, not started): a separate AVOIN app for
+very large audiences, with its own UI logic. It would show Sessions, Bridges and Reach
+rather than every Device. The app belongs in the AVOIN repository; Bridges and Reach stay
+in the core, so any app or implementation can use them.
+
+Not to be built now. When AVOIN's UI reaches a limit because of Session size, fall back to
+this: large Sessions get a dedicated UI, rather than bending the ordinary one to fit them.
+
+First experiment, on one Mac: 10 Sessions of 10 Devices and 10 Bridges in a ring, each in two
+neighbouring Sessions. Every Session has two Bridges and the farthest is five crossings away.
+Go on air in one, measure the Response time each crossing needs, then stop a Bridge. About 4
+cores and 2 GB, estimated from 40 playing Devices taking 1.4 cores and 720 MiB.
+
 ## Further core work
 
 Keep clock and presentation policy, calibration, stream selection and native

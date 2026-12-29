@@ -215,9 +215,9 @@ negotiate support. Disabled receivers discard incoming samples and send none.
 with the control and the experimental policy in separate fresh Sessions.
 Both use one Mac, local Reception and time service, loopback ICE, silent
 shared-VM Devices, and target four. Population includes the Monitor.
-The 100-Device pair ran control first. The 1,000-Device pair ran spares
-first. Each pair uses one run per arm. Random identities, topology,
-Reception samples and host scheduling vary.
+Four 100-Device pairs alternated which policy ran first. At 1,000 Devices each
+policy ran once, spares first, in separate invocations. Random identities,
+topology, Reception samples and host scheduling vary.
 
 After initial settlement, wait 30 seconds and check settlement again.
 Stop the highest-numbered Devices in descending order until ten remain,
@@ -239,3 +239,53 @@ The fixture counts calls, not Reception CPU time. Gossip bytes count sent
 sealed envelopes, including measurement traffic. Shrink counts the survivors
 only. Subsequent growth includes the restarted Devices from zero. Signed
 spare sample sizes are measured at receivers and exclude envelope overhead.
+
+### 5c results (2026-12-29)
+
+Elapsed seconds, one value per run in the order they were made.
+
+| Phase | Control | Spares |
+|---|---|---|
+| 100: join | 21.9, 21.9, 12.2, 31.8 | 12.0, 12.5, 25.3, 31.7 |
+| 100 → 10 | 8.9, 5.8, 2.7, 5.8 | 5.8, 5.7, 5.8, 5.8 |
+| 100 → 10, Reception lookups | 13, 4, 7, 8 | 2, 3, 0, 1 |
+| 10 → 100 | 11.3, 14.7, **failed**, 31.3 | 31.1, 31.2, 18.0, 27.8 |
+| 1,000: join | 97.2 | 101.7 |
+| 1,000 → 10 | 14.9 (7 lookups) | 16.9 (4 lookups) |
+| 10 → 1,000 | 112.3 | **failed** |
+
+Spares save a few lookups while a swarm shrinks and none while it grows. No phase
+was clearly faster. In the 30 s warm phase samples were about 0.15 MB of 1.6 to
+1.9 MB of gossip at 100 Devices. The control stays the default.
+
+Growing back failed once under each policy, so spares are not needed for the failure.
+After two minutes the Monitor had 91 of 100 reports under control, and after three
+minutes 1 of 1,000 with spares. The fixture saves only counts, so it is not known
+which Devices were missing or whether they were split into separate groups. The next
+section settles it.
+
+### Why growing back can fail: the Session splits
+
+The fixture now asks every Device directly for its neighbours when a phase fails. With
+target 4 and no spares, the third shrink and regrowth of 100 Devices failed: one group
+of 94 and one of 6, with no link between them. The six had 14 of the 15 possible links
+among themselves, four or five each, were all idle, and had not changed 20 seconds later.
+
+A Device stops searching once it has its target, and nothing checks that its group is
+connected to the others. The likely way there, from the code: at target 4 a new Device
+asks one contact, whose own neighbours then introduce themselves. When many start at
+once, a small group can fill each other's places that way before any has a link outside.
+
+| Target | 100-Device regrowths | Split or not complete |
+|---|---:|---:|
+| 4, control | 7 | 2 (one confirmed as a split) |
+| 4, spares | 4 | 0 |
+| 7, control | 20 | 0 |
+
+The apps and the Azure lab use 7, which also starts from three separate contacts. None
+in 20 does not rule it out: the true rate could still be around one in ten. The failed
+1,000-Device run was not examined this way.
+
+Proposed fix: a Device that has enough neighbours still asks Reception now and then for
+a random contact and links to it if it is new. Test it at target 4, where the split is
+easy to provoke.

@@ -74,6 +74,7 @@ For anyone, person or AI, who asks why a Session behaved as it did.
 | What happened lately, everywhere | `beamaudio report --summary --last 15m` | made on request |
 | The same for one Device | `beamaudio report --summary --last 5m --deviceid ID` | made on request |
 | Everything as curves, for a person | `beamaudio report --ui` | HTML and JSON in temporary storage or `--out DIR` |
+| Who is connected to whom, gossip by kind, Devices that stopped answering | `beamaudio report --ui`, or `coverage`, `gossip_kinds` and `now.links` in its JSON | the latest graph, through one Device: a part of the Session cut off from it is not there |
 | Who is connected to whom now | `beamaudio graph` | now |
 | One Device's state | `beamaudio inspect device --deviceid ID --state` | now |
 | Levels, volume, output, delays, lane queues, processors, memory, network | `beamaudio inspect levels --deviceid ID --from-ms A --to-ms B` | the last 96,000 readings, 2-4 a second; Azure lab Devices keep one hour (`level_history_hours`) |

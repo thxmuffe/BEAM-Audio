@@ -328,6 +328,10 @@ It removes temporary Device homes on exit.
   `change_s` is the resize duration or warm-up sleep. `check_s` includes
   graph collection, clock checks and any extra rounds. These are observation
   times. Device recovery can begin before the resize returns.
+* `half_ms` and `full_ms` are the Devices' own times to half and all of their
+  target neighbours, for searches begun in the phase, from the graph's
+  `join_graph`. `last_change_s` is the last neighbour change anywhere, counted from
+  the start of the phase. Compare these; `elapsed_s` moves in steps of a check.
 * The local Reception fixture uses OTP `sys:install/2` to count handled
   commands. `lookup` and `send` include unsuccessful attempts. `other`
   includes mailbox and presence operations. Counts span each phase including

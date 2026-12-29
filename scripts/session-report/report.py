@@ -399,6 +399,26 @@ class Device:
         return view
 
 
+def groups(links):
+    """Sets of Devices connected directly or through one another, largest first."""
+    both = {i: set() for i in links}
+    for i, peers in links.items():
+        for peer in peers:
+            both.setdefault(peer, set()).add(i)
+            both[i].add(peer)
+    found, left = [], set(both)
+    while left:
+        group, todo = set(), [left.pop()]
+        while todo:
+            i = todo.pop()
+            if i not in group:
+                group.add(i)
+                todo.extend(both[i])
+        left -= group
+        found.append(sorted(group))
+    return sorted(found, key=len, reverse=True)
+
+
 class Collection:
     """Every Device seen in one Session, and what each has told."""
 
@@ -406,6 +426,7 @@ class Collection:
         self.via, self.start, self.end = via, start, start
         self.session, self.graph, self.devices, self.names, self.trouble = None, {}, {}, {}, None
         self.graph_received_at_ms = None
+        self.last_seen = {}  # when each Device last answered a graph
 
     def look(self):
         """Find the Session's Devices and their current status. Returns an error, or None."""
@@ -422,6 +443,7 @@ class Collection:
             return f"{via} is now in another Session."
         self.session, self.graph, self.origin = session, graph, via
         self.graph_received_at_ms = int(time.time() * 1000)
+        self.last_seen.update(dict.fromkeys(graph["devices"], self.graph_received_at_ms))
         # A Device that missed the graph is still asked for its own history.
         for i in sorted(set(graph["devices"]) | set(graph["names"]) | set(graph["coverage"]["missing"])):
             self.names[i] = graph["names"].get(i) or graph["devices"].get(i, {}).get("name") or self.names.get(i) or i[:8]
@@ -435,16 +457,20 @@ class Collection:
         for i, device in sorted(self.devices.items()):
             report = self.graph["devices"].get(i)
             audio = (report or {}).get("audio") or {}
-            now = report and {"neighbours": len(report.get("neighbours", [])), "speakers": audio.get("speakers"),
+            now = report and {"neighbours": len(report.get("neighbours", [])), "links": report.get("neighbours", []), "speakers": audio.get("speakers"),
                               "on_air": audio.get("on_air"), "build": (report.get("build") or {}).get("version")}
             devices.append({**device.view(start or self.start, self.end), "name": self.names[i], "now": now,
                             "gossip_scheduling": (report or {}).get("gossip_scheduling"),
                             "gossip_synchronization": (report or {}).get("gossip_synchronization")})
+        links = {i: r.get("neighbours", []) for i, r in self.graph["devices"].items()}
         return {"session": self.session, "from": start or self.start, "to": self.end,
                 "collected": int(time.time() * 1000), "devices": devices,
+                "gossip_kinds": self.graph.get("stats", {}).get("gossip_kinds", {}),
                 "coverage": {"expected_devices": None, "discovered_devices": len(self.devices),
                              "graph_received_at_ms": self.graph_received_at_ms,
                              "graph_error": self.trouble,
+                             "gone": {i: at for i, at in self.last_seen.items() if i not in self.graph["devices"]},
+                             "groups": groups(links),
                              "graph": self.graph.get("coverage", {})}}
 
 
@@ -558,12 +584,14 @@ def live(found, port, every, folder):
             if began >= next_graph:
                 fresh = Collection(found.via, found.start)
                 fresh.session, fresh.devices, fresh.names = found.session, dict(found.devices), dict(found.names)
+                fresh.last_seen = dict(found.last_seen)
                 trouble = fresh.look()
                 with lock:
                     found.trouble = trouble
                     if not trouble:
                         found.graph, found.origin, found.devices, found.names = fresh.graph, fresh.origin, fresh.devices, fresh.names
                         found.graph_received_at_ms = fresh.graph_received_at_ms
+                        found.last_seen = fresh.last_seen
                 graph_failures = graph_failures + 1 if trouble else 0
                 pause = max(30, every, min(120, 30 * 2 ** min(graph_failures, 2)))
                 next_graph = time.monotonic() + random.uniform(1, 1.2) * pause
