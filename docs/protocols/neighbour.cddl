@@ -29,4 +29,23 @@ departure = {
 }
 
 protected-header = { 1 => -8 }
-payload = neighbour / departure
+payload = neighbour / departure / negotiation
+
+; Direct neighbour frame only. Echo id and protocol in the answer.
+; id is 16 random bytes as uppercase hex. Protocol names are slash-prefixed
+; segments of one or more lowercase ASCII letters, digits, dots, _ or -.
+; Offer distinct versions in increasing order. Select the greatest common
+; version, or zero when the role or a common version is unavailable.
+negotiation = {
+  "author" => bstr .size 32,
+  "join" => bstr .size 64,
+  "revision" => 1..18446744073709551615,
+  "subject" => bstr .size 32,
+  "topic" => "protocol",
+  "value" => {
+    "id" => tstr .size 32,
+    "protocol" => tstr .size (1..64),
+    ( "versions" => [1*8 version] // "selected" => 0 / version )
+  }
+}
+version = 1..65535

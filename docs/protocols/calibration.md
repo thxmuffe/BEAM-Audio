@@ -17,6 +17,18 @@ Code, in [src/Audio/calibration](../../src/Audio/calibration):
 | `ba_session_alignment` | the delay in force, saved in `user.device.config` (`output_delays`) |
 | `ba_speaker_history` | the last 10 values of each speaker |
 
+## Selecting players
+
+`ba_calibration:participants/0` offers `/beamaudio/calibration/player` v1
+to direct neighbours. Version 1 means the existing sweep and Solfeggio
+invitation, plan and playback messages. A speaker can participate without
+installing a controller. Consent and hardware checks still run at invitation.
+
+After 500 ms, only unanswered neighbours with the older `calibrates` promise
+are added to the selected players. Packet loss can look like an older peer.
+An explicit zero excludes that Device even if it previously advertised support.
+Older controllers still see the promise.
+
 ## Session controller
 
 Without a controller a Device takes part when a neighbour invites it and its

@@ -21,8 +21,36 @@ collection ends, and a final event says how it ended:
 
 The questions are those of the existing collection: `devices`, `monitor` and
 `monitor_graph`. The connection graph, Monitor, Device list and Session report use this call. A result can be partial,
-and it does not say who is missing. The examples below describe the target API.
-Join and other groups remain proposals.
+and it does not say who is missing.
+
+## Negotiated neighbours
+
+```erlang
+Neighbours = swarm:neighbours(swarm:current()),
+Players = swarm_group:protocol(Neighbours, <<"/beamaudio/calibration/player">>, [1]),
+Resolved = swarm_group:resolve(Players, 500),
+Frozen = swarm_group:snapshot(Resolved),
+Ids = swarm_group:members(Frozen).
+```
+
+Only resolution sends traffic. In production handle an `{error, Reason}` before
+taking the snapshot. Each connected neighbour receives one signed
+[offer](protocols/neighbour.cddl). The Device's `protocols` component lists
+provider modules whose local `protocols/0` returns a map from name to versions.
+Standalone Swarm defaults to an empty list. No provider names travel.
+The responder chooses the highest common version or zero. Only a matching
+neighbour, request ID, protocol and offered version (or zero) count.
+Offers and replies expire after five seconds and are never forwarded or retained.
+
+Resolution waits for all replies or the specified 1–5000 ms timer. At most
+16 queries run per swarm. Closed paths drop out during resolution. Silence
+leaves a peer in `unanswered/1`. Only positive selections appear in the sorted
+member list. `selection(Frozen, Id)` returns a version, 0, `unknown` or `absent`.
+An unfiltered `snapshot(Neighbours)` uses only local state and reports `member`.
+Snapshots are ordinary Erlang values. They freeze identities, grant no rights
+and require no cleanup. Resolve again for a new round.
+
+The remaining examples describe the target API, including indirect discovery.
 
 ## One addressing model
 

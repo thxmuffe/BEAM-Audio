@@ -125,6 +125,12 @@ receive_record({relay,To},path,_,Packet,#{subject := To,author := Author,topic :
         #{back := _} -> swarm_gossip_send:send_addressed(To,Topic,Value,Packet,S);
         _ -> swarm_gossip_send:try_direct(To,swarm_gossip_send:seal(swarm_gossip_send:control(Packet),S))
     end,S;
+receive_record(neighbour,neighbours,Peer,_,#{author := Peer,subject := Id,value := Value},#{kind := protocol},#{id := Id}=S) ->
+    case lists:member(Peer,swarm_direct_path:connected()) of
+        true -> swarm_protocol:received(Peer,Value,S);
+        false -> rejected(S)
+    end;
+receive_record(_,_,_,_,_,#{kind := protocol},S) -> rejected(S);
 receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,S);
 receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Peer}=Record,Definition,S) ->

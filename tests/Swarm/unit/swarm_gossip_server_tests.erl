@@ -1,4 +1,5 @@
 -module(swarm_gossip_server_tests).
+-export([protocols/0]).
 -include_lib("eunit/include/eunit.hrl").
 
 topic_policy_test() ->
@@ -1676,3 +1677,50 @@ await_matching(Server,Deadline) ->
                 false -> error(comparison_not_processed)
             end
     end.
+
+protocols() -> #{<<"/test/player">> => [1,3]}.
+
+protocol_exchange_test() ->
+    with_state([<<"wire">>],fun(#{id := A}=S,{Session,InvKey,Ctx}) ->
+        {B,Key,C}=signer(Session,InvKey,Ctx),
+        Agent=ets:lookup_element(swarm_direct_path,<<"wire">>,2),
+        Connect=fun(P) ->
+            ets:delete_all_objects(swarm_direct_path),
+            ets:insert(swarm_direct_path,[{P,Agent},{{neighbour,P},true}])
+        end,
+        Old=application:get_env(ba_device,protocols),
+        application:set_env(ba_device,protocols,[?MODULE]),
+        try
+            [begin
+                Connect(B),Ref=make_ref(),
+                {noreply,Q}=swarm_gossip_server:handle_call({negotiate,<<"/test/player">>,Vs,500},{self(),Ref},S),
+                Connect(A),_=hop(A,<<"wire">>,S#{id := B,private := Key,context := C}),
+                Connect(B),Done=hop(B,<<"wire">>,Q),
+                ?assertEqual(#{},maps:get(negotiations,Done)),
+                receive {Ref,Answers} -> ?assertEqual(#{B => N},Answers) after 100 -> error(no_reply) end
+            end || {Vs,N} <- [{[1,2,3],3},{[2],0}]]
+        after
+            case Old of
+                undefined -> application:unset_env(ba_device,protocols);
+                {ok,Modules} -> application:set_env(ba_device,protocols,Modules)
+            end
+        end
+    end).
+
+protocol_timeout_test() ->
+    {A,_}=device(),{B,_}=device(),
+    with_state([A,B],fun(S,_) ->
+        Ref=make_ref(),Name= <<"/test/player">>,
+        {noreply,Q}=swarm_gossip_server:handle_call({negotiate,Name,[1],500},{self(),Ref},S),
+        [Id]=maps:keys(maps:get(negotiations,Q)),
+        Reply=#{<<"id">> => Id,<<"protocol">> => Name,<<"selected">> => 1},
+        ?assertEqual(Q,swarm_protocol:received(B,Reply#{<<"selected">> := 2},Q)),
+        Next=swarm_protocol:closed(A,Q),
+        ?assertEqual(Next,swarm_protocol:received(A,Reply,Next)),
+        {noreply,Done}=info({protocol_timeout,Id},Next),
+        receive {Ref,Answers} -> ?assertEqual(#{B => unknown},Answers) after 100 -> error(no_reply) end,
+        ?assertEqual(Done,swarm_protocol:received(B,Reply,Done)),
+        Snapshot=swarm_group:snapshot(swarm:neighbours(swarm:current())),
+        ets:delete(swarm_direct_path,A),
+        ?assertEqual(lists:sort([A,B]),swarm_group:members(Snapshot))
+    end).

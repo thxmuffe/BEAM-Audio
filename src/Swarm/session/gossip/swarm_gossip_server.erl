@@ -41,7 +41,7 @@
 %%   swarm_gossip_events        each accepted record to the part that owns it
 -module(swarm_gossip_server).
 -behaviour(gen_server).
--export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
+-export([send_neighbour/4,init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -define(GREET_MS,2000).
 
 graph_state() ->
@@ -78,6 +78,8 @@ init([]) ->
 handle_call({make,Subject,Topic,Value},_,#{context := C}=S) when C=/=undefined ->
     {reply,ok,make(Subject,Topic,Value,S)};
 handle_call({make,_,_,_},_,S) -> {reply,{error,no_session},S};
+handle_call({negotiate,Name,Vs,Ms},From,#{context := C}=S) when C=/=undefined ->
+    swarm_protocol:start(Name,Vs,Ms,From,S);
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 %% The origin follows the same forwarding rule as a receiver. Addressed
@@ -185,7 +187,7 @@ handle_cast_now({path,Peer,Value,none},S) ->
 handle_cast_now({path,Peer,Value,Search},S) ->
     {noreply,sign_own(Peer,<<"neighbour_callback:",Search/binary>>,Value,callback,S)};
 handle_cast_now({path_closed,Peer},#{tree := Tree,outbox := Box}=S) ->
-    {noreply,swarm_gossip_receive:forget_neighbour(Peer,(swarm_gossip_river:forget(Peer,S))#{setup_pending => maps:remove(Peer,maps:get(setup_pending,S,#{})),
+    {noreply,swarm_gossip_receive:forget_neighbour(Peer,(swarm_gossip_river:forget(Peer,swarm_protocol:closed(Peer,S)))#{setup_pending => maps:remove(Peer,maps:get(setup_pending,S,#{})),
         tree := swarm_gossip_tree:drop(Peer,Tree),outbox := maps:filter(fun({_,P},_) -> P=/=Peer end,Box)})};
 handle_cast_now({introduce,Peer,Search},#{id := Id}=S) ->
     Packet=ephemeral(Id,<<"neighbour_search:",Search/binary>>,true,S),
@@ -199,8 +201,7 @@ handle_cast_now({pass_on,From,Device,Topic,Rev},#{records := Records}=S) ->
     end,
     {noreply,S};
 handle_cast_now({neighbour,Peer,Join,Decision},S) ->
-    Packet=ephemeral(Peer,<<"neighbour">>,#{<<"join">> => Join,<<"decision">> => atom_to_binary(Decision)},S),
-    _=swarm_gossip_send:send_record(Peer,swarm_gossip_send:frame(neighbour,Packet),S),
+    _=send_neighbour(Peer,<<"neighbour">>,#{<<"join">> => Join,<<"decision">> => atom_to_binary(Decision)},S),
     {noreply,S};
 handle_cast_now({direct,Device,Topic,Value},S) ->
     {noreply,sign_own(Device,Topic,Value,S)};
@@ -268,6 +269,7 @@ handle_info({reception_event,_,connected},#{setup_pending := Pending}=S) ->
     {noreply,maps:fold(fun swarm_gossip_send:send_setup/3,S,Pending)};
 handle_info({expire_introduction,Attempt},#{introductions := Routes}=S) ->
     {noreply,S#{introductions := maps:remove(Attempt,Routes)}};
+handle_info({protocol_timeout,Id},S) -> {noreply,swarm_protocol:timeout(Id,S)};
 handle_info(_,S) -> {noreply,S}.
 
 bulk_batch(0,S) -> S;
@@ -285,6 +287,10 @@ bulk_batch(N,S) ->
 
 
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([id,rejected],S);(log,_) -> [];(_,_) -> redacted end,Status).
+
+send_neighbour(Peer,Topic,Value,S) ->
+    Packet=ephemeral(Peer,Topic,Value,S),
+    swarm_gossip_send:send_record(Peer,swarm_gossip_send:frame(neighbour,Packet),S).
 
 ephemeral(Subject,Topic,Value,#{id := Id,private := Private,context := C}) ->
     swarm_gossip_record:sign(C,Id,Private,{Subject,Topic,Value},utc()).

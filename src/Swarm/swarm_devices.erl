@@ -40,7 +40,7 @@ start_link() -> supervisor:start_link({local,?MODULE},?MODULE,[]).
 
 %% The host supplies networking services even when the Audio app is loaded.
 components() ->
-    #{runtime_children => #{},stop_before_runtime => [],command_api => swarm_device_api,device_apis => [swarm_device_state],
+    #{protocols => [],runtime_children => #{},stop_before_runtime => [],command_api => swarm_device_api,device_apis => [swarm_device_state],
       session_policy => swarm_session_policy,resource_policy => swarm_device_config,device_state => swarm_device_state,measurement_sources => swarm_measurement_sources,
       network_events => swarm_network_events,
       gossip_lanes => [{swarm_gossip,none,[swarm_requests]},

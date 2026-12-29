@@ -58,6 +58,13 @@ rolling_test() ->
     ?assertMatch(#{<<"dropped">> := 1,<<"oldest_ms">> := 2,<<"samples">> := [#{<<"levels">> := #{}}]},
         ba_level_history:page(H,0,2)).
 
+%% A quarter of an hour is 3600 readings; a longer time or nonsense keeps the full limit.
+hours_test() ->
+    Dropped=fun(Hours) ->
+        H=lists:foldl(fun(N,A) -> ba_level_history:append(A,N,#{},#{}) end,ba_level_history:new(Hours),lists:seq(1,3601)),
+        maps:get(<<"dropped">>,ba_level_history:page(H,0,2)) end,
+    ?assertEqual([1,0,0,0],[Dropped(H) || H <- [0.25,1000,0,"1"]]).
+
 strict_diagnostics_test() ->
     ba_test_consent:with(#{inspect => false},fun() ->
         Q=#{<<"read">> => <<"levels">>,<<"from_ms">> => 0,<<"to_ms">> => 10},

@@ -154,6 +154,7 @@ topic(<<"neighbour_search:",Search:32/binary>>) ->
 topic(<<"neighbour_callback:",Search:32/binary>>) ->
     true=swarm_hex:valid(Search,32),
     #{kind => neighbour_callback,subject => device,lifetime => ?SEARCH_MS,delivery => setup,retain => false,check => fun path/1};
+topic(<<"protocol">>) -> #{kind => protocol,subject => device,lifetime => 5000,delivery => neighbours,retain => false,check => fun swarm_protocol:valid/1};
 topic(<<"neighbour">>) -> #{kind => neighbour,subject => device,lifetime => ?NEIGHBOUR_REQUEST_MS,delivery => neighbours,retain => false,check => fun neighbour_value/1};
 %% Whether a Device's promise on Promise, at the revision named, was kept,
 %% addressed to that Device. Bound to a revision, it never misleads later.

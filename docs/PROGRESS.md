@@ -1,5 +1,17 @@
 # Current implementation and validation
 
+## Negotiated neighbours and calibration, step 3
+
+The owner confirmed mobility in step 2c. Step 3 adds no join exchange.
+Swarm handles the signed one-hop offer and immutable membership. Audio
+supplies the player role and older-peer rule. AVOIN chooses the round.
+
+Local EUnit passed for gossip and calibration (90 core, 20 AVOIN). After
+factoring validation and legacy selection, three focused tests passed for a
+signed exchange on fake links, timeout and departure, and mixed membership.
+The dependency check found zero upward calls. No live mixed-build round,
+latency measurement or Azure deployment was performed.
+
 ## Link interface, steps 2b and 2c
 
 `swarm_direct_path` hands out and accepts link setups without route tags; a
@@ -5873,3 +5885,15 @@ when the first try fails, it floods as before. See
 [What a Swarm read costs](SWARM-ROUTING.md#known-routes-29-december-2026).
 Unit tests and a local run of 24 Devices in one VM passed. Not tried on real
 networks or in a large Session.
+
+## Level history length is a setting (2026-12-29)
+
+Linux killed the shared Erlang VM on Azure lab machines when memory ran out, after
+3 to 7 hours with nine Devices each. The level history explains most of the growth:
+about 4 readings a second and 311 bytes each, up to 96,000, so about 29 MB per Device
+after seven hours. `level_history_hours` now limits it; the default is unchanged and
+the Azure lab sets 1 (about 4.5 MB). A changed value applies after a restart.
+
+Checked: unit tests, the dependency check, lab unit tests and that the launch flag
+reaches the setting. Not tried: a long run on Azure. Not explained: one kill after
+3 hours, and why Linux counts about twice the memory Erlang reports.

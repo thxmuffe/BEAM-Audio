@@ -76,7 +76,7 @@ For anyone, person or AI, who asks why a Session behaved as it did.
 | Everything as curves, for a person | `beamaudio report --ui` | HTML and JSON in temporary storage or `--out DIR` |
 | Who is connected to whom now | `beamaudio graph` | now |
 | One Device's state | `beamaudio inspect device --deviceid ID --state` | now |
-| Levels, volume, output, delays, lane queues, processors, memory, network | `beamaudio inspect levels --deviceid ID --from-ms A --to-ms B` | the last 96,000 readings, 2-4 a second |
+| Levels, volume, output, delays, lane queues, processors, memory, network | `beamaudio inspect levels --deviceid ID --from-ms A --to-ms B` | the last 96,000 readings, 2-4 a second; Azure lab Devices keep one hour (`level_history_hours`) |
 | Stream choices with their thresholds, playback measured all the time, calibration and clock syncs | `beamaudio inspect streams --deviceid ID` | the last 10,000 events |
 | Joining and neighbour counts | `beamaudio inspect joins --deviceid ID` | bounded history |
 | Errors, crashes, restarts | `beamaudio inspect logs --deviceid ID --tail 60000 --output FILE` | the Device's log file |

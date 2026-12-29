@@ -1,7 +1,7 @@
 %% One peer, or everyone, in one local swarm. The existing Session runtime supplies the
 %% scope until join and leave move behind this interface.
 -module(swarm).
--export([current/0,peer/2,peer_id/1,request/3,await/1,ask/2,reply_handle/1,reply/2]).
+-export([current/0,neighbours/1,within/2,peer/2,peer_id/1,request/3,await/1,ask/2,reply_handle/1,reply/2]).
 -export_type([swarm/0,peer/0,request/0]).
 
 -opaque swarm() :: {swarm,swarm_device_scope:context(),binary() | undefined}.
@@ -9,6 +9,9 @@
 
 -spec current() -> swarm().
 current() -> {swarm,swarm_device_scope:current(),swarm_session_scope:current()}.
+
+neighbours({swarm,_,_}=Swarm) -> {neighbours,Swarm}.
+within({swarm,Device,Scope},Fun) -> within(Device,Scope,Fun).
 
 -spec peer(swarm(),binary()) -> peer().
 peer({swarm,_,_}=Swarm,Id) -> {peer,Swarm,Id}.

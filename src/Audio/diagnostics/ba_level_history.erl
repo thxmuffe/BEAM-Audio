@@ -1,7 +1,9 @@
 %% One private rolling table per Session observer. No polling or network traffic.
 -module(ba_level_history).
--export([new/0,append/4,page/3,validate/3]).
+-export([new/0,new/1,append/4,page/3,validate/3]).
 -define(LIMIT,96000).
+%% At most this many a second, so an hour's worth is never cut short.
+-define(PER_HOUR,4*3600).
 %% Leave room for three meters per sample in a bounded private read.
 -define(PAGE,48).
 %% This Device's own delay and the Response time in force, beside its meters,
@@ -14,16 +16,21 @@
 -define(OUTPUTS,32).
 -define(PAGE_OUTPUTS,4).
 
-new() -> {ets:new(?MODULE,[private,ordered_set,compressed]),0,0,swarm_hex:random(8),[]}.
+new() -> new(undefined).
+%% Hours: how far back to remember (the level_history_hours setting). Memory
+%% follows it, about 4.5 MB an hour. Never more than ?LIMIT, the default.
+new(Hours) ->
+    Limit=case is_number(Hours) andalso Hours>0 of true -> min(?LIMIT,ceil(Hours*?PER_HOUR));false -> ?LIMIT end,
+    {ets:new(?MODULE,[private,ordered_set,compressed]),0,0,swarm_hex:random(8),[],Limit}.
 
-append({T,Last,Dropped,Id,Outputs0},Now,Levels,Timing) ->
+append({T,Last,Dropped,Id,Outputs0,Limit},Now,Levels,Timing) ->
     At=max(Last+1,Now),
     Outputs=output(At,Levels,Outputs0),
     true=ets:insert(T,{At,maps:with([speaker,microphone,broadcast],Levels),maps:with(?TIMING,Timing),
         maps:filter(fun(_,V) -> V=/=undefined end,maps:with([queues,machine,sync],Timing))}),
-    case ets:info(T,size)>?LIMIT of
-        true -> ets:delete(T,ets:first(T)),{T,At,Dropped+1,Id,Outputs};
-        false -> {T,At,Dropped,Id,Outputs}
+    case ets:info(T,size)>Limit of
+        true -> ets:delete(T,ets:first(T)),{T,At,Dropped+1,Id,Outputs,Limit};
+        false -> {T,At,Dropped,Id,Outputs,Limit}
     end.
 
 %% Newest first.
@@ -48,7 +55,7 @@ outputs(Outputs,[#{<<"at_ms">> := First}|_]=Rows) ->
     [V#{<<"at_ms">> => At} || {At,V} <- lists:reverse(lists:sublist(During++lists:sublist(Before,1),?PAGE_OUTPUTS))].
 
 %% Inclusive UTC millisecond range. Advance by the last returned key.
-page({T,Last,Dropped,Id,Outputs},From,To) ->
+page({T,Last,Dropped,Id,Outputs,_},From,To) ->
     First=ets:first(T),
     {Rows,More}=rows(T,ets:next(T,From-1),To,?PAGE,[]),
     #{<<"history_id">> => Id,<<"oldest_ms">> => case First of '$end_of_table' -> null;_ -> First end,

@@ -116,3 +116,8 @@ hush_test() ->
     ?assertMatch({_,false},ba_calibration_player:hush_ms(Invite(sweep))),
     ?assertEqual(none,ba_calibration_player:hush_ms(Invite(solfeggio))),
     ?assertEqual(none,ba_calibration_player:hush_ms(#{<<"failed">> => <<"x">>})).
+
+mixed_calibration_group_test() ->
+    Snapshot=swarm_group:snapshot({resolved,swarm:current(),<<"/beamaudio/calibration/player">>,
+        #{a => 1,b => 0,c => unknown,d => unknown}}),
+    ?assertEqual([a,c],ba_calibration:participants(Snapshot,[#{author => P} || P <- [b,c,e]])).

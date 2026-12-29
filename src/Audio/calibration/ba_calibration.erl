@@ -3,7 +3,34 @@
 %% rounds of others. An application installs its own with install/1.
 %% Gossip only posts events. Commands and reads reply to the requesting client.
 -module(ba_calibration).
--export([start_link/0,install/1,controller/0,request/1,event/1,results/3]).
+-export([protocols/0,participants/0,start_link/0,install/1,controller/0,request/1,event/1,results/3]).
+
+-ifdef(TEST).
+-export([participants/2]).
+-endif.
+
+-define(PLAYER,<<"/beamaudio/calibration/player">>).
+
+protocols() ->
+    case ba_calibration_player:can_play() of
+        true -> #{?PLAYER => [1]};
+        false -> #{}
+    end.
+
+participants() ->
+    Players=swarm_group:protocol(swarm:neighbours(swarm:current()),?PLAYER,[1]),
+    case swarm_group:resolve(Players,500) of
+        {error,_}=Error -> Error;
+        Group ->
+            Snapshot=swarm_group:snapshot(Group),
+            {ok,participants(Snapshot,swarm_gossip:records(<<"calibrates">>))}
+    end.
+
+%% Only silence permits the older promise. A refusal always wins.
+participants(Snapshot,Records) ->
+    Missing=swarm_group:unanswered(Snapshot),
+    Legacy=[D || #{author := D} <- Records,lists:member(D,Missing)],
+    lists:usort(swarm_group:members(Snapshot)++Legacy).
 
 start_link() ->
     [swarm_gossip:promise(<<"calibrates">>,true) || ba_calibration_player:can_play()],

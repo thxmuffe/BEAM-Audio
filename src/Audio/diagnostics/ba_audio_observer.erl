@@ -14,7 +14,7 @@ level_history(From,To) ->
 
 init([]) ->
     process_flag(trap_exit,true),
-    Owner=swarm_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new(),load => #{},sync_seen => {none,none}}}.
+    Owner=swarm_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new(swarm_settings:app(level_history_hours,undefined)),load => #{},sync_seen => {none,none}}}.
 handle_call({level_history,From,To},_,#{history := H}=S) ->
     {reply,{ok,ba_level_history:page(H,From,To)},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.

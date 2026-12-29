@@ -33,16 +33,16 @@ native audio and OTP supervision order as the baseline.
    - **2b. Done.** Separate discovery from signalling. The path owner hands out
      and accepts setups without knowing that Reception carries them or supplies
      the relay servers.
-   - **2c. Phone test (owner, 2026-12-28).** The iPhone stayed in the Session over
-     mobile data, but playback cut although audio was buffered. Fixed: a lost
-     attempt's audio now plays out. Retest with rebuilt apps. Also open: the
-     Response time was over 5 s.
-     Earlier: Fake-link and local restart tests pass.
-     Still to try: a phone moving between Wi-Fi and mobile.
-3. **Next. Protocol negotiation and groups.** Specify one optional protocol in
-   CDDL, including refusal and older peers. Select neighbours by negotiated
-   support separately from rights and consent. Freeze identities for a round.
-4. **Route discovery.** Extract bounded search, duplicate suppression and
+   - **2c. Done.** Owner confirmed network mobility. The earlier Response
+     time above 5 s remains a separate measurement question.
+3. **Implemented locally. Protocol negotiation and groups.**
+   - **3a–b.** [Signed offer and selection](protocols/neighbour.cddl) for one
+     optional player protocol, with refusal and older-peer handling.
+   - **3c–d.** Select direct neighbours and freeze membership in an immutable
+     [snapshot](SWARM.md#negotiated-neighbours).
+   - **3e.** Calibration uses the group. Still to verify on hardware with
+     mixed builds and a player without a controller.
+4. **Next. Route discovery.** Extract bounded search, duplicate suppression and
    loop avoidance from Audio. Keep feed selection and standby promotion in
    Audio. Exercise stream search and calibration selection independently.
    Verify indirect delivery before extending calibration beyond one hop.
