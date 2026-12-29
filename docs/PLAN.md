@@ -191,7 +191,7 @@ including repair bytes per Device-minute and time to recover missed settings.
 
 ## Tolerating overloaded Devices
 
-Owner's requirement, 2026-12-29. Steps 1–2 implemented locally. A Device that is stuck, slow or flooded
+Owner's requirement, 2026-12-29. Steps 1–3 implemented locally. A Device that is stuck, slow or flooded
 must not disturb the others: healthy Devices go around it. The reason is the
 [overload with 431 Devices](PROGRESS.md#overload-with-431-devices-on-azure--2026-12-29),
 where the owner's own Devices probably fell silent because they got their audio through
@@ -208,9 +208,9 @@ neighbour policy is used:
    stuck Device may not report itself, so measuring comes first and the rating is a hint.
 2. **Say no early. Implemented locally.** [Admission under load](SWARM.md#admission-under-load)
    protects existing slots and return paths. Verify playback under real load.
-3. **Next. Do not feed the overload.** Wait longer after each failed link setup, with a random
-   part, and bring the Devices of a restarted VM back a few at a time.
-4. **Limit what one Device may cost.** A bound per neighbour on gossip and requests, so
+3. **Implemented locally.** [Per-peer setup backoff](SWARM.md#failed-link-setup)
+   and staggered Azure lab restarts. Verify recovery and setup rates on Azure.
+4. **Next. Limit what one Device may cost.** A bound per neighbour on gossip and requests, so
    a fast Device cannot flood the others.
 5. **Go around it.** Take audio from the provider that delivers, preferring one on the
    home network. Replace a slow neighbour with a healthy one, slowly enough that

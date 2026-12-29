@@ -292,3 +292,15 @@ uses its ordinary timeout and retry. Local requests, replies and ordinary
 gossip still flow. Audio declines new listener slots and feed searches with
 `capacity` where applicable, including queued listeners when reconsidered.
 Existing listener slots can still renegotiate. No wire changes.
+
+## Failed link setup
+
+After a failed setup the Session's direct path owner skips new probes,
+callbacks and incoming setups for that peer for 1–2 seconds. Each failure
+doubles the window up to 30–60 seconds, with a fresh random delay in its
+upper half. Existing discovery drives the next attempt, so actual waits
+can be longer. No extra retry timers or changes to search deadlines.
+
+Connection success clears the peer's streak. A local network change clears
+all streaks. Losing a working link allows immediate repair. Keep at most
+256 peer entries and disregard failures older than ten minutes.

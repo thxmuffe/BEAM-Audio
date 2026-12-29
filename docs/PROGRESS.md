@@ -6087,3 +6087,13 @@ Focused EUnit checks covered refusal and recovery, existing neighbours,
 transit reads and replies, listener admission, discovery and rating thresholds.
 Simulated load only. Continuous playback under load, shared VM resource
 exhaustion and the cause of the Azure memory failures remain unverified.
+
+## Overload protection, step 3
+
+Swarm gates repeated link setup per peer. Four focused EUnit tests passed
+for jitter bounds, expiry, setup suppression, mobility and working link loss.
+The AVOIN shared Azure launcher now attempts one missing Device per pass.
+Shell and embedded Erlang syntax checked. Local replay of the launcher loop
+with simulated starts and no sleeps gave 1, 2, 3, 1 when Device 1 failed.
+No Azure deployment, live playback test or scale measurement. The local
+shared CLI host has no automatic bulk restart loop and remains unchanged.

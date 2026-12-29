@@ -20,6 +20,11 @@ reconnecting_neighbour_frees_its_slot_and_has_a_deadline_test() ->
         %% An accepted relationship must not exempt a stalled restart.
         {noreply,Expired}=swarm_direct_path:handle_info({timeout,Ref,{path_expired,Peer}},Next),
         ?assertEqual(#{},maps:get(paths,Expired)),
+        ?assert(swarm_direct_path:cooling(Peer,erlang:monotonic_time(millisecond),Expired)),
+        [?assertEqual({noreply,Expired},swarm_direct_path:handle_cast(M,Expired))
+            || M <- [{probe,Peer},{callback,Peer,search},{setup,Peer,#{}}]],
+        {noreply,Changed}=swarm_direct_path:handle_cast(network_changed,Expired),
+        ?assertNot(swarm_direct_path:cooling(Peer,erlang:monotonic_time(millisecond),Changed)),
         ?assertNot(ets:member(swarm_direct_path,{neighbour,Peer}))
     end).
 
@@ -40,6 +45,7 @@ ice_failure_releases_an_accepted_neighbour_test() ->
     with_connected_neighbour(fun(Peer,Agent,S) ->
         {noreply,Next}=swarm_direct_path:handle_info({ex_ice,Agent,{connection_state_change,failed}},S),
         ?assertEqual(#{},maps:get(paths,Next)),
+        ?assertNot(swarm_direct_path:cooling(Peer,erlang:monotonic_time(millisecond),Next)),
         ?assertNot(swarm_direct_path:connected(Peer)),
         receive {path_down,Peer} -> ok after 0 -> error(no_failure_notification) end
     end).
@@ -182,3 +188,17 @@ udp_disconnect_stops_current_agent_test() ->
         demonitor(Ref,[flush]),
         try gen_server:stop(A) catch exit:_ -> ok end
     end.
+
+setup_backoff_test() ->
+    {Last,End}=lists:foldl(fun(Window,{S,Now}) ->
+        Next=swarm_direct_path:backoff(a,Now,S),
+        #{a := {Window,Until,Now}}=maps:get(backoff,Next),
+        ?assert(Until-Now>Window div 2 andalso Until-Now=<Window),
+        ?assert(swarm_direct_path:cooling(a,Until-1,Next)),
+        ?assertNot(swarm_direct_path:cooling(b,Now,Next)),
+        ?assertNot(swarm_direct_path:cooling(a,Until,Next)),
+        {Next,Until}
+    end,{#{},-900000},[2000,4000,8000,16000,32000,60000,60000]),
+    ?assertMatch(#{backoff := #{a := {2000,_,_}}},swarm_direct_path:backoff(a,End+600000,Last)),
+    Many=lists:foldl(fun(N,S) -> swarm_direct_path:backoff(N,N,S) end,#{},lists:seq(1,300)),
+    ?assertEqual(256,map_size(maps:get(backoff,Many))).

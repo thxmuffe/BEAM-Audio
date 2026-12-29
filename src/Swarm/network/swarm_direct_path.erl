@@ -14,6 +14,9 @@
 -behaviour(gen_server).
 -export([start_link/0,probe/1,callback/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/2,status/0,published_status/0,network_changed/0,route/1]).
 -export([diagnostic_status/0]).
+-ifdef(TEST).
+-export([backoff/3,cooling/3]).
+-endif.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 %% The largest datagram that crosses networks without IP fragmentation.
 -define(DATAGRAM,1200).
@@ -142,7 +145,7 @@ on_cast({close,Peer},S) -> {noreply,close(Peer,S)};
 %% direct path, and trying that first left 21 s of silence (2026-12-22).
 on_cast(network_changed,#{paths := Paths}=S) ->
     logger:notice("Direct paths: network changed; setting up again"),
-    Restarted=maps:fold(fun(Peer,Path,Acc) -> renew(Peer,Path,Acc) end,S,Paths),
+    Restarted=maps:fold(fun(Peer,Path,Acc) -> renew(Peer,Path,Acc) end,maps:remove(backoff,S),Paths),
     {noreply,Restarted};
 on_cast({setup,Peer,Value},S0) ->
     #{paths := Paths}=S=open(Peer,none,S0),
@@ -168,7 +171,7 @@ on_info({timeout,Ref,{path_expired,Peer}},#{paths := Paths}=S) ->
             logger:notice("Direct path to ~ts did not become a working neighbour before its setup deadline",[binary:part(Peer,0,min(12,byte_size(Peer)))]),
             log_setup(Peer,Path),
             relay_needed(Peer),
-            {noreply,close(Peer,S)};
+            {noreply,setup_failed(Peer,S)};
         _ -> {noreply,S}
     end;
 on_info({route_read,Peer,Ref,Route},#{paths := Paths}=S) ->
@@ -199,7 +202,8 @@ terminate(_,#{paths := Paths}) ->
 role(Peer,#{id := Id}) -> case Id<Peer of true -> controlling;false -> controlled end.
 
 open(Peer,Search,#{paths := Paths,handles := Handles}=S) ->
-    case maps:is_key(Peer,Paths) orelse map_size(Paths)>=?MAX_PATHS of
+    case maps:is_key(Peer,Paths) orelse map_size(Paths)>=?MAX_PATHS
+            orelse cooling(Peer,erlang:monotonic_time(millisecond),S) of
         true -> S;
         false ->
             Link=swarm_link:open(role(Peer,S),(swarm_settings:component(network_events)):ice_servers(Peer)),
@@ -227,7 +231,38 @@ failed(Peer,S) ->
     logger:notice("Direct path to ~ts failed; river records skip this path",[binary:part(Peer,0,12)]),
     case maps:find(Peer,maps:get(paths,S)) of {ok,Path} -> log_setup(Peer,Path);error -> ok end,
     relay_needed(Peer),
-    close(Peer,S).
+    setup_failed(Peer,S).
+
+%% A lost working link deserves immediate repair. Back off only when setup
+%% itself failed. Probes, callbacks and incoming offers share this gate.
+setup_failed(Peer,#{paths := Paths}=S) ->
+    #{link := Link}=maps:get(Peer,Paths),
+    Closed=close(Peer,S),
+    case swarm_link:connected(Link) of
+        true -> Closed;
+        false -> backoff(Peer,erlang:monotonic_time(millisecond),Closed)
+    end.
+
+cooling(Peer,Now,S) ->
+    case maps:find(Peer,maps:get(backoff,S,#{})) of
+        {ok,{_,Until,_}} -> Now<Until;
+        error -> false
+    end.
+
+%% Equal jitter over the upper half of a doubling window, capped at 60 s.
+%% Forget old streaks after ten minutes and bound churn per Session.
+backoff(Peer,Now,S) ->
+    Recent=maps:filter(fun(_,{_,_,At}) -> Now-At<600000 end,maps:get(backoff,S,#{})),
+    {Previous,_,_}=maps:get(Peer,Recent,{1000,0,0}),
+    Window=min(60000,Previous*2),
+    Delay=Window div 2+rand:uniform(Window div 2),
+    Kept=case map_size(Recent)>=256 andalso not is_map_key(Peer,Recent) of
+        true ->
+            {_,Oldest}=lists:min([{At,P} || {P,{_,_,At}} <- maps:to_list(Recent)]),
+            maps:remove(Oldest,Recent);
+        false -> Recent
+    end,
+    S#{backoff => Kept#{Peer => {Window,Now+Delay,Now}}}.
 
 %% Bounded setup facts survive in the ordinary CLI-readable log after close.
 %% No ICE passwords, candidate addresses or process internals are exposed.
@@ -279,7 +314,8 @@ event(Peer,up,#{link := Before},#{link := Link,neighbour := Neighbour}=Path,S) -
     [greet(Peer) || New,Neighbour],
     Ready=case Neighbour of true -> cancel_expiry(Path);false -> Path end,
     Connected=maps:remove(route_refresh,Ready),
-    put_path(Peer,refresh_route(Peer,Connected,erlang:monotonic_time(millisecond)),S);
+    ReadyState=S#{backoff => maps:remove(Peer,maps:get(backoff,S,#{}))},
+    put_path(Peer,refresh_route(Peer,Connected,erlang:monotonic_time(millisecond)),ReadyState);
 event(Peer,down,Before,#{link := Link},S) -> put_path(Peer,(unavailable(Peer,Before))#{link := Link},S);
 event(Peer,failed,_,_,S) -> failed(Peer,S);
 %% Data stays on the datagram path.
