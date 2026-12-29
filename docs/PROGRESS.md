@@ -6227,3 +6227,8 @@ the next large run shows it in the report's `gossip_kinds`.
 
 Also changed: `report --ui` reads a little from every Device before more from any
 (80 of 353 had answered). 39 report tests pass; not timed against a large Session.
+
+The connection graph page rests after each read, twice as long as a slow one took,
+and keeps unchanged cards; an artificial 400-Device graph drew in the desktop browser
+pane. The screen feed to a window now rests as long as its last view took to build.
+Lost subscriptions were ruled out as the cause of a stale Device list.

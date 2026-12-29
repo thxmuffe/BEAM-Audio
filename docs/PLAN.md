@@ -23,8 +23,10 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    source ask a local neighbour and try it, keeping the current source until it plays.
 5. **Some Devices do not join a large Session.** In several Azure regions the last one
    to five of 14 had no path after ten minutes. Cause unknown.
-6. **The pages:** the graph crashes with this many Devices and lists stay stale. Start
-   a refresh when the previous one has finished, and draw only what changed.
+6. **The pages:** the graph crashes with this many Devices and lists stay stale. The
+   graph page now rests after each read and rewrites only changed cards, and the
+   screen feed rests as long as its last build took. Neither the crash nor the stale
+   list has been reproduced or retested in the apps.
 7. Then compare T-Man candidate ranking and recipient-specific recommendations with
    the existing random spare exchange
    ([evidence decay](SWARM.md#evidence-decay-and-freshness) is in). Keep the outside

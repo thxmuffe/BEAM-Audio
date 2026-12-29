@@ -54,13 +54,15 @@ loop(Send,Sent,Active,Dirty,Scheduled) ->
         {published_state,Scope,Key,_} ->
             Next=dirty(Scope,Key,Dirty),
             case Active andalso not Scheduled of
-                true -> erlang:send_after(?PUBLISH_DELAY_MS,self(),published_update),
+                true -> erlang:send_after(maps:get(rest,Sent,?PUBLISH_DELAY_MS),self(),published_update),
                         loop(Send,Sent,Active,Next,true);
                 false -> loop(Send,Sent,Active,Next,Scheduled)
             end;
         published_update when Active ->
+            Began=now_ms(),
             Next=case Dirty of Empty when Empty=:=#{} -> Sent;_ -> look(Send,Sent,Dirty) end,
-            loop(Send,Next,Active,#{},false);
+            %% A large Session's view is slow to build and draw: rest at least as long.
+            loop(Send,Next#{rest => max(?PUBLISH_DELAY_MS,now_ms()-Began)},Active,#{},false);
         published_update -> loop(Send,Sent,Active,Dirty,false);
         {timeout,Ref,gossip_expiry} when map_get(expiry,Sent)=:=Ref ->
             Scopes=maps:get(due,Sent,[]),
