@@ -86,3 +86,23 @@ feed(To,Wire,Id,Status) ->
 
 event(Message,S) ->
     {noreply,Next}=ba_stream_host:handle_info(Message,S),Next.
+
+busy_provider_test() ->
+    Table=ets:new(swarm_gossip,[named_table,set]),
+    true=register(swarm_gossip,self()),
+    try
+        ets:insert(Table,{load,erlang:monotonic_time(millisecond)+3000,#{lag => 0,queue => 1000}}),
+        [A,B,C]=[binary:copy(<<X>>,64) || X <- "ABC"],
+        Inc=swarm_hex:random(16),Id=swarm_hex:random(16),Key= <<"music">>,
+        Wire=ba_stream_format:wire(Key,Inc),Listen=#{<<"attempt">> => Id,<<"incarnation">> => Inc},
+        S=(host())#{contracts => #{{publish,C,Key} => #{}},
+                    providers => #{{B,Wire} => #{attempt => Id,listen => Listen}}},
+        ?assertEqual(S,ba_stream_builder:listened(B,Wire,Listen,S)),
+        ?assertEqual(S,ba_stream_routing:sought(C,Wire,ba_stream_format:seek(A,Inc,Id,0),S)),
+        feed(C,Wire,Id,<<"capacity">>),
+        Next=ba_stream_builder:listened(C,Wire,Listen,S),
+        ?assertEqual(maps:get(providers,S),maps:get(providers,Next)),
+        Topic= <<"stream:",Wire/binary>>,
+        receive {'$gen_cast',{direct,C,Topic,#{<<"refused">> := <<"capacity">>}}} -> ok
+        after 200 -> error(no_refusal) end
+    after unregister(swarm_gossip),ets:delete(Table) end.

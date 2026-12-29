@@ -1,6 +1,6 @@
 %% How this Device is doing, in words every Device can compare. Delay: its own
 %% listening delay against the others' and the Response time (quick, average,
-%% slow). Availability: how late its own timer fires and how long its gossip
+%% slow). Availability: how late the gossip timer fires and how long its gossip
 %% queue is (free, working, busy). Worked out every 3 s at low priority from
 %% what is already measured. A rating travels as the position of its word in
 %% these lists (an enum), and only the screen needs the word. A slow or busy
@@ -15,7 +15,7 @@
 -type rating() :: #{delay := quick | average | slow | unknown,
                     availability := free | working | busy}.
 -define(TICK_MS,3000).
--define(HISTORY,5).
+
 -define(DELAY,[quick,average,slow]).
 -define(AVAILABILITY,[free,working,busy]).
 
@@ -30,7 +30,7 @@ gossip_event(_) -> ok.
 %% Inputs: own delay (ms or none), the others' delays, the Response time (ms or none),
 %% the worst timer lateness lately (ms), the gossip queue length.
 rate(#{delay := Own,others := Others,response := Response,lag := Lag,queue := Queue}) ->
-    #{delay => delay(Own,Others,Response),availability => availability(Lag,Queue)}.
+    #{delay => delay(Own,Others,Response),availability => swarm_load:availability(Lag,Queue)}.
 
 delay(none,_,_) -> unknown;
 delay(Own,_,Response) when is_number(Response),Own>Response -> slow;
@@ -38,9 +38,6 @@ delay(_,[],_) -> quick;
 delay(Own,Others,_) ->
     Mean=lists:sum(Others)/length(Others),
     if Own=<1.5*Mean+100 -> quick;Own=<3*Mean+300 -> average;true -> slow end.
-
-availability(Lag,Queue) ->
-    if Lag<100,Queue<100 -> free;Lag<500,Queue<1000 -> working;true -> busy end.
 
 %% The enums as sent: the position of each word. A Device that is not listening has no delay.
 -spec wire(rating()) -> map().
@@ -69,26 +66,24 @@ code(List,Word) -> length(lists:takewhile(fun(W) -> W=/=Word end,List)).
 init([]) ->
     process_flag(priority,low),
     swarm_published_state:open(ba_rating_state),
-    {ok,tick(#{lags => [],due => undefined,sent => undefined})}.
+    {ok,tick(#{sent => undefined})}.
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(_,S) -> {noreply,S}.
 
-handle_info(tick,#{lags := Lags,due := Due,sent := Sent}=S) ->
-    Late=max(0,erlang:monotonic_time(millisecond)-Due),
-    Recent=lists:sublist([Late|Lags],?HISTORY),
-    Wire=wire(rate(inputs(Recent))),
+handle_info(tick,#{sent := Sent}=S) ->
+    Wire=wire(rate(inputs())),
     swarm_published_state:publish(ba_rating_state,Wire),
     %% Neighbours hear it only when it changes.
     [swarm_gossip:promise(<<"rating">>,Wire) || Wire=/=Sent],
-    {noreply,tick(S#{lags := Recent,sent := Wire})};
+    {noreply,tick(S#{sent := Wire})};
 handle_info(_,S) -> {noreply,S}.
 
 tick(S) ->
     erlang:send_after(?TICK_MS,self(),tick),
-    S#{due := erlang:monotonic_time(millisecond)+?TICK_MS}.
+    S.
 
-inputs(Lags) ->
+inputs() ->
     View=ba_response_time:view(),
     Self=swarm_authentication:device_id(),
     Reports=ba_response_time:delay_reports(),
@@ -98,7 +93,5 @@ inputs(Lags) ->
         [#{<<"mean">> := Mean}|_] -> [Mean];
         [] -> [D || {Device,#{reported_delay_ms := D}} <- maps:to_list(Reports),Device=/=Self]
     end,
-    #{delay => Own,others => Group,
-      response => case maps:get(ready,View,false) of true -> maps:get(offset_ms,View);false -> none end,
-      lag => lists:max(Lags),
-      queue => swarm_gossip_owners:longest_queue()}.
+    (swarm_load:inputs())#{delay => Own,others => Group,
+      response => case maps:get(ready,View,false) of true -> maps:get(offset_ms,View);false -> none end}.

@@ -54,7 +54,17 @@ listened(Peer,Key,#{<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
             %% Replaced by the listener's new attempt: no "closed" answer, the
             %% new attempt's answer follows.
             admit(Peer,Key,V,stop_provider({Peer,Key},Old,replaced,S));
-        {error,_} -> admit(Peer,Key,V,S)
+        {error,_} -> new_listener(Peer,Key,V,S)
+    end.
+
+%% A replacement reuses the existing slot. Only new slots and queued
+%% listeners waiting for a source need a fresh admission decision.
+new_listener(Peer,Key,#{<<"attempt">> := Attempt}=V,S) ->
+    case swarm_load:busy() of
+        false -> admit(Peer,Key,V,S);
+        true ->
+            refuse({Peer,Key},Attempt,capacity),
+            S#{pending_listeners => maps:remove({Peer,Key},maps:get(pending_listeners,S,#{}))}
     end.
 
 admit(Peer,Key,#{<<"incarnation">> := Inc,<<"attempt">> := Attempt}=V,#{providers := Providers}=S) ->
@@ -90,7 +100,7 @@ pending_listener(Peer,Key,V,S) ->
 %% Listeners waiting for a source this Device did not have yet, asked again.
 admit_pending(S) ->
     Pending=maps:get(pending_listeners,S,#{}),
-    Next=lists:foldl(fun({{Peer,Key},V},Acc) -> admit(Peer,Key,V,Acc) end,S,maps:to_list(Pending)),
+    Next=lists:foldl(fun({{Peer,Key},V},Acc) -> new_listener(Peer,Key,V,Acc) end,S,maps:to_list(Pending)),
     schedule_pending_listeners(Next).
 
 has_capacity(S) -> map_size(maps:get(providers,S,#{}))<?PROVIDER_LIMIT.

@@ -6077,3 +6077,13 @@ refusal, timeout, invalid and late replies, bounded history and close.
 Expiry and behaviour under load remain unverified. Negotiation can be rare,
 so this alone cannot detect every stalled Device. Playback continuity under
 impairment remains a later acceptance check.
+
+## Overload protection, step 2
+
+Swarm now measures its own gossip timer instead of Audio's low-priority
+rating timer. Swarm and Audio share local admission evidence. The signal is
+per Session, independent of remote ratings, neighbour policy and transport.
+Focused EUnit checks covered refusal and recovery, existing neighbours,
+transit reads and replies, listener admission, discovery and rating thresholds.
+Simulated load only. Continuous playback under load, shared VM resource
+exhaustion and the cause of the Azure memory failures remain unverified.

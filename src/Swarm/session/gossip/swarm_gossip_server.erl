@@ -55,6 +55,7 @@ init([]) ->
     process_flag(trap_exit,true),
     swarm_published_state:open(swarm_gossip_graph_state),
     erlang:send_after(rand:uniform(10000),self(),repair),
+    swarm_load:schedule(),
     erlang:send_after(1000,self(),publish_counters),
     Table=swarm_session_scope:new_table(swarm_gossip,[named_table,protected,set,{read_concurrency,true}]),
     ets:insert(Table,{transport_started_ms,utc()}),
@@ -253,6 +254,9 @@ handle_info({forward,Packet},#{deferred := Pending,river_packets := Index,record
 handle_info(repair,S) ->
     erlang:send_after(10000,self(),repair),
     {noreply,swarm_gossip_work:put(repair,repair,S)};
+handle_info({sample_load,Due},S) ->
+    Next=swarm_load:sample(Due,S),
+    swarm_load:schedule(),{noreply,Next};
 handle_info(publish_counters,S) ->
     swarm_published_state:publish(swarm_gossip_graph_state,(graph_state())#{scheduling => swarm_gossip_work:stats(S),synchronization => swarm_gossip_river:synchronization(S)}),
     erlang:send_after(1000,self(),publish_counters),{noreply,S};

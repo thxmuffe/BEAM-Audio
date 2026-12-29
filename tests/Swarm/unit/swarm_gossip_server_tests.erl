@@ -979,6 +979,26 @@ hop(From,To,S) ->
         {noreply,Next}=info({datagram,From,Wire},S),Next
     after 1000 -> error({missing_hop,From,To}) end.
 
+busy_neighbour_test() ->
+    with_state(fun(S,_) ->
+        true=register(swarm_gossip,self()),
+        try
+            Now=erlang:monotonic_time(millisecond),
+            Busy=swarm_load:sample(Now-600,S),
+            ?assert(swarm_load:busy()),
+            State=(swarm_neighbour_policy:initial(4))#{active := #{<<"B">> => true}},
+            [begin
+                ?assertEqual(State,swarm_neighbours:neighbour(P,join,request,State)),
+                receive {'$gen_cast',{neighbour,P,join,D}} -> ok after 100 -> error(no_reply) end
+            end || {P,D} <- [{<<"C">>,full},{<<"B">>,accepted}]],
+            _=lists:foldl(fun(_,Acc) -> swarm_load:sample(erlang:monotonic_time(millisecond),Acc) end,
+                          Busy,lists:seq(1,5)),
+            ?assertNot(swarm_load:busy()),
+            ets:update_element(swarm_gossip,load,{2,Now-600}),
+            ?assert(swarm_load:busy())
+        after unregister(swarm_gossip) end
+    end).
+
 inspect_relay_remembers_first_hop_test() ->
     {Reader,RK}=device(),{Target,TK}=device(),{Prev,_}=device(),{Next,_}=device(),
     with_state([Prev,Next],fun(S,{Session,InvKey,Ctx}) ->
@@ -991,7 +1011,12 @@ inspect_relay_remembers_first_hop_test() ->
         end,
         Read=Relay(Reader,RK,Target,<<"request:",Id/binary>>,
                    #{<<"kind">> => <<"read">>,<<"id">> => Id,<<"read">> => <<"capabilities">>,<<"metrics">> => true}),
-        {noreply,Seen}=info({datagram,Prev,Read},S),
+        _=swarm_load:sample(erlang:monotonic_time(millisecond)-600,S),
+        {noreply,Skipped}=info({datagram,Prev,Read},S),
+        ?assertEqual(undefined,maps:get(read_routes,Skipped)),
+        ?assertEqual([],pushed()),
+        _=swarm_load:sample(erlang:monotonic_time(millisecond),S),
+        {noreply,Seen}=info({datagram,Prev,Read},Skipped),
         ?assertMatch([{[Next],#{<<"kind">> := <<"relay">>}}],pushed()),
         ?assertMatch(#{received := 1},swarm_gossip_heard:trace_stats()),
         ?assertNot(ets:member(swarm_gossip,{Reader,Target,<<"request:",Id/binary>>})),
@@ -1004,6 +1029,7 @@ inspect_relay_remembers_first_hop_test() ->
         ?assertMatch(#{received := 513},swarm_gossip_heard:trace_stats()),
         check_route(Again,{Reader,Target,<<"request:",Id/binary>>},Prev),
         ?assertEqual([],pushed()),
+        _=swarm_load:sample(erlang:monotonic_time(millisecond)-600,Again),
         Answer=Relay(Target,TK,Reader,<<"answer:",Id/binary,":0">>,#{<<"data">> => <<"ok">>,<<"more">> => false}),
         {noreply,_}=info({datagram,Next,Answer},Again),
         ?assertMatch([{[Prev],#{<<"kind">> := <<"relay">>}}],pushed()),

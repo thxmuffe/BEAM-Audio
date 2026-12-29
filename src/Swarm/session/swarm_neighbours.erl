@@ -22,7 +22,7 @@ initial() ->
 %% The signed author is a Reception address in this Session. The response
 %% goes to that Device, independently of the gossip hops that found us.
 introduction(Peer,Search,#{active := Active}=S) ->
-    [swarm_direct_path:callback(Peer,Search) || not is_map_key(Peer,Active),available(Peer,S)],
+    [swarm_direct_path:callback(Peer,Search) || not is_map_key(Peer,Active),incoming(Peer,S)],
     S.
 
 callback(Peer,Search,Value,#{startup := #{until := Until}=Start,active := Active}=S) ->
@@ -155,7 +155,7 @@ offer_neighbours(S) -> S.
 neighbour(Peer,Join,request,S) ->
     case swarm_direct_path:connected(Peer) of
         true ->
-            case available(Peer,S) of
+            case incoming(Peer,S) of
                 true -> swarm_gossip:neighbour(Peer,Join,accepted),accept_neighbour(Peer,S);
                 false -> swarm_gossip:neighbour(Peer,Join,full),S
             end;
@@ -171,6 +171,11 @@ neighbour(Peer,Join,Decision,S) ->
         {done,Next} -> Next;
         none -> admission(Peer,?POLICY:reply(Peer,Join,Decision,now_ms(),fun swarm_direct_path:connected/1,S))
     end.
+
+%% Honour existing and crossed requests. Restoration uses available/2 directly.
+incoming(Peer,#{active := Active,startup := Start}=S) ->
+    Reserved=case Start of #{requested := R} -> is_map_key(Peer,R);_ -> false end,
+    available(Peer,S) andalso (is_map_key(Peer,Active) orelse Reserved orelse not swarm_load:busy()).
 
 available(Peer,S) ->
     not swarm_exclusions:blocked(Peer) andalso ?POLICY:available(Peer,S).

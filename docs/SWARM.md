@@ -274,3 +274,21 @@ With recent evidence the snapshot includes `sample_ms_ago`, counts of
 Timing includes local queues, remote processing and transport. A timeout
 depends on the caller's deadline. No background probes run, so a connected
 neighbour may have unknown responsiveness. Never infer overload from silence.
+
+## Admission under load
+
+`swarm_load:busy/0` reads local Session state without waiting for gossip.
+Every three seconds Swarm samples its gossip timer and longest lane mailbox.
+The existing rating thresholds apply. A delay of 500 ms in the last five
+samples, an overdue sample of at least 500 ms after sampling starts, or
+1,000 queued messages at the last sample marks the Session busy. Audio uses
+the same measurements for its advertised rating. Before sampling starts,
+admission follows normal capacity rules.
+
+While busy, decline new incoming neighbours with `full` and skip introduction
+callbacks. Preserve existing slots, crossed requests, restoration and outgoing
+search. Skip new transit requests without storing a return hop. The sender
+uses its ordinary timeout and retry. Local requests, replies and ordinary
+gossip still flow. Audio declines new listener slots and feed searches with
+`capacity` where applicable, including queued listeners when reconsidered.
+Existing listener slots can still renegotiate. No wire changes.

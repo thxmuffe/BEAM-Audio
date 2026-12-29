@@ -115,10 +115,10 @@ receive_record({relay,Id},path,Peer,Packet,#{subject := Id}=Record,Definition,#{
 receive_record({route,Id},path,Peer,Packet,#{subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
 receive_record({route,To},path,Peer,Packet,#{subject := To}=Record,#{kind := request}=Definition,S) ->
-    keep(Peer,Packet,Record,Definition,routed,S);
+    relay_request(Peer,Packet,Record,Definition,routed,S);
 %% Remember the first incoming hop before forwarding. Duplicate reads stop here.
 receive_record({relay,To},path,Peer,Packet,#{subject := To}=Record,#{kind := request}=Definition,S) ->
-    keep(Peer,Packet,Record,Definition,undefined,S);
+    relay_request(Peer,Packet,Record,Definition,undefined,S);
 receive_record({relay,To},path,_,Packet,#{subject := To,author := Author,topic := Topic,value := Value},Definition,S) ->
     _=case Definition of
         #{kind := answer} -> swarm_gossip_send:send_answer(To,Author,Topic,Packet,S);
@@ -145,6 +145,13 @@ receive_record({introduce,Hops},introduction,Peer,Packet,Record,_,S) ->
         false -> rejected(S)
     end;
 receive_record(_,_,_,_,_,_,S) -> rejected(S).
+
+%% Only new transit requests. Replies still use their existing return hops.
+relay_request(Peer,Packet,Record,Definition,Via,S) ->
+    case swarm_load:busy() of
+        true -> S;
+        false -> keep(Peer,Packet,Record,Definition,Via,S)
+    end.
 
 receive_local(Peer,Packet,Record,Definition,Via,S) ->
     case swarm_gossip_record:retained(Definition) of

@@ -283,6 +283,13 @@ sought(Peer,Wire,#{<<"origin">> := Origin,<<"incarnation">> := Inc,<<"search">> 
     {Key,_}=ba_stream_format:unwire(Wire),
     Pub={Origin,Key,Inc},
     HasContract=maps:is_key({publish,Peer,Key},maps:get(contracts,S,#{})),
+    case swarm_load:busy() of
+        true ->
+            [send_feed(Peer,Pub,Search,[]) || HasContract],S;
+        false -> seek_feed(Peer,Pub,Search,Depth,HasContract,S)
+    end.
+
+seek_feed(Peer,{_,Key,Inc}=Pub,Search,Depth,HasContract,S) ->
     HasCap=ba_stream_builder:has_capacity(S),
     case {ba_stream_builder:provider_source(Key,Inc,S),HasContract,HasCap} of
         {{ok,_},true,true} ->
@@ -401,9 +408,10 @@ notify_seekers(Pub,S) -> notify_seekers(Pub,source_path(Pub,S),S).
 notify_seekers(Pub,Path,S) ->
     Seekers=maps:get(pending_seekers,S,#{}),
     Waiting=maps:get(Pub,Seekers,#{}),
+    Available=case swarm_load:busy() of true -> [];false -> Path end,
     Remaining=maps:filter(fun(Peer,Search) ->
         case can_feed(Peer,Path) of
-            true -> send_feed(Peer,Pub,Search,Path),false;
+            true -> send_feed(Peer,Pub,Search,Available),false;
             false -> true
         end
     end,Waiting),
