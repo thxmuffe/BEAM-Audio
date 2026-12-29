@@ -65,3 +65,15 @@ a_controlled_side_that_starts_over_gets_a_new_offer_test() ->
     ?assertEqual(offer,swarm_link:answer(controlling,path(<<"mine">>,undefined),setup(<<"fresh">>,null))),
     ?assertEqual(take,swarm_link:answer(controlled,path(<<"fresh">>,undefined),setup(<<"mine">>,null))),
     ?assertEqual(ignore,swarm_link:answer(controlled,path(<<"fresh">>,<<"mine">>),setup(<<"mine">>,null))).
+
+%% A server that never answers must not hold back this side's setup.
+a_setup_does_not_wait_for_gathering_forever_test() ->
+    Round=make_ref(),
+    Link=(path(undefined,undefined))#{state := gathering,candidates := [<<"c">>],credentials => {<<"mine">>,<<"p">>},round => Round},
+    ?assertEqual({ignore,Link},swarm_link:event({gather_deadline,make_ref()},Link)),
+    {ready,Ready}=swarm_link:event({gather_deadline,Round},Link),
+    ?assertMatch({ok,#{<<"ufrag">> := <<"mine">>}},swarm_link:setup(Ready)),
+    %% Gathering that ends later changes nothing, and a finished one ignores the deadline.
+    ?assertEqual({ignore,Ready},swarm_link:event({gathering_state_change,complete},Ready)),
+    {ready,Complete}=swarm_link:event({gathering_state_change,complete},Link),
+    ?assertEqual({ignore,Complete},swarm_link:event({gather_deadline,Round},Complete)).

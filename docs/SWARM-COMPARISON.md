@@ -286,6 +286,21 @@ The apps and the Azure lab use 7, which also starts from three separate contacts
 in 20 does not rule it out: the true rate could still be around one in ten. The failed
 1,000-Device run was not examined this way.
 
-Proposed fix: a Device that has enough neighbours still asks Reception now and then for
-a random contact and links to it if it is new. Test it at target 4, where the split is
-easy to provoke.
+### The fix: one outside link (2026-12-29)
+
+A Device with enough neighbours asks Reception once more, 5 to 15 s later, and links to
+one contact it does not have yet (`swarm_outside_link.erl`). It keeps that link and looks
+again only when it is lost or Reception returns after an outage. A small group whose
+members each pick at random from the whole Session is very unlikely to pick only itself.
+A Device already at twice its target skips this, as it could not accept the link.
+
+| 100-Device regrowths | Before | With the outside link |
+|---|---:|---:|
+| Target 4, failed | 2 of 7 | 0 of 20 |
+| Target 7, failed | 0 of 20 | 0 of 4 |
+| Target 7, gossip sent per regrowth (median) | 13.5 MB | 13.7 MB |
+| Target 7, Reception lookups per regrowth (median) | 92 | 160 |
+
+If the failure rate were still 2 in 7, twenty good rounds would happen about once in 800.
+Not tested: real networks, a Reception outage, two parts formed by a network failure, and
+1,000 Devices.

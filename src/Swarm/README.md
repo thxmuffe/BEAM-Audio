@@ -43,6 +43,8 @@ Their callback quotas are 2, 1 and 1 for a fixed second. Progress extends
 individual probes only. The overall search deadline stays at 20 seconds.
 A lost probe advances the current search. Loss of an
 accepted neighbour below target starts repair if no search is running.
+A Device with enough neighbours also keeps one [outside link](session/swarm_outside_link.erl)
+to a random contact from Reception, so a group that filled up among itself is not cut off.
 The default target is seven, with room for incoming requests up to fourteen
 active and reserved slots combined.
 

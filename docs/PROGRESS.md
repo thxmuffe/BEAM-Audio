@@ -5997,3 +5997,32 @@ number of Devices it served there.
 Checked: unit tests, the dependency check, and three Devices sharing one real engine
 on a Mac: another Device's Chat got one report for a crash and none for a requested
 stop. Not tried on Azure or Linux.
+
+## A Session no longer splits when many Devices join at once (2026-12-29)
+
+A few Devices starting together could fill each other's neighbour places and stop looking,
+cut off from the rest. A Device with enough neighbours now also keeps one link to a random
+contact from Reception (`swarm_outside_link.erl`); the graph's `search_status` shows it as
+`outside`.
+
+Checked: 845 unit tests, the dependency check, and 100 local Devices shrunk to 10 and
+regrown: 20 of 20 rounds at 4 neighbours, where 2 of 7 failed before, and 4 of 4 at 7.
+Reception gets about 70% more lookups per regrowth; gossip is about the same. Not tried on
+real networks, Azure or 1,000 Devices. Details in
+[SWARM-COMPARISON.md](SWARM-COMPARISON.md#the-fix-one-outside-link-2026-12-29).
+
+## Rejoining several Sessions: a link setup no longer waits without a limit (2026-12-29)
+
+Rejoining Sessions II and III took minutes on real Devices. The Mac's log shows one cause of
+delay: another Device received its link setup, checks and data came back, but that Device's
+written answer did not arrive within 12 s, five times in eight minutes, each time with a
+relay server in use. An answer waited until gathering from STUN and TURN servers ended,
+which has no limit. It now goes out after 4 s with the candidates found so far
+(`swarm_link.erl`) and logs "Link setup goes out before gathering finished".
+
+Not proven to be the cause: on this Mac gathering ends within 3 s even with silent servers.
+If it happens again without that log line on the other Device, look at the answer's way
+through Reception. Several Sessions as such are not the problem: three local Devices in
+three overlapping Sessions left and rejoined in under 2 s each time.
+
+Checked: 846 unit tests, the dependency check and that local run. Not tried on real networks.
