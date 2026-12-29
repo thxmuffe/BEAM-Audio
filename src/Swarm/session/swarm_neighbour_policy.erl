@@ -82,7 +82,7 @@ path_down(Peer,#{active := Active}=S) ->
 %% Progress extends sequential probes only. The initial split has a fixed deadline.
 start(Join,Now,S) ->
     Start=#{join => Join,until => Now+?SEARCH_MS,contact => undefined,queue => [],
-            lookup => undefined,asked => [],tried => [],peers => #{},ready => [],requested => #{}},
+            lookup => undefined,lookups => 0,tried => [],peers => #{},ready => [],requested => #{}},
     S#{startup := Start,retry := undefined}.
 
 %% Read only the peers needed for this decision. Tests supply fixed
@@ -112,12 +112,14 @@ select_contact(Now,Blocked,#{startup := #{queue := [Peer|Rest],tried := Tried}=S
             Probe=Next#{tried := add_once(Peer,Tried),contact := {Peer,Now+?CONTACT_MS,probing}},
             {S#{startup := Probe},{probe,Peer}}
     end;
-%% One lookup per search. Cycle through the same contacts until the deadline.
-select_contact(_,_,#{startup := #{lookup := undefined,asked := []}=Start,
-                     primary := Primary,receptions := Receptions}=S) ->
+%% Refresh once after trying the first list. Keep the same admission ID,
+%% deadline and outstanding requests. Without Reception, reuse known peers.
+select_contact(_,_,#{startup := #{lookup := undefined,lookups := N,tried := Tried}=Start,
+                             primary := Primary,receptions := Receptions}=S)
+        when N=:=0; N=:=1,Tried=/=[],map_size(Receptions)>0 ->
     URLs=[Primary|lists:delete(Primary,maps:keys(Receptions))],
     case [U || U <- URLs,is_map_key(U,Receptions)] of
-        [URL|_] -> {S#{startup := Start#{lookup := URL,asked := [URL]}},{lookup,URL}};
+        [URL|_] -> {S#{startup := Start#{lookup := URL,lookups := N+1}},{lookup,URL}};
         [] -> {S,wait}
     end;
 select_contact(Now,Blocked,#{startup := #{lookup := undefined,named := Named}=Start,active := Active}=S) ->
@@ -130,8 +132,9 @@ select_contact(_,_,S) -> {S,wait}.
 contacts(Candidates,Now,#{contacts := Contacts,active := Active,startup := #{tried := Tried}=Start}=S) ->
     Fresh=[P || P <- Candidates,not is_map_key(P,Active),not lists:member(P,Tried)],
     Queue=queue_order(lists:uniq(Fresh),maps:get(failed,S,#{}),Now),
+    Named=lists:sublist(lists:uniq(Candidates++maps:get(named,Start,[])),?CONTACTS),
     S#{contacts := lists:sublist(Candidates++(Contacts--Candidates),?CONTACTS),
-       startup := Start#{queue := Queue,named => lists:sublist(Candidates,?CONTACTS)}}.
+       startup := Start#{queue := Queue,named => Named}}.
 
 %% Only diversify the first join at the default target. Reserve one place
 %% per root and take the first 2, 1 and 1 distinct callbacks respectively.

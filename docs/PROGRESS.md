@@ -1,5 +1,11 @@
 # Current implementation and validation
 
+## Search expiry investigation
+
+Two isolated silent repeats passed. [A traced 26 s join](SWARM-COMPARISON.md#tracing-the-slow-joins)
+spent 20 s searching the same contact list and 5 s in backoff. The original
+23 s case remains ambiguous. No runtime policy or timer changes.
+
 ## Failed contact ordering and repeated baseline, step 5a
 
 Unknown contacts now rank alongside expired failures for either clock sign.

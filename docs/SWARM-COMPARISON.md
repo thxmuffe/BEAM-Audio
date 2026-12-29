@@ -120,3 +120,34 @@ median or slower tail to the fix. Keep the corrected policy as control.
 
 These are initial observations. Live churn, Reception load, first-neighbour
 latency, request percentiles, WAN behaviour and playback remain unmeasured.
+
+### Tracing the slow joins
+
+Two isolated 100-Device repeats used a temporary instrumented copy of
+`swarm_neighbours`. The first reached four neighbours in at most 5,046 ms.
+The second reproduced a 26,040 ms join. Relative to the start of its search
+(8 ms after join start), the slow Device did the following.
+
+| Elapsed | Event |
+|---|---|
+| 0–19,037 ms | Tried all eight Reception contacts, then revisited the first three. Multiple reachable peers replied `full`. |
+| 20,028 ms | Search ended with three neighbours. Scheduled 5,000 ms backoff. |
+| 25,029 ms | Second search started. Reception supplied eight contacts a millisecond later. |
+| 26,031–26,032 ms | First contact replied `full`. Another candidate accepted and became the fourth neighbour. |
+
+The policy makes one lookup per search and cycles its named contacts.
+A `full` reply releases the request slot but does not refresh the list.
+The failed-contact fix addresses unreachable peers. A full peer is reachable.
+A policy replay confirmed immediate retry after expiry with zero neighbours
+and a tried contact, versus 5 s with one to three neighbours on first expiry.
+
+The original 25,031 and 25,054 ms attempts had three and two neighbours in
+the joined snapshot. Both fit the reproduced timeline. The 23,033 ms
+attempt had one neighbour at 20,045 ms and two at 22,049 ms. It could have
+received incoming admissions during backoff or retried immediately from
+zero. Original snapshots lack direction and search events, so the exact
+path cannot be recovered.
+
+Next experiment: when candidates are exhausted, try a bounded refresh of
+distinct contacts before cycling through full peers. Keep the existing
+deadline as a ceiling. Compare lookup cost, repeat probes and time to target.

@@ -54,8 +54,8 @@ native audio and OTP supervision order as the baseline.
      and coverage before extending calibration beyond one hop.
 5. **[Compare alternatives](SWARM-COMPARISON.md).**
    - **5a. Control repeated.** Fixed negative-clock contact ordering.
-     Before comparing policies, trace the 23–25 s outliers and distinguish
-     first-search expiry from retry delay. Normal-target recovery remains open.
+     Reproduced search expiry and backoff. Evaluate bounded contact refresh
+     after exhausting the list. Normal-target recovery remains open.
    - **5b–c.** Try HyParView-style spare exchange and compare recovery and
      Reception traffic, including 1,000 → 10 → 1,000.
    - **5d–e.** Prototype Iroh control links and compare with ExICE.

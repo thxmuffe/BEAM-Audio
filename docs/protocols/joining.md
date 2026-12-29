@@ -17,9 +17,12 @@ own join certificate, and every record it writes carries it.
 
 1. **Start** (`swarm_join`). The Device checks the link, derives the keys
    and becomes `authorized` in that Session. Nothing is sent yet.
-2. **Ask Reception for contacts.** One lookup per search names up to 8
+2. **Ask Reception for contacts.** Each lookup names up to 8
    Devices that are in the mailbox now. Reception sees the mailbox, never
-   the secret or a record.
+   the secret or a record. If the Device tries contacts and exhausts the
+   list below target, it asks once more during the same search. Untried
+   contacts go first. If the refresh fails or returns no new candidates,
+   known contacts can be tried again. The search deadline stays fixed.
 3. **Probe** (`swarm_direct_path`). For each contact, the two Devices exchange
    ICE setup (`path` records) through Reception and try a direct path. The
    Device with the smaller ID controls ICE. On a first join at the default

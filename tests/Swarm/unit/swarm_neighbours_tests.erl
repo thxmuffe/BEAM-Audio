@@ -131,7 +131,19 @@ probe_deadlines_and_reuse_test() ->
     Progress=swarm_neighbour_policy:candidate(d,join,500,Collecting),
     ?assertEqual({Progress,wait},swarm_neighbour_policy:advance(1499,Blocked,Down,Progress)),
     {Next,{probe,c}}=swarm_neighbour_policy:advance(1500,Blocked,Down,Progress),
-    {Again,{probe,b}}=swarm_neighbour_policy:advance(2500,Blocked,Down,Next),
+    {Refresh,{lookup,primary}}=swarm_neighbour_policy:advance(2500,Blocked,Down,Next),
+    ?assertEqual({Refresh,wait},swarm_neighbour_policy:advance(3000,Blocked,Down,Refresh)),
+    #{startup := Refreshing}=Refresh,
+    Complete=Refresh#{startup := Refreshing#{lookup := undefined}},
+    %% Already tried b and c. Select the fresh contact before cycling.
+    Updated=swarm_neighbour_policy:contacts([b,c,e],3010,Complete),
+    {Fresh,{probe,e}}=swarm_neighbour_policy:advance(3010,Blocked,Down,Updated),
+    {Again,{probe,b}}=swarm_neighbour_policy:advance(4010,Blocked,Down,Fresh),
+    %% Empty or failed refresh still permits the original fallback.
+    Empty=swarm_neighbour_policy:contacts([],3010,Complete),
+    [?assertMatch({_,{probe,b}},swarm_neighbour_policy:advance(3010,Blocked,Down,Fallback))
+        || Fallback <- [Complete,Empty,Next#{receptions := #{}}]],
+    ?assertEqual({Refresh,finish},swarm_neighbour_policy:advance(20000,Blocked,Down,Refresh)),
     ?assertEqual({Again,finish},swarm_neighbour_policy:advance(20000,Blocked,Down,Again)).
 
 retry_delay_test() ->

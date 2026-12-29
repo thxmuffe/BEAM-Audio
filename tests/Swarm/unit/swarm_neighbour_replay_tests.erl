@@ -66,3 +66,16 @@ restoration_during_repair_test() ->
     {Done,stop}=?P:finish(13,[C],Back),
     ?assertEqual({Done,wait},?P:reply(C,<<"repair">>,accepted,14,links([B,C]),Done)),
     ?assertEqual([B],?P:present(links([B,C]),Done)).
+
+full_contact_refresh_test() ->
+    B= <<"B">>,C= <<"C">>,Up=links([B,C]),None=links([]),
+    Pending=request(first,B,0,initial()),
+    {Full,offer}=?P:reply(B,first,full,3,Up,Pending),
+    {Refreshing,{lookup,<<"desk">>}}=?P:advance(1002,None,Up,Full),
+    #{startup := #{join := first,until := 20000}=Start}=Refreshing,
+    Listed=?P:contacts([B,C],1003,Refreshing#{startup := Start#{lookup := undefined}}),
+    {Probe,{probe,C}}=?P:advance(1003,None,Up,Listed),
+    {Candidate,{introduce,first}}=?P:path_up(C,1004,Probe),
+    {Asked,[C]}=?P:offer(1004,Up,?P:ready(C,Candidate)),
+    {Joined,{activate,finish}}=?P:reply(C,first,accepted,1005,Up,Asked),
+    ?assertEqual([C],?P:present(Up,Joined)).
