@@ -50,7 +50,10 @@ fixture(Peer) ->
         active := #{Peer => true},encountered := [Peer],held => [<<"grant">>,<<"on_air">>]}.
 
 failed_contacts_are_tried_last_and_expire_test() ->
-    Now=1000,Failed=#{<<"A">> => Now+5,<<"C">> => Now},
+    lists:foreach(fun check_contact_order/1,[-1000,0,1000]).
+
+check_contact_order(Now) ->
+    Failed=#{<<"A">> => Now+5,<<"C">> => Now},
     ?assertEqual([<<"B">>,<<"C">>,<<"D">>,<<"A">>],
         swarm_neighbour_policy:queue_order([<<"A">>,<<"B">>,<<"C">>,<<"D">>],Failed,Now)),
     ?assertEqual([<<"A">>,<<"B">>],swarm_neighbour_policy:queue_order([<<"A">>,<<"B">>],#{},Now)).

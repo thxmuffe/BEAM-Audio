@@ -9,7 +9,7 @@ run(#{streams := true}=A,Root) ->
 run(#{output := "graph"}=A,_) -> graph(swarm_cli:session_source(A),A);
 run(A,Root) ->
     _=swarm_cli:timeout(A),
-    Name=case maps:find(devicename,A) of
+    Name=case selected(A) of
         {ok,Selected} ->
             _=swarm_cli:request(Selected,#{<<"method">> => <<"snapshot">>}),
             remember_local(Selected,A),
@@ -20,6 +20,16 @@ run(A,Root) ->
     end,
     hold(Name,A),
     loop(Name,A#{snapshot_path => ba_cli_store:monitor_snapshot_path(Name)},#{}).
+
+%% The named Device, else the default one when it is running. Naming an
+%% invitation, or --no-user-state, asks for a separate observer instead.
+selected(#{devicename := Name}) -> {ok,Name};
+selected(#{invitation_file := _}) -> error;
+selected(#{no_user_state := true}) -> error;
+selected(A) ->
+    Default=swarm_cli:one_name(A),
+    try swarm_cli:request(Default,#{<<"method">> => <<"snapshot">>}) of _ -> {ok,Default}
+    catch throw:{cli_error,_,_} -> error end.
 
 %% The monitor keeps a connection open to its Device, which stops when that
 %% closes. A single frame (--once) only looks.

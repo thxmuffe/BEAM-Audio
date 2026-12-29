@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Failed contact ordering and repeated baseline, step 5a
+
+Unknown contacts now rank alongside expired failures for either clock sign.
+Core compiled, 16 focused tests passed and the eight replay cases all reached
+the fresh contact first. The isolated 100-Device silent load test passed
+with 101/101 including Monitor. [Repeated measurements](SWARM-COMPARISON.md#5a-control-after-correcting-failed-contact-order)
+show a lower median and higher p99. The live cause remains unverified.
+HyParView has not been introduced.
+
 ## Neighbour baseline, step 5a
 
 [Comparison and measurements](SWARM-COMPARISON.md) recorded for build

@@ -88,11 +88,35 @@ time. All eight cases used one lookup.
 | 3 | 4 / 3 s | 1 / 0 s |
 | 7 | 8 / 7 s | 1 / 0 s |
 
-The same relative expiry produces different orders. In `queue_order/3`,
-the default expiry zero for an unknown peer lies in the future when BEAM
-monotonic time is negative. Fresh contacts are grouped with failed contacts.
-Fix this separately and rebaseline the control before attributing gains to
-spare exchange. The replay does not establish the cause of the live p99.
+Before the fix, the same relative expiry produced different orders. In `queue_order/3`,
+the old default expiry zero for an unknown peer lay in the future when BEAM
+monotonic time is negative. Fresh contacts were grouped with failed contacts.
+
+## 5a control after correcting failed contact order
+
+An unknown contact now defaults to an expiry of Now. All eight replay cases
+took one lookup, one probe and zero virtual waiting time. The unit test covers
+negative, zero and positive clock values, including expiry at exactly Now.
+
+One repeat on the same Mac with the same fixture and isolated runtime home,
+build 0.781 (7fcb9e4+). All 101 participants reported and reached the target.
+The builds include different CLI revisions. No HyParView changes were present.
+
+| Settled snapshot | Original | Corrected |
+|---|---:|---:|
+| Two neighbours p50 / p95 / p99, ms | 30 / 1,244 / 2,031 | 22 / 2,041 / 4,022 |
+| Four neighbours p50 / p95 / p99, ms | 263 / 3,018 / 6,014 | 150 / 5,034 / 25,031 |
+| Four neighbours max, ms | 6,019 | 25,054 |
+| Gossip envelopes sent | 13,605 | 25,833 |
+| Gossip bytes sent | 6,045,979 | 13,274,088 |
+| Send errors | 544 | 565 |
+
+CLI stages took 3.2 s, 22.1 s, 6.3 s and 2.4 s respectively. The longer
+observation window affects cumulative traffic. Three Devices took 23–25 s
+to reach four neighbours. The 20 s search window and 5 s initial backoff
+are worth checking against per-search traces. These snapshots cannot show
+which retries occurred. One run per build cannot attribute either the faster
+median or slower tail to the fix. Keep the corrected policy as control.
 
 These are initial observations. Live churn, Reception load, first-neighbour
 latency, request percentiles, WAN behaviour and playback remain unmeasured.

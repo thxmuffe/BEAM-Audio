@@ -53,9 +53,9 @@ native audio and OTP supervision order as the baseline.
      Discovery samples at most 16 candidates. Verify live multi-member delivery
      and coverage before extending calibration beyond one hop.
 5. **[Compare alternatives](SWARM-COMPARISON.md).**
-   - **5a. Initial baseline recorded.** 100 silent Devices and a single-loss
-     policy replay. Next fix negative-clock contact ordering separately,
-     repeat the control and measure normal-target recovery.
+   - **5a. Control repeated.** Fixed negative-clock contact ordering.
+     Before comparing policies, trace the 23–25 s outliers and distinguish
+     first-search expiry from retry delay. Normal-target recovery remains open.
    - **5b–c.** Try HyParView-style spare exchange and compare recovery and
      Reception traffic, including 1,000 → 10 → 1,000.
    - **5d–e.** Prototype Iroh control links and compare with ExICE.

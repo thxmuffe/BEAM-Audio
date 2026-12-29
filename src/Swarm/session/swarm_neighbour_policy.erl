@@ -227,7 +227,7 @@ remember_failed(Peers,Now,Failed) ->
 
 %% Contacts that failed recently go last, in the order Reception named them.
 queue_order(Peers,Failed,Now) ->
-    {Bad,Good}=lists:partition(fun(P) -> maps:get(P,Failed,0)>Now end,Peers),
+    {Bad,Good}=lists:partition(fun(P) -> maps:get(P,Failed,Now)>Now end,Peers),
     Good++Bad.
 
 add_once(Peer,Peers) ->

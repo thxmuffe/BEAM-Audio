@@ -761,7 +761,7 @@ active source. Check speaker meters separately for playback.
 Unexpected exceptions caught by the foreground CLI now go to OTP Logger on
 stderr, with an exception tag and source locations. They are separate from the
 background Device's `runtime.log`; private exception terms/arguments are omitted.
-The AVOIN launcher runs `monitor AVOIN`: its Device stops when the
+The AVOIN launcher runs `avoin monitor`: its Device stops when the
 monitor ends for any reason, also when the console or terminal window is closed.
 Restart the launcher to start it again.
 
@@ -863,18 +863,20 @@ switches it off. `--timeout` bounds each.
 To monitor an existing local Device directly, including while idle:
 
 ```sh
-beamaudio monitor AVOIN
+beamaudio monitor
+beamaudio monitor Kitchen
 ```
 
-With an explicit Device name the monitor attaches to that Device's existing API,
+Without a name it follows the default Device when that is running. The monitor attaches to that Device's existing API,
 creates no observer or Session, and follows its current Create/Join/Leave state.
 Idle Devices appear as idle; absence of an audio Handler is not shown as playback.
 The monitor does not change that Device's audio consent. The Device
 stops when this monitor ends, however it ends: the
 monitor keeps a connection open to it, and the Device stops once that closes,
 as it does when the console window is closed. `--once`, `--streams` and
-`--output graph` stop nothing. Without `--devicename`,
-the invitation/independent-observer workflow below remains available.
+`--output graph` stop nothing. When the default
+Device is not running, or with `--invitation-file`, the independent-observer
+workflow below is used.
 
 ```sh
 beamaudio monitor
