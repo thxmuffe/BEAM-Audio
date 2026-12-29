@@ -2,9 +2,24 @@
 
 ## Now
 
-Phase 2b introduced [evidence decay and freshness](SWARM.md#evidence-decay-and-freshness).
-Next, compare T-Man candidate ranking and recipient-specific recommendations
-with the existing random spare exchange. Keep the outside link independent.
+The [largest live Session](PROGRESS.md#largest-live-session-azure-in-two-subscriptions--2026-12-29),
+about 330 Devices, sets the order. Work from the top, one change at a time.
+
+1. **Unanswered reads flooded the Session.** Changed on 30 December; the next large
+   run shows in `gossip_kinds.relay` whether floods are gone and what starts the rest.
+2. **A large report says nothing about most Devices** (80 of 353). Get a little from
+   every Device before much from a few.
+3. **Automatic response time fell to 200 ms**, which did not play.
+4. **The home network's own source is not preferred.** A home Device took audio from
+   another continent with its neighbour beside it.
+5. **Some Devices do not join a large Session.** In several Azure regions the last one
+   to five of 14 had no path after ten minutes. Cause unknown.
+6. **The pages:** the graph crashes with this many Devices and lists stay stale. Start
+   a refresh when the previous one has finished, and draw only what changed.
+7. Then compare T-Man candidate ranking and recipient-specific recommendations with
+   the existing random spare exchange
+   ([evidence decay](SWARM.md#evidence-decay-and-freshness) is in). Keep the outside
+   link independent.
 
 ## Architectural renewal
 
