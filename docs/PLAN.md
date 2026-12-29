@@ -16,7 +16,11 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    then. Decide with the owner whether a decrease should need the listeners known
    before, then check it against a report that covers the fall.
 4. **The home network's own source is not preferred.** A home Device took audio from
-   another continent with its neighbour beside it.
+   another continent with its neighbour beside it. By the code, the preference only
+   chooses between the two sources a listener already holds, so a local neighbour
+   that was not one of them is never tried. Graphs show local paths as `direct`, so
+   they cannot say whether the path was recognised. Next: let a listener with no local
+   source ask a local neighbour and try it, keeping the current source until it plays.
 5. **Some Devices do not join a large Session.** In several Azure regions the last one
    to five of 14 had no path after ten minutes. Cause unknown.
 6. **The pages:** the graph crashes with this many Devices and lists stay stale. Start
