@@ -2,14 +2,40 @@
 
 ## Now
 
-The current priority is [replaceable Swarm components](#replaceable-swarm-components).
-Use the working Device API and Audio application as consumers. Keep the
-[Device extraction](#device-extraction) open for the remaining ownership issues.
+Review the [two overlays and proposed Erlang interfaces](OVERLAYS.md)
+before changing code. Phase 1 is documented against e42ac3dc. The interfaces
+are proposals. The current implementation remains the control.
 
-Keep the [phone retry check](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
-and [shared versus separate VM comparison](#multiple-devices-in-one-beam-vm)
-open. The next larger step the owner asked for is
-[tolerating overloaded Devices](#tolerating-overloaded-devices). Product plans remain in AVOIN under `docs/internal/PLAN.md`.
+## Architectural renewal
+
+These phases order the work below. Original step identifiers still refer to
+their own sections. Keep changes reviewable one step at a time.
+
+1. **Two overlays. Review pending.** Agree on evidence, ranking, discovery
+   and media ownership. No new runtime or wire changes in this phase.
+2. **Assessment and topology.** First separate observations from decisions
+   and replay today's ordering unchanged. Then consider decaying evidence,
+   T-Man ranking and recipient-specific Vicinity recommendations alongside
+   random sampling. Preserve the outside link. Study X-BOT before replacing
+   live neighbours. Keep experimental spare exchange optional.
+3. **Audio distribution.** Separate provider eligibility, path comparison and
+   switching. Compare independent backup paths and upstream timeliness before
+   extending discovery. Review contracts and signalling for indirect providers.
+   Prove [overload tolerance](#tolerating-overloaded-devices) locally with
+   impaired providers and healthy listeners before claiming continuity.
+4. **Connectivity.** Resume [original 5d–e](#replaceable-swarm-components).
+   Compare Iroh and ExICE for control links using the same peer decisions.
+5. **Messaging.** Resume 5f–g. Compare broadcast, repair and convergence
+   separately. Retain the current per-author trees as control. Evaluate
+   GossipSub and iroh-gossip, then audit audience, retention and greeting costs.
+6. **Distributed services.** Negotiate proxy collection, bounded assignments,
+   coverage and summaries. Reuse group snapshots for spatial selection and
+   calibration without giving a proxy additional rights.
+
+Keep [Device extraction](#device-extraction), the
+[phone retry check](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
+and [VM comparison](#multiple-devices-in-one-beam-vm) open. Product plans
+remain in AVOIN under `docs/internal/PLAN.md`.
 
 ## Replaceable Swarm components
 
@@ -216,7 +242,7 @@ neighbour policy is used:
 5. **[Adaptive routing](SWARM.md#adaptive-routing) implemented locally.**
    Use an alternate learned hop for reads and test a preferred audio standby
    before switching. Physical neighbour replacement remains open. A busy peer
-   may be the only bridge. Next, verify continuity under local impairment.
+   may be the only bridge. Verify continuity under local impairment in phase 3.
 
 Done when some Devices in a local Session are slowed down or flooded and the rest keep
 playing without a gap.

@@ -6117,3 +6117,13 @@ fallback and recovery, standby promotion and an inconclusive trial. These
 checks used simulated events. No live playback, impairment, Azure or Iroh
 comparison was run. Membership is unchanged. The effect of parallel audio
 during trials on bandwidth and continuity still needs measurement.
+
+## Architectural renewal, phase 1
+
+Reviewed the control and audio paths at e42ac3dc, including the Device
+boundary, current contracts, native evidence and AVOIN calibration entry
+point. [Two overlays](OVERLAYS.md) compares Narada and later End System
+Multicast with the control and proposes interfaces for review. The phase
+order is recorded in [PLAN](PLAN.md#architectural-renewal). Documentation
+only. No runtime, application, protocol or test changes. No build, playback
+test, deployment or new performance measurement.
