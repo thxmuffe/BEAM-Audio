@@ -6186,3 +6186,26 @@ The same 16-Device test, one run, two freeze rounds of 4 Devices each, chosen so
 
 The goal of no gap is still not met. 868 unit tests and the dependency check pass. Not
 tried: real Devices or networks, a Device that is busy rather than stopped.
+
+## Largest live Session, Azure in two subscriptions — 2026-12-29
+
+The owner's observations while playing music, with home Devices and lab Devices:
+
+- About 230 Devices worked: joining, leaving, on air again and calibration.
+- At about 330 music still played on all of them. Later there were gaps and Devices
+  out of sync or silent, setting changes took 30 s or more to arrive, and status
+  reads covered 80 of 353 Devices. Automatic response time fell to 200 ms, which did
+  not play; a fixed time did. A Device joining over mobile data never played.
+- Removing the lab Devices brought back playback on the home Devices. Gossip was
+  down to a few messages a second afterwards; response time read 3000 ms.
+- The page's Device list could stay stale until touched.
+
+Saved reports, counters summed over Devices since each joined:
+
+| Listed Devices | Flooded addressed copies | Routed | Devices that dropped gossip |
+| --- | --- | --- | --- |
+| 141 | 3.2 GB | 6 MB | 3 (5 messages) |
+| 237 | 14.5 GB | 12 MB | 234 (175,026 messages) |
+
+Flooded copies of addressed messages are by far the largest traffic, and the gossip
+queues overflow long before 330. Why so much is still flooded is not examined.
