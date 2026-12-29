@@ -52,12 +52,15 @@ native audio and OTP supervision order as the baseline.
      group](SWARM.md#indirect-discovery-and-group-reads) using learned routes.
      Discovery samples at most 16 candidates. Verify live multi-member delivery
      and coverage before extending calibration beyond one hop.
-5. **Next. Compare alternatives.** Try HyParView-style spare contact exchange,
-   Iroh control links and iroh-gossip separately. Keep the current
-   Plumtree-style repair and compact reply routes as controls. Audit each
-   topic's audience, retention and greeting cost. Include 1,000 → 10 → 1,000
-   Devices and distinguish admission, settlement, recovery and playback.
-   Apply the [reuse criteria](PROTOCOL-ARCHITECTURE.md#how-to-decide-whether-to-reuse-a-library).
+5. **[Compare alternatives](SWARM-COMPARISON.md).**
+   - **5a. Initial baseline recorded.** 100 silent Devices and a single-loss
+     policy replay. Next fix negative-clock contact ordering separately,
+     repeat the control and measure normal-target recovery.
+   - **5b–c.** Try HyParView-style spare exchange and compare recovery and
+     Reception traffic, including 1,000 → 10 → 1,000.
+   - **5d–e.** Prototype Iroh control links and compare with ExICE.
+   - **5f.** Compare iroh-gossip with current broadcast and repair.
+   - **5g.** Audit topic audiences, retention and greeting costs.
 
 As touched, move resource decisions and preferences to Device, tabs to Apps,
 and playback reporting and descriptions to Audio. Preserve relay compatibility

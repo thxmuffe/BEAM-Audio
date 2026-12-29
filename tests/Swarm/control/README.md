@@ -273,3 +273,20 @@ also covered by `tests/Audio/macOS/audio-engine-sync.escript`, and SRTP by
 Clock checks use the system clock reference and fast sampling, which is software
 timing evidence, not speaker alignment. Same-host runs do not show Internet path
 asymmetry, NAT traversal beyond the local host, or behaviour under load.
+
+## Neighbour baseline
+
+From BEAM-Audio with the core and local Reception built, run
+
+```sh
+escript tests/Swarm/control/neighbour-recovery.escript
+python3 tests/Swarm/control/session-load.py --devices 100 --beamvm shared --no-audio --loopback-ice --wait 90
+python3 tests/Swarm/control/neighbour-baseline.py builds/test-artifacts/session-load-REPLACE
+```
+
+Use the directory printed by the load test. It replaces its previous shared
+test home, so finish inspecting earlier runs first. The replay compiles the
+current policy in memory and needs no services. The Python summary uses
+nearest-rank percentiles across reported attempts, counts missing timings
+through sample sizes and emits no Device IDs. Compare the same observation
+phase and target. See [measurements and limitations](../../../docs/SWARM-COMPARISON.md).

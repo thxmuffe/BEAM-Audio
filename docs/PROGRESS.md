@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Neighbour baseline, step 5a
+
+[Comparison and measurements](SWARM-COMPARISON.md) recorded for build
+0.779 (ec2dade+). The local silent load test passed using an isolated runtime
+home to preserve previous results. All 101 participants reached the fixture
+target of four. The aggregate script read both graph snapshots. The offline
+replay reproduced clock-dependent ranking of failed contacts. No production
+code changed. Live churn, normal target seven and alternative policies remain
+to be compared.
+
 ## Indirect discovery and group reads, step 4c
 
 Swarm probes up to 16 indirect candidates already known through connected
