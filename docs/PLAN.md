@@ -9,7 +9,12 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    run shows in `gossip_kinds.relay` whether floods are gone and what starts the rest.
 2. **A large report says nothing about most Devices** (80 of 353). Get a little from
    every Device before much from a few.
-3. **Automatic response time fell to 200 ms**, which did not play.
+3. **Automatic response time fell to 200 ms**, which did not play. Not reproduced or
+   explained. Two things in the code can lower it on little evidence: a changed margin
+   is applied to whatever arrived within 250 ms, and with a margin below 100 one fresh
+   listener is enough to lower it. In a large Session most listeners are unheard by
+   then. Decide with the owner whether a decrease should need the listeners known
+   before, then check it against a report that covers the fall.
 4. **The home network's own source is not preferred.** A home Device took audio from
    another continent with its neighbour beside it.
 5. **Some Devices do not join a large Session.** In several Azure regions the last one
