@@ -208,3 +208,34 @@ negotiate support. Disabled receivers discard incoming samples and send none.
   `spares` gossip counter counts received records. For 5c, measure actual
   lookups, signalling, admissions via spares and failed probes separately.
   Allow both groups the same warm-up before removing Devices.
+
+## 5c paired local comparison
+
+[Run the fixture](../tests/Swarm/control/README.md#paired-recovery-comparison)
+with the control and the experimental policy in separate fresh Sessions.
+Both use one Mac, local Reception and time service, loopback ICE, silent
+shared-VM Devices, and target four. Population includes the Monitor.
+The 100-Device pair ran control first. The 1,000-Device pair ran spares
+first. Each pair uses one run per arm. Random identities, topology,
+Reception samples and host scheduling vary.
+
+After initial settlement, wait 30 seconds and check settlement again.
+Stop the highest-numbered Devices in descending order until ten remain,
+wait for settlement, then restart those Devices and wait again. This is
+orderly departure. Survivors can start repairs during the shutdown. They
+are the earliest arrivals, not a random sample. An abrupt partition or
+simultaneous failures could give different results.
+
+Settlement requires every expected Device to report, reach the neighbour
+target, belong to one connected direct-link graph and have a synchronized
+clock. Elapsed time includes CLI resizing and graph checks. The check can
+take several seconds per round. It does not reveal the precise instant the
+last replacement link came up.
+
+Reception counts handled mailbox lookups and delivery requests separately.
+Send requests can carry ICE signalling or other traffic, including attempts
+that fail. Other operations include opening, closing and watching mailboxes.
+The fixture counts calls, not Reception CPU time. Gossip bytes count sent
+sealed envelopes, including measurement traffic. Shrink counts the survivors
+only. Subsequent growth includes the restarted Devices from zero. Signed
+spare sample sizes are measured at receivers and exclude envelope overhead.

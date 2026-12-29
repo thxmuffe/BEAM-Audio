@@ -5986,3 +5986,14 @@ the Azure lab sets 1 (about 4.5 MB). A changed value applies after a restart.
 Checked: unit tests, the dependency check, lab unit tests and that the launch flag
 reaches the setting. Not tried: a long run on Azure. Not explained: one kill after
 3 hours, and why Linux counts about twice the memory Erlang reports.
+
+## Engine exits are reported once, and only when they are faults (2026-12-29)
+
+Deleting the Azure lab filled Chat: every Device reported that its shared engine had
+exited with status 143, which only means it was asked to stop. Such a stop is now a
+debug entry. A crash of a shared engine is told once per VM and Session, with the
+number of Devices it served there.
+
+Checked: unit tests, the dependency check, and three Devices sharing one real engine
+on a Mac: another Device's Chat got one report for a crash and none for a requested
+stop. Not tried on Azure or Linux.

@@ -1,9 +1,10 @@
 %% Session controller for the Device audio engine. Erlang decides; the
 %% engine executes: commands are maps sent with term_to_binary/1 over
 %% {packet,4}, replies and events come back as terms. No audio crosses this
-%% port. If the engine dies, this process stops with its crash report, which is
+%% port. If the engine crashes, this process stops with its crash report, which is
 %% logged and posted in full to Session chat (development choice, owner
-%% 2026-11-20). See docs/AUDIO_ENGINE.md.
+%% 2026-11-20), once per Session for the Devices sharing it. An engine that was
+%% asked to stop is a debug entry. See docs/AUDIO_ENGINE.md.
 -module(ba_audio_engine).
 -behaviour(gen_server).
 -export([start_link/0,start_link/1,ensure/0,command/2,hold_clock/1,command/3,send_command/2,available/0,executable/0,program/1]).
@@ -209,9 +210,10 @@ handle_info({tcp_closed,Port},#{port := Port}=S) -> {stop,native_engine_closed,m
 %% Clock probes are ordinary asynchronous commands: the engine may be busy
 %% (an OS permission prompt can hold a command for minutes) and this process
 %% must keep serving meanwhile.
-handle_info({Port,{exit_status,Status}},#{port := Port,crash_file := Crash}=S) ->
+handle_info({Port,{exit_status,Status}},#{port := Port}=S) -> handle_info({Port,{exit_status,Status,1}},S);
+handle_info({Port,{exit_status,Status,Served}},#{port := Port,crash_file := Crash}=S) ->
     swarm_trace:emit(<<"engine_exited">>,#{stage => <<"engine">>,value => Status}),
-    report(iolist_to_binary([io_lib:format("Audio engine exited with status ~p.~n",[Status]),crash_text(Crash)])),
+    exited(Status,Served,Crash),
     {stop,{native_engine_exit,Status},maps:remove(port,S)};
 handle_info({'EXIT',Port,Reason},#{port := Port}=S) -> {stop,{native_engine_port,Reason},maps:remove(port,S)};
 handle_info(_,S) -> {noreply,S}.
@@ -347,6 +349,7 @@ sync_wait(Id,Port,Owner) ->
         {Port,{data,B}} -> sync_frame(binary_to_term(B),Id,Port,Owner);
         {tcp,Port,B} -> sync_frame(binary_to_term(B),Id,Port,Owner);
         {Port,{exit_status,_}}=Exit -> self() ! Exit,{error,engine_exited};
+        {Port,{exit_status,_,_}}=Exit -> self() ! Exit,{error,engine_exited};
         {tcp_closed,Port}=Closed -> self() ! Closed,{error,engine_exited};
         {'EXIT',Port,Reason} -> exit({native_engine_connection,Reason})
     after 5000 -> exit(native_engine_timeout)
@@ -400,6 +403,19 @@ crash_text(File) ->
         {ok,Text} -> _=file:delete(File),Text;
         _ -> <<"No crash report was written (the engine exited without a fatal signal or exception).\n">>
     end.
+%% Served: how many Devices this one speaks for (ba_audio_device), 0 for none.
+exited(_,0,_) -> ok;
+%% Asked to stop (128 + SIGHUP, SIGINT or SIGTERM), as when the computer shuts
+%% down: no fault, so a debug entry.
+exited(Status,_,_) when Status=:=129;Status=:=130;Status=:=143 ->
+    logger:notice("Audio engine was asked to stop (status ~p)",[Status]),
+    case swarm_session_scope:whereis(swarm_chat) of
+        undefined -> ok;
+        Chat -> Chat ! {swarm_debug_notice,<<"Audio engine was asked to stop.">>},ok
+    end;
+exited(Status,Served,Crash) ->
+    Shared=case Served of 1 -> "";_ -> io_lib:format("It served ~p Devices here.~n",[Served]) end,
+    report(iolist_to_binary([io_lib:format("Audio engine exited with status ~p.~n",[Status]),Shared,crash_text(Crash)])).
 report(Report) -> logger:error("~ts",[Report]),post_chat(Report).
 
 %% Session chat limits one entry to 4096 bytes; long reports go in parts.

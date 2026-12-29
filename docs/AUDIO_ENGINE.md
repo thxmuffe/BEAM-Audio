@@ -336,6 +336,10 @@ engines can therefore coexist without colliding over a global ETS name.
 
 ## Chat to a file for live tests
 
+Devices that share an engine (one VM) send one report per Session, saying how many
+Devices there it served. An engine that was asked to stop (exit status 129, 130 or
+143, as when a computer shuts down) is a debug entry, not a Chat message.
+
 Read crash reports in Session chat. The CLI monitor does not archive chat.
 
 ## Requirements and how they are met

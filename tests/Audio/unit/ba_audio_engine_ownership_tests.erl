@@ -58,7 +58,7 @@ chosen_speaker_reaches_the_engine_test() ->
     {ok,Port}=gen_tcp:connect({127,0,0,1},TcpPort,[binary,{packet,4},{active,false}]),
     {ok,Engine}=gen_tcp:accept(Listen),
     Sent=fun() -> {ok,B}=gen_tcp:recv(Engine,0,1000),binary_to_term(B) end,
-    Get=fun(E) -> ba_audio_device:handle_info({tcp,Port,term_to_binary(E)},#{kind => loopback,port => Port,clients => #{self() => {make_ref(),5,default}}}) end,
+    Get=fun(E) -> ba_audio_device:handle_info({tcp,Port,term_to_binary(E)},#{kind => loopback,port => Port,clients => #{self() => {make_ref(),5,default,undefined}}}) end,
     ets:new(swarm_settings,[named_table,public]),
     ets:insert(swarm_settings,{speaker_output,<<"hdmi-1">>}),
     try
@@ -85,7 +85,7 @@ session_events_follow_context_even_with_identical_stream_ids_test() ->
         receive {_,{audio_event,E}} -> Parent ! {other,E} end
     end),
     Port=make_ref(),
-    S=#{clients => #{self() => {make_ref(),11,default},Other => {make_ref(),22,default}},port => Port},
+    S=#{clients => #{self() => {make_ref(),11,default,<<"A">>},Other => {make_ref(),22,default,<<"B">>}},port => Port},
     Event=#{event => <<"input_stalled">>,ssrc => 42,conn => 7},
     Deliver=fun(E) ->
         {noreply,S}=ba_audio_device:handle_info({Port,{data,term_to_binary(E)}},S)
@@ -102,8 +102,39 @@ volume_key_reaches_one_device_test() ->
     Other={device,self(),none},
     Silent=spawn(fun() -> receive stop -> ok end end),
     Port=make_ref(),
-    S=#{kind => loopback,port => Port,clients => #{self() => {make_ref(),1,default},Silent => {make_ref(),2,Other}}},
+    S=#{kind => loopback,port => Port,clients => #{self() => {make_ref(),1,default,undefined},Silent => {make_ref(),2,Other,undefined}}},
     {noreply,S}=ba_audio_device:handle_info({tcp,Port,term_to_binary(#{event => <<"volume_key">>,step => 1})},S),
     ?assert(receive {_,{audio_event,#{step := 1}}} -> true after 0 -> false end),
     ?assertEqual({messages,[]},process_info(Silent,messages)),
     Silent ! stop.
+
+%% Three Devices on one engine, two of them in Session A: one tells each Session.
+engine_exit_is_told_once_in_each_session_test() ->
+    Parent=self(),Port=make_ref(),
+    Client=fun(N) -> spawn_link(fun() -> receive {_,Reason} -> Parent ! {told,N,Reason} end end) end,
+    Clients=#{Client(N) => {make_ref(),N,{device,N,none},Session} ||
+        {N,Session} <- [{1,<<"A">>},{2,<<"A">>},{3,<<"B">>}]},
+    {noreply,Left}=ba_audio_device:handle_info({Port,{exit_status,139}},#{port => Port,clients => Clients}),
+    ?assertEqual(#{},Left),
+    ?assertEqual([{exit_status,139,2},{exit_status,139,0},{exit_status,139,1}],
+        [receive {told,N,Reason} -> Reason after 1000 -> error(not_told) end || N <- [1,2,3]]).
+
+%% Being asked to stop is no fault: debug only. A crash goes to Chat, once.
+only_a_crash_reaches_chat_test() ->
+    Port=make_ref(),
+    Exit=fun(Status,Served) ->
+        {stop,{native_engine_exit,Status},_}=ba_audio_engine:handle_info({Port,{exit_status,Status,Served}},
+            #{port => Port,crash_file => "/nonexistent"}),
+        receive Message -> Message after 50 -> nothing end
+    end,
+    true=register(swarm_chat,self()),
+    #{level := Level}=logger:get_primary_config(),
+    logger:set_primary_config(level,none),
+    try
+        ?assertEqual({swarm_debug_notice,<<"Audio engine was asked to stop.">>},Exit(143,9)),
+        ?assertEqual(nothing,Exit(143,0)),
+        ?assertEqual(nothing,Exit(139,0)),
+        _=spawn_link(fun() -> Exit(139,9) end),
+        Text=receive {'$gen_call',From,{send,T,message}} -> gen_server:reply(From,ok),T after 1000 -> error(crash_not_told) end,
+        ?assertMatch(<<"Audio engine exited with status 139.\nIt served 9 Devices here.\n",_/binary>>,Text)
+    after logger:set_primary_config(level,Level),unregister(swarm_chat) end.

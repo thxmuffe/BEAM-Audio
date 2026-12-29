@@ -304,3 +304,39 @@ python3 tests/Swarm/control/session-load.py --devices 16 --beamvm shared --no-au
 Look for `graph.stats.gossip_kinds.spares.received` in the settled JSON.
 The pair gives sample count and signed record bytes. The fixture checks
 joining and settlement. It does not force a neighbour loss.
+
+### Paired recovery comparison
+
+Run from BEAM-Audio after building the core and local Reception. Both arms
+use the same CLI, loopback ICE, shared silent VM, target four and temporary
+homes. Counts include the Monitor. The fixture never selects an existing
+Session. It stops numbered Devices in descending order, using normal CLI
+shutdown, then starts the same numbered Devices again.
+
+```sh
+python3 tests/Swarm/control/neighbour-comparison.py --total 100 --keep 10 --warm 30
+python3 tests/Swarm/control/neighbour-comparison.py --total 1000 --keep 10 --warm 30 --wait 180 --reverse
+```
+
+The first command runs control then spare exchange. The second reverses
+the order. Each arm checks settlement after joining, after the warm-up,
+after shrinking and after regrowth. A failed settlement ends that arm.
+The harness prints the path to aggregate JSON Lines in `builds/test-artifacts`.
+It removes temporary Device homes on exit.
+
+* `elapsed_s` includes the CLI change and the subsequent settlement check.
+  `change_s` is the resize duration or warm-up sleep. `check_s` includes
+  graph collection, clock checks and any extra rounds. These are observation
+  times. Device recovery can begin before the resize returns.
+* The local Reception fixture uses OTP `sys:install/2` to count handled
+  commands. `lookup` and `send` include unsuccessful attempts. `other`
+  includes mailbox and presence operations. Counts span each phase including
+  monitoring, with a small sampling delay at the boundaries.
+* `sent_bytes` sums changes in gossip transport counters for reporting
+  Devices. Shrink excludes Devices that stopped. Regrowth includes new
+  runtimes from zero. The snapshots are asynchronous and include monitoring.
+  `spare_records` and `spare_bytes` count received signed samples before
+  transport overhead. Do not add them to sent bytes. Neither measure is
+  total link traffic. Missing reports prevent a complete traffic comparison.
+* Random peer selection and OS scheduling vary. Repeat pairs with both
+  orders before using a timing difference to choose a default.

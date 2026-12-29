@@ -9,7 +9,7 @@
 
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 attach(Target,Opts) ->
-    {ok,Pid,Crash}=gen_server:call(?MODULE,{attach,Target,Opts,swarm_device_scope:current()}),
+    {ok,Pid,Crash}=gen_server:call(?MODULE,{attach,Target,Opts,swarm_device_scope:current(),swarm_session_scope:current()}),
     monitor(process,Pid),
     {shared,Pid,Crash}.
 send(Pid,Command) -> gen_server:cast(Pid,{command,self(),Command}).
@@ -28,12 +28,12 @@ init([]) ->
     process_flag(trap_exit,true),
     {ok,#{}}.
 
-handle_call({attach,Target,Opts,Device},{Pid,_},State) ->
+handle_call({attach,Target,Opts,Device,Session},{Pid,_},State) ->
     case connect(Target,Opts,State) of
         {ok,#{clients := Clients,crash := Crash}=S} ->
             Ref=monitor(process,Pid),
             Context=erlang:unique_integer([positive,monotonic]),
-            {reply,{ok,self(),Crash},S#{clients := Clients#{Pid => {Ref,Context,Device}}}};
+            {reply,{ok,self(),Crash},S#{clients := Clients#{Pid => {Ref,Context,Device,Session}}}};
         {error,Reason} -> {reply,{error,Reason},State}
     end.
 
@@ -46,7 +46,7 @@ connect(Target,Opts,_) ->
     catch error:Reason -> {error,Reason} end.
 
 handle_cast({command,Pid,C},#{clients := Clients}=S) when is_map_key(Pid,Clients) ->
-    {_,Context,_}=maps:get(Pid,Clients),
+    {_,Context,_,_}=maps:get(Pid,Clients),
     transmit(C#{context => Context},S);
 handle_cast({detach,Pid},S) -> detach_client(Pid,S);
 handle_cast({choose_speaker,Id},S) -> choose(Id,S);
@@ -55,12 +55,12 @@ handle_cast(_,S) -> {noreply,S}.
 handle_info(choose_speaker,S) -> choose(speaker(),S);
 handle_info({'DOWN',Ref,process,Pid,_},#{clients := Clients}=S) ->
     case maps:find(Pid,Clients) of
-        {ok,{Ref,_,_}} -> detach_client(Pid,S);
+        {ok,{Ref,_,_,_}} -> detach_client(Pid,S);
         _ -> {noreply,S}
     end;
 handle_info({Port,{data,B}},#{port := Port}=S) -> route(binary_to_term(B),S);
 handle_info({tcp,Port,B},#{port := Port}=S) -> route(binary_to_term(B),S);
-handle_info({Port,{exit_status,Status}},#{port := Port}=S) -> disconnected({exit_status,Status},S);
+handle_info({Port,{exit_status,Status}},#{port := Port}=S) -> exited(Status,S);
 handle_info({'EXIT',Port,_},#{port := Port}=S) -> disconnected(closed,S);
 handle_info({tcp_closed,Port},#{port := Port}=S) -> disconnected(closed,S);
 handle_info({tcp_error,Port,_},#{port := Port}=S) -> disconnected(closed,S);
@@ -78,7 +78,7 @@ route(#{op := <<"choose_output">>,event := <<"error">>,error := Reason},S) ->
     {noreply,S};
 route(#{op := <<"choose_output">>}=Event,#{clients := Clients}=S) ->
     [swarm_device_scope:run(Device,fun() -> ba_session_alignment:output(Id,Name) end)
-        || #{output := Id,output_name := Name} <- [Event],Device <- lists:usort([D || {_,_,D} <- maps:values(Clients)])],
+        || #{output := Id,output_name := Name} <- [Event],Device <- lists:usort([D || {_,_,D,_} <- maps:values(Clients)])],
     case {maps:get(default,Event,<<>>),maps:get(default,S,<<>>)} of
         {<<>>,_} -> {noreply,S};
         {New,Old} when Old=:=New;Old=:= <<>> -> {noreply,S#{default => New}};
@@ -90,8 +90,8 @@ route(#{context := _}=Event,S) -> deliver(Event,S);
 %% A volume key belongs to the computer: one Device follows it, the one attached
 %% longest, so that two Devices in a Session do not count a press twice.
 route(#{event := <<"volume_key">>}=Event,#{clients := Clients}=S) when map_size(Clients)>0 ->
-    {_,First}=lists:min([{C,D} || {_,C,D} <- maps:values(Clients)]),
-    [Pid ! {self(),{audio_event,Event}} || {Pid,{_,_,D}} <- maps:to_list(Clients),D=:=First],
+    {_,First}=lists:min([{C,D} || {_,C,D,_} <- maps:values(Clients)]),
+    [Pid ! {self(),{audio_event,Event}} || {Pid,{_,_,D,_}} <- maps:to_list(Clients),D=:=First],
     {noreply,S};
 route(#{event := Name}=Event,#{clients := Clients}=S)
         when Name=:=<<"audio_notice">>;Name=:=<<"capture_output_changed">> ->
@@ -102,7 +102,7 @@ route(_,S) -> {noreply,S}.
 
 deliver(#{context := Context}=Event,#{clients := Clients}=S) ->
     [Pid ! {self(),{audio_event,maps:remove(context,Event)}} ||
-        {Pid,{_,Id,_}} <- maps:to_list(Clients),Id=:=Context],
+        {Pid,{_,Id,_,_}} <- maps:to_list(Clients),Id=:=Context],
     {noreply,S}.
 
 choose(Id,#{port := _}=S) -> transmit(#{context => 0,op => choose_output,id => 0,output => Id},S);
@@ -115,7 +115,7 @@ transmit(C,#{kind := Kind,port := Port}=S) ->
     catch error:badarg -> disconnected(closed,S) end.
 
 detach_client(Pid,#{clients := Clients}=S) when is_map_key(Pid,Clients) ->
-    {{Ref,Context,_},Rest}=maps:take(Pid,Clients),
+    {{Ref,Context,_,_},Rest}=maps:take(Pid,Clients),
     demonitor(Ref,[flush]),
     case map_size(Rest) of
         0 -> close(S),{noreply,#{}};
@@ -123,10 +123,25 @@ detach_client(Pid,#{clients := Clients}=S) when is_map_key(Pid,Clients) ->
     end;
 detach_client(_,S) -> {noreply,S}.
 
+%% The Devices share one engine, so its exit is told once in each Session, by
+%% the Device attached longest: it hears how many Devices there it served, the
+%% others hear 0.
+exited(Status,#{clients := Clients}=S) ->
+    Sessions=maps:groups_from_list(fun({_,_,_,Session}) -> Session end,maps:values(Clients)),
+    disconnected(fun({_,Context,_,Session}) ->
+        Members=maps:get(Session,Sessions),
+        Served=case lists:min([C || {_,C,_,_} <- Members]) of
+            Context -> length(lists:usort([D || {_,_,D,_} <- Members]));
+            _ -> 0
+        end,
+        {exit_status,Status,Served}
+    end,S).
+
+disconnected(closed,S) -> disconnected(fun(_) -> closed end,S);
 disconnected(Reason,#{clients := Clients}=S) ->
-    maps:foreach(fun(Pid,{Ref,_,_}) ->
+    maps:foreach(fun(Pid,{Ref,_,_,_}=Client) ->
         demonitor(Ref,[flush]),
-        Pid ! {self(),Reason}
+        Pid ! {self(),Reason(Client)}
     end,Clients),
     close(S),
     {noreply,#{}}.
