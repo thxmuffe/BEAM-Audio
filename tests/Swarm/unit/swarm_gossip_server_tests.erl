@@ -1078,9 +1078,16 @@ reads_follow_the_way_the_targets_records_came_test() ->
         ?assertEqual([{Next,<<"route">>}],Own(binary:copy(<<"F">>,32),S2)),
         swarm_neighbour_health:observe(Other,10),
         ?assertEqual([{Other,<<"route">>}],Own(binary:copy(<<"1">>,32),S2)),
-        Forgot=cast({unroute,Target},S2),
+        %% The second try turns to another neighbour instead of flooding.
+        swarm_gossip_heard:learn_way(Target,Next),
+        Turned=cast({reroute,Target},S2),
+        ?assertMatch([{P,<<"route">>}] when P=/=Next,Own(binary:copy(<<"D">>,32),Turned)),
+        %% Only a Device that knows no way floods.
+        swarm_gossip_heard:forget_way(Target),
+        Lost=cast({reroute,Target},Turned),
         ?assertEqual(lists:sort([{Prev,<<"relay">>},{Next,<<"relay">>},{Other,<<"relay">>}]),
-                     lists:sort(Own(binary:copy(<<"D">>,32),Forgot))),
+                     lists:sort(Own(binary:copy(<<"2">>,32),Lost))),
+        ?assertMatch(#{<<"no_route">> := [_,0]},maps:get(<<"relay">>,swarm_gossip_heard:kind_stats())),
         %% An answer teaches the way again, though Target published nothing new.
         Answer=Sign(Target,TK,Reader,<<"answer:",(binary:copy(<<"B">>,32))/binary,":0">>,#{<<"data">> => <<"ok">>,<<"more">> => false}),
         {noreply,Taught}=info({datagram,Other,seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(Reader)},

@@ -6219,3 +6219,8 @@ Why so much is flooded, from reading the code (not measured separately):
   receives such a flooded copy floods it on, whatever route it knows itself.
 - The counters do not say which of these caused a flood. The reports' own reads are
   part of what they measured.
+
+Changed afterwards: the second try of a read goes through another neighbour, and
+floods are counted by cause ([routing notes](SWARM-ROUTING.md#known-routes-29-december-2026)).
+868 unit tests and the dependency check pass. Not measured with many Devices yet;
+the next large run shows it in the report's `gossip_kinds`.

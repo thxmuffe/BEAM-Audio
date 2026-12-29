@@ -1,7 +1,7 @@
 %% BEAM Audio gossip API. The scoped process and its tables belong to swarm_gossip_server.
 -module(swarm_gossip).
 %% Records this Device makes.
--export([unroute/1]).
+-export([reroute/1]).
 -export([promise/2,observe/3,observe/4,observe_now/3,direct/3,direct/4,fold/2]).
 %% Kept promises (swarm_gossip_promises).
 -export([kept/3,renew/2,lapsed/2,lapsed/3,lapse_delay/3]).
@@ -29,10 +29,10 @@ observe(Subject,Topic,Value) -> cast({make,Subject,Topic,Value}).
 -spec observe(target(),binary(),term(),integer()) -> ok.
 observe(Subject,Topic,Value,Rev) -> cast({make,Subject,Topic,Value,Rev}).
 
-%% A read is about to be tried for the last time: forget the way to Device, so
-%% it floods the Session (swarm_gossip_send).
--spec unroute(binary()) -> ok.
-unroute(Device) -> cast({unroute,Device}).
+%% A read is about to be tried for the last time: send it toward Device through
+%% another neighbour (swarm_gossip_send).
+-spec reroute(binary()) -> ok.
+reroute(Device) -> cast({reroute,Device}).
 
 %% ---- Kept promises (swarm_gossip_promises) ------------------------------------------------
 -spec kept(binary(),binary(),boolean()) -> ok.

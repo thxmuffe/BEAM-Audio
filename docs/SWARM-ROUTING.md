@@ -344,9 +344,15 @@ gossip bytes: every read of a distant Device reached everyone.
 A Device now remembers, per other Device, the neighbour its newest shared record
 or read answer came from (`swarm_gossip_heard:learn_way/2`). A read goes there
 in a `route` message. A Device that knows no way, or whose next hop is gone,
-relays it to all neighbours as before. The second try of a read forgets the way
-first, so a stale route costs one retry delay (2.5 s). A build without `route`
-refuses it, and the retry reaches it.
+relays it to all neighbours as before.
+
+An unanswered read was tried again by forgetting the way, which flooded it. A busy
+target looks like a broken route, so overload made floods, and floods made overload.
+Since 30 December the second try turns to another neighbour and lets that one route
+it. Floods now start only where no way is known. A route broken farther along can
+now cost a read its answer instead of being found by flooding. `gossip_kinds.relay`
+counts what started each flood: `no_route` at the origin, `dead_end` on a routed
+path and `passed_on` for a flooded copy sent further.
 
 Local run, 24 silent Devices in one VM, the same Device reading all of them:
 

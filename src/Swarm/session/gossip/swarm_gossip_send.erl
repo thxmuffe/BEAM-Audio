@@ -4,7 +4,7 @@
 %% go back the way their request came. Sealing is swarm_gossip_seal's; every
 %% send is counted (swarm_gossip_heard).
 -module(swarm_gossip_send).
--export([forward_read/5,send_answer/5]).
+-export([forward_read/5,send_answer/5,reroute/2]).
 -export([frame/2,control/1,seal/2]).
 -export([send_datagram/2,try_direct/2,send_record/3,send_copies/5,broadcast/4,send_addressed/5,send_path/4,send_setup/3]).
 
@@ -35,7 +35,9 @@ send_addressed(To,<<"request:",_/binary>>,#{<<"kind">> := <<"read">>}=Read,Packe
             case next_hop(To,To) of
                 {ok,Via} -> routed(Via,To,Packet,S);
                 none when map_get(<<"read">>,Read)=:= <<"protocol">> -> ok;
-                none -> send_target(To,control(Packet),S)
+                none ->
+                    swarm_gossip_heard:kind_count(<<"relay">>,<<"no_route">>,1,0),
+                    send_target(To,control(Packet),S)
             end
     end;
 send_addressed(To,Topic,Value,Packet,S) ->
@@ -59,9 +61,31 @@ forward_read(From,To,Packet,How,#{peers := Peers}=S) ->
                 none when How=:=discovery -> ok;
                 none ->
                     Wire=seal(relay(To,Packet),S),
+                    Cause=case How of relayed -> <<"passed_on">>;routed -> <<"dead_end">> end,
+                    swarm_gossip_heard:kind_count(<<"relay">>,Cause,1,0),
                     relay_copies(Wire,[P || P <- Peers,P=/=From,P=/=To,swarm_direct_path:connected(P)])
             end
     end.
+
+%% An unanswered read says little about why: the target may only be busy. So
+%% the way is not forgotten, which would flood the Session, but turned to another
+%% neighbour, which knows its own way. Without a way there is nothing to turn.
+reroute(To,#{peers := Peers}) ->
+    case swarm_gossip_heard:way(To) of
+        {ok,Way} ->
+            Others=[P || P <- Peers,P=/=Way,P=/=To,swarm_direct_path:connected(P)],
+            turn(To,case [P || P <- Others,preferred({ok,P})] of [] -> Others;Good -> Good end);
+        none -> ok
+    end.
+turn(_,[]) -> ok;
+turn(To,Choices) ->
+    Next=case swarm_gossip_heard:alternate(To) of
+        {ok,Alternate} ->
+            case lists:member(Alternate,Choices) of true -> Alternate;false -> any(Choices) end;
+        none -> any(Choices)
+    end,
+    swarm_gossip_heard:learn_way(To,Next).
+any(List) -> lists:nth(rand:uniform(length(List)),List).
 
 %% The neighbour through which To's records first arrive (swarm_gossip_receive).
 next_hop(To,From) ->

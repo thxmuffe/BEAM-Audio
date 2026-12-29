@@ -153,8 +153,8 @@ handle_info({retry,Id},#{waiting := W}=S) ->
         {R,Rest} ->
             case in_time(R) of
                 true ->
-                    %% Only the timed fallback abandons the learned route.
-                    swarm_gossip:unroute(maps:get(peer,R)),
+                    %% Only the timed fallback leaves the learned route.
+                    swarm_gossip:reroute(maps:get(peer,R)),
                     {noreply,S#{waiting := attempt(R#{retry_at := none},Rest)}};
                 false -> handle_info({timeout,Id},S)
             end;
