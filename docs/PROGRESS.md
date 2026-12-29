@@ -6208,4 +6208,14 @@ Saved reports, counters summed over Devices since each joined:
 | 237 | 14.5 GB | 12 MB | 234 (175,026 messages) |
 
 Flooded copies of addressed messages are by far the largest traffic, and the gossip
-queues overflow long before 330. Why so much is still flooded is not examined.
+queues overflow long before 330.
+
+Why so much is flooded, from reading the code (not measured separately):
+
+- Only reads cross the whole Session, and monitor, list and the report issue them.
+- A read unanswered for 2.5 s forgets its route and is flooded. A busy Device that
+  answers late looks the same as a broken route, so overload causes more floods.
+- So does a Device with no route, the origin or any on the way, and every Device that
+  receives such a flooded copy floods it on, whatever route it knows itself.
+- The counters do not say which of these caused a flood. The reports' own reads are
+  part of what they measured.
