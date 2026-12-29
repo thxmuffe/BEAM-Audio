@@ -1,6 +1,6 @@
 %% A single signed offer per neighbour. Only the initiator keeps temporary state.
 -module(swarm_protocol).
--export([valid/1,validate_offer/2,start/5,received/3,timeout/2,closed/2]).
+-export([select/2,valid/1,validate_offer/2,start/5,received/3,timeout/2,closed/2]).
 
 valid(#{<<"id">> := Id,<<"protocol">> := Name}=V) when map_size(V)=:=3 ->
     true=swarm_hex:valid(Id,32),
@@ -36,9 +36,12 @@ start(Name,Vs,Ms,From,S) ->
 
 send(P,V,S) -> swarm_gossip_server:send_neighbour(P,<<"protocol">>,V,S).
 
-received(P,#{<<"versions">> := Vs,<<"protocol">> := Name}=Offer,S) ->
+select(Name,Vs) ->
     Local=lists:append([maps:get(Name,M:protocols(),[]) || M <- swarm_settings:component(protocols)]),
-    N=lists:max([0|[V || V <- Vs,lists:member(V,Local)]]),
+    lists:max([0|[V || V <- Vs,lists:member(V,Local)]]).
+
+received(P,#{<<"versions">> := Vs,<<"protocol">> := Name}=Offer,S) ->
+    N=select(Name,Vs),
     send(P,(maps:remove(<<"versions">>,Offer))#{<<"selected">> => N},S),S;
 received(P,#{<<"id">> := Id,<<"protocol">> := Name,<<"selected">> := N},S) ->
     case maps:find(Id,maps:get(negotiations,S,#{})) of

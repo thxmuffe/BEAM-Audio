@@ -28,12 +28,13 @@ counted_send({error,_}=Error,_,_) -> swarm_gossip_heard:count_send_error(),Error
 %% a missing answer this round.
 send_addressed(To,<<"answer:",_/binary>>=Topic,_,Packet,#{id := Author}=S) ->
     send_answer(To,Author,Topic,Packet,S);
-send_addressed(To,<<"request:",_/binary>>,#{<<"kind">> := <<"read">>},Packet,S) ->
+send_addressed(To,<<"request:",_/binary>>,#{<<"kind">> := <<"read">>}=Read,Packet,S) ->
     case try_direct(To,seal(control(Packet),S)) of
         ok -> ok;
         {error,_} ->
             case next_hop(To,To) of
                 {ok,Via} -> routed(Via,To,Packet,S);
+                none when map_get(<<"read">>,Read)=:= <<"protocol">> -> ok;
                 none -> send_target(To,control(Packet),S)
             end
     end;
@@ -52,9 +53,10 @@ forward_read(From,To,Packet,How,#{peers := Peers}=S) ->
     case try_direct(To,seal(control(Packet),S)) of
         ok -> ok;
         {error,_} ->
-            Hop=case How of routed -> next_hop(To,From);relayed -> none end,
+            Hop=case How of relayed -> none;_ -> next_hop(To,From) end,
             case Hop of
                 {ok,Via} -> routed(Via,To,Packet,S);
+                none when How=:=discovery -> ok;
                 none ->
                     Wire=seal(relay(To,Packet),S),
                     relay_copies(Wire,[P || P <- Peers,P=/=From,P=/=To,swarm_direct_path:connected(P)])

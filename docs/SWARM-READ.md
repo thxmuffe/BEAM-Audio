@@ -100,4 +100,5 @@ the expected IDs once. Use a round reference and count each verified peer
 once. If 19 reply ready, a duplicate from one of them cannot fill the missing
 place. Report the missing ID and defer start. A replacement route may reach
 that same speaker. A new speaker waits for the next round. This is a design
-example only. No group request, calibration command or sweep retry was added.
+example only. [Group reads](SWARM.md#indirect-discovery-and-group-reads) now address
+a frozen set of peers. Calibration commands still use direct neighbours.

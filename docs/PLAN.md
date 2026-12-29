@@ -48,10 +48,11 @@ native audio and OTP supervision order as the baseline.
      capacity, recovery and standby promotion.
    - **4b. Done locally.** Replayed two-hop stream discovery and recovery
      with a replacement provider. Each relay confirms its own usable feed.
-   - **4c. Next.** Exercise indirect protocol selection independently of stream
-     search. Verify delivery to the selected group before extending
-     calibration beyond one hop.
-5. **Compare alternatives.** Try HyParView-style spare contact exchange,
+   - **4c. Done locally.** [Discover indirect Devices and read a frozen
+     group](SWARM.md#indirect-discovery-and-group-reads) using learned routes.
+     Discovery samples at most 16 candidates. Verify live multi-member delivery
+     and coverage before extending calibration beyond one hop.
+5. **Next. Compare alternatives.** Try HyParView-style spare contact exchange,
    Iroh control links and iroh-gossip separately. Keep the current
    Plumtree-style repair and compact reply routes as controls. Audit each
    topic's audience, retention and greeting cost. Include 1,000 → 10 → 1,000

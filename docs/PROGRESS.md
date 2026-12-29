@@ -1,5 +1,21 @@
 # Current implementation and validation
 
+## Indirect discovery and group reads, step 4c
+
+Swarm probes up to 16 indirect candidates already known through connected
+neighbours. Selection requires the target's signed answer. Probes stop at
+missing routes. The existing parallel report worker now also serves group
+reads. Short reads keep the learned route on their first attempt. Only the
+timed fallback discards it, so a short read can time out on a stale route.
+
+110 focused EUnit tests passed. The [gossip tests](../tests/Swarm/unit/swarm_gossip_server_tests.erl)
+used signed records on simulated links. A learned about C through B,
+negotiated with C and read a simulated temperature through B. At a dead end
+no discovery copy reached another neighbour or Reception. The dependency
+check found zero upward calls. No live network, multi-member delivery,
+large-scale coverage or mixed-build measurements yet. Calibration remains
+one hop.
+
 ## Stream discovery replay, step 4b
 
 [Relay recovery test](../tests/Audio/unit/ba_stream_discovery_tests.erl)

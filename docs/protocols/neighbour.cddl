@@ -49,3 +49,15 @@ negotiation = {
   }
 }
 version = 1..65535
+
+; Indirect discovery uses the existing signed request:<id> value and
+; answer:<id>:0 block. The request id matches the topic. The block's
+; data decodes to protocol-result. Version rules match negotiation above.
+protocol-read = {
+  "kind" => "read",
+  "id" => tstr .size 32,
+  "read" => "protocol",
+  "protocol" => tstr .size (1..64),
+  "versions" => [1*8 version]
+}
+protocol-result = { "ok" => 0 / version }

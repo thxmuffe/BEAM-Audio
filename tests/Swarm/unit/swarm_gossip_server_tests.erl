@@ -1,5 +1,5 @@
 -module(swarm_gossip_server_tests).
--export([protocols/0]).
+-export([protocols/0,valid_read/1,read_lane/1,handle_read/3,check_reply/2]).
 -include_lib("eunit/include/eunit.hrl").
 
 topic_policy_test() ->
@@ -1678,7 +1678,7 @@ await_matching(Server,Deadline) ->
             end
     end.
 
-protocols() -> #{<<"/test/player">> => [1,3]}.
+protocols() -> #{<<"/test/player">> => [1,3],<<"/test/sensor">> => [1]}.
 
 protocol_exchange_test() ->
     with_state([<<"wire">>],fun(#{id := A}=S,{Session,InvKey,Ctx}) ->
@@ -1723,4 +1723,98 @@ protocol_timeout_test() ->
         Snapshot=swarm_group:snapshot(swarm:neighbours(swarm:current())),
         ets:delete(swarm_direct_path,A),
         ?assertEqual(lists:sort([A,B]),swarm_group:members(Snapshot))
+    end).
+
+%% An application read independent of Device and Audio.
+valid_read(#{<<"read">> := <<"temperature">>}) -> ok.
+read_lane(_) -> swarm_gossip.
+handle_read(#{<<"read">> := <<"temperature">>},_,Request) -> swarm:reply(Request,{ok,4}).
+check_reply(_,#{<<"ok">> := N}) when is_integer(N) -> {ok,N}.
+
+indirect_group_test() ->
+    {A,AK}=device(),{B,BK}=device(),{C,CK}=device(),
+    with_state([A,B,C],fun(S,{Session,InvKey,Ctx}) ->
+        Endpoint=fun(Id,Key,Peers) ->
+            Context=Ctx#{join => swarm_authentication:join(Session,Id,InvKey)},
+            S#{id := Id,private := Key,context := Context,peers := Peers}
+        end,
+        Origin=Endpoint(A,AK,[B]),Relay=Endpoint(B,BK,[A,C]),Target=Endpoint(C,CK,[B]),
+        [Link]=ets:take(swarm_direct_path,C),
+        Packet=swarm_gossip_record:sign(maps:get(context,Target),C,CK,
+            {Session,<<"session_name">>,#{<<"name">> => <<"Far">>}},now_ms()),
+        Heard=river(B,Packet,Origin),
+        _=pushed(),
+        ?assertEqual([C],swarm_gossip_heard:indirect(16)),
+        Old=[{K,application:get_env(ba_device,K)} || K <- [protocols,private_reads]],
+        application:set_env(ba_device,protocols,[?MODULE]),
+        application:set_env(ba_device,private_reads,?MODULE),
+        true=register(swarm_gossip,self()),
+        {ok,Reads}=swarm_reads:start_link(),
+        try
+            Test=self(),
+            spawn_link(fun() ->
+                Candidates=swarm_group:protocol(swarm:indirect(swarm:current()),<<"/test/sensor">>,[1,2]),
+                Frozen=swarm_group:snapshot(swarm_group:resolve(Candidates,1500)),
+                Test ! {frozen,Frozen},
+                Test ! {result,swarm_group:read(Frozen,#{<<"read">> => <<"temperature">>},1500)}
+            end),
+            States=group_trip(A,B,C,Link,{Heard,Relay,Target}),
+            receive {frozen,Snapshot} ->
+                ?assertEqual([C],swarm_group:members(Snapshot)),
+                ?assertEqual(1,swarm_group:selection(Snapshot,C))
+            after 1000 -> error(no_snapshot) end,
+            _=group_trip(A,B,C,Link,States),
+            receive {result,Result} -> ?assertEqual(#{C => {ok,4}},Result)
+            after 1000 -> error(no_temperature) end,
+            ?assertEqual(none,sent())
+        after
+            gen_server:stop(Reads),unregister(swarm_gossip),
+            [case Value of
+                undefined -> application:unset_env(ba_device,K);
+                {ok,V} -> application:set_env(ba_device,K,V)
+            end || {K,Value} <- Old]
+        end
+    end).
+
+group_trip(A,B,C,Link,{Origin,Relay,Target}) ->
+    Request=receive {'$gen_cast',{make,C,_,_}=Q} -> Q after 1000 -> error(no_probe) end,
+    Reader=cast(Request,Origin),
+    true=ets:insert(swarm_direct_path,Link),
+    Via=hop(A,B,Relay),
+    [Back]=ets:take(swarm_direct_path,A),
+    Reached=hop(B,C,Target),
+    Answered=cast(answer_block(A),Reached),
+    true=ets:insert(swarm_direct_path,Back),
+    Returning=hop(C,B,Via),
+    [Link]=ets:take(swarm_direct_path,C),
+    {hop(B,A,Reader),Returning,Answered}.
+
+indirect_dead_end_test() ->
+    {A,AK}=device(),{B,BK}=device(),{C,_}=device(),{Other,_}=device(),
+    with_state([B,Other],fun(S,{Session,InvKey,Ctx}) ->
+        Endpoint=fun(Id,K) ->
+            S#{id := Id,private := K,context := Ctx#{join => swarm_authentication:join(Session,Id,InvKey)}}
+        end,
+        swarm_gossip_heard:learn_way(C,B),
+        swarm_gossip_heard:learn_way(B,Other),
+        true=register(swarm_gossip,self()),
+        {ok,Reads}=swarm_reads:start_link(),
+        try
+            Test=self(),
+            spawn_link(fun() ->
+                Candidates=swarm_group:protocol(swarm:indirect(swarm:current()),<<"/test/sensor">>,[1]),
+                Test ! {partial,swarm_group:snapshot(swarm_group:resolve(Candidates,250))}
+            end),
+            Request=receive {'$gen_cast',{make,C,_,_}=Q} -> Q after 1000 -> error(no_probe) end,
+            _=cast(Request,Endpoint(A,AK)),
+            swarm_gossip_heard:forget_way(C),
+            _=hop(A,B,Endpoint(B,BK)),
+            receive {partial,Snapshot} ->
+                ?assertEqual([C],swarm_group:unanswered(Snapshot)),
+                ?assertEqual([],swarm_group:members(Snapshot)),
+                ?assertEqual(#{},swarm_group:read(Snapshot,#{<<"read">> => <<"temperature">>},250))
+            after 1000 -> error(no_partial) end,
+            ?assertEqual(none,udp()),
+            ?assertEqual(none,sent())
+        after gen_server:stop(Reads),unregister(swarm_gossip) end
     end).

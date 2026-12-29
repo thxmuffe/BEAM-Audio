@@ -201,7 +201,11 @@ applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Reco
                         false -> S
                     end;
                 path when Subj=/=Id, map_get(kind,Definition)=:=request ->
-                    How=case Via of routed -> routed;_ -> relayed end,
+                    How=case Record of
+                        #{value := #{<<"read">> := <<"protocol">>}} -> discovery;
+                        _ when Via=:=routed -> routed;
+                        _ -> relayed
+                    end,
                     swarm_gossip_send:forward_read(Peer,Subj,Packet,How,S),S;
                 neighbours -> remember_neighbour(Peer,Key,S);
                 _ -> S

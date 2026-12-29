@@ -8,7 +8,7 @@
          transport_stats/0,kind_stats/0]).
 -export([remember_message/2,remember_river_activity/2,trace_received/2,transport_count/3,
          count_send_error/0,count_rejected/0,measure_received/4,measure_gossip/5,kind_count/4]).
--export([learn_way/2,way/1,forget_way/1]).
+-export([learn_way/2,indirect/1,way/1,forget_way/1]).
 -ifdef(TEST).
 -export([connection/2]).
 -endif.
@@ -202,6 +202,19 @@ measure_gossip(Action,Scope,Topic,Packet,Copies) ->
 
 %% The neighbour a Device's newest river record, or answer to a read, came from:
 %% the way to it for a read (swarm_gossip_send). Shared by every gossip lane of the Session.
+%% Take a bounded sample without materialising a Session-wide graph.
+indirect(Limit) ->
+    case swarm_direct_path:connected() of
+        [] -> [];
+        Peers ->
+            Direct={const,maps:from_keys(Peers,true)},
+            Guards=[{is_map_key,'$2',Direct},{'not',{is_map_key,'$1',Direct}}],
+            case ets:select(table(),[{{{way,'$1'},'$2'},Guards,['$1']}],Limit) of
+                '$end_of_table' -> [];
+                {Ids,_} -> Ids
+            end
+    end.
+
 learn_way(Device,Peer) -> ets:insert(table(),{{way,Device},Peer}),ok.
 way(Device) ->
     case ets:lookup(table(),{way,Device}) of [{_,Peer}] -> {ok,Peer};[] -> none end.

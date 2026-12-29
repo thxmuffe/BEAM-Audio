@@ -146,6 +146,11 @@ for local and remote reads, validates application data and restricts log files.
 Plain capabilities remain public within an authorized Session. See the
 [CLI usage guide](../Apps/cli/README.md#inspect-consent-and-log-downloads).
 
+Use [indirect discovery and group reads](../../docs/SWARM.md#indirect-discovery-and-group-reads)
+to negotiate with Devices reached through neighbours and read a frozen
+group. Protocol selection is built into Swarm. The application still handles
+its own reads and permissions.
+
 `swarm:ask(devices, Options)` needs no audio handler. The label uses the
 scope's published instance ID when available, otherwise the Device ID.
 `swarm_monitor` collects peer rows and network counters. The `session_reports`

@@ -9,8 +9,6 @@
 -endif.
 -define(MINUTES,15).
 -define(MAX_MINUTES,120).
-%% So many Devices are asked at once; the rest follow as answers come.
--define(PARALLEL,16).
 -define(BUDGET_MS,60000).
 %% Bounds of the answer, so that a large Session's report stays short too.
 -define(DETAILED,16).
@@ -66,28 +64,7 @@ ask(Read,Only) ->
         _ -> {error,invalid_request}
     end.
 
-parallel(Ask,Devices) -> parallel(Ask,Devices,#{},[]).
-parallel(_,[],Running,Done) when map_size(Running)=:=0 -> lists:reverse(Done);
-parallel(Ask,[#{id := Id}=D|Rest],Running,Done) when map_size(Running)<?PARALLEL ->
-    Parent=self(),
-    {Pid,Ref}=swarm_session_scope:spawn_link_monitor(fun() ->
-        Answer=try Ask(Id) catch _:_ -> {error,unavailable} end,
-        Parent!{summary_answer,self(),Answer}
-    end),
-    parallel(Ask,Rest,Running#{Ref => {D,Pid}},Done);
-parallel(Ask,Waiting,Running,Done) ->
-    receive
-        {summary_answer,Pid,Answer} ->
-            case [{Ref,D} || {Ref,{D,P}} <- maps:to_list(Running),P=:=Pid] of
-                [{Ref,D}] ->
-                    unlink(Pid),erlang:demonitor(Ref,[flush]),
-                    parallel(Ask,Waiting,maps:remove(Ref,Running),[{D,Answer}|Done]);
-                [] -> parallel(Ask,Waiting,Running,Done)
-            end;
-        {'DOWN',Ref,process,_,_} when is_map_key(Ref,Running) ->
-            {D,_}=maps:get(Ref,Running),
-            parallel(Ask,Waiting,maps:remove(Ref,Running),[{D,{error,unavailable}}|Done])
-    end.
+parallel(Ask,Devices) -> swarm_parallel:map(fun(#{id := Id}) -> Ask(Id) end,Devices).
 
 merge(Answers,Known,From,To) ->
     Good=[{Name,Id,V} || {#{name := Name,id := Id},{ok,V}} <- Answers],

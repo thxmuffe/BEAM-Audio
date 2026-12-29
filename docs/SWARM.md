@@ -50,7 +50,41 @@ An unfiltered `snapshot(Neighbours)` uses only local state and reports `member`.
 Snapshots are ordinary Erlang values. They freeze identities, grant no rights
 and require no cleanup. Resolve again for a new round.
 
-The remaining examples describe the target API, including indirect discovery.
+## Indirect discovery and group reads
+
+```erlang
+Remote = swarm:indirect(swarm:current()),
+Sensors = swarm_group:protocol(Remote, <<"/example/temperature">>, [1]),
+Group = swarm_group:snapshot(swarm_group:resolve(Sensors, 1500)),
+Results = swarm_group:read(Group, #{<<"read">> => <<"temperature">>}, 2000).
+%% #{DeviceId => {ok, 4}, OtherId => {error, timeout}}
+```
+
+This example assumes the application registers the sensor protocol and a
+`private_reads` provider that understands the temperature read at both ends.
+Swarm handles the version question itself. The application owns the meaning,
+permissions and validation of the follow-up read.
+
+If A received a signed message from C through neighbour B, A can ask C which
+version it supports. B forwards the signed request. Only C's signed reply
+can select a version. The [wire fields](protocols/neighbour.cddl) reuse the
+[peer read](SWARM-READ.md) and its temporary return hops. A relay needs to
+understand the protocol read, but needs no sensor software.
+
+Resolution probes up to 16 indirect IDs learned via currently connected
+neighbours. It takes the first matching entries in local table order. Repeating
+a query may select the same IDs. Direct neighbours have their own selector.
+This cannot enumerate a swarm or find a silent Device without a learned route.
+A broken route or older relay can leave an ID unanswered. Discovery stops
+at a missing hop without flooding or asking Reception. Zero means refusal.
+No answer counts as support unless it selects an offered version.
+
+`read/3` returns one result per frozen member. It runs up to 16 reads at once
+with a shared time budget (1–5000 ms). Ordinary application reads retain
+their normal fallback routing and approval checks. The snapshot can outlive
+a path and does not guarantee delivery.
+
+The remaining examples describe the target API, including continuous discovery.
 
 ## One addressing model
 

@@ -1,14 +1,21 @@
 %% A live selector is scoped to one Device and swarm. A snapshot is an
 %% ordinary immutable Erlang value, with no subscription or release step.
 -module(swarm_group).
--export([protocol/3,resolve/2,snapshot/1,members/1,unanswered/1,selection/2]).
+-export([protocol/3,resolve/2,snapshot/1,members/1,unanswered/1,selection/2,read/3]).
 
-protocol({neighbours,Swarm},Name,Versions) ->
+protocol({Scope,Swarm},Name,Versions) when Scope=:=neighbours;Scope=:=indirect ->
     Vs=lists:usort(Versions),
     ok=swarm_protocol:validate_offer(Name,Vs),
-    {protocol,Swarm,Name,Vs}.
+    {protocol,Scope,Swarm,Name,Vs}.
 
-resolve({protocol,Swarm,Name,Vs},Ms) when is_integer(Ms),Ms>0,Ms=<5000 ->
+resolve({protocol,indirect,Swarm,Name,Vs},Ms) when is_integer(Ms),Ms>0,Ms=<5000 ->
+    swarm:within(Swarm,fun() ->
+        Offer=#{<<"read">> => <<"protocol">>,<<"protocol">> => Name,<<"versions">> => Vs},
+        Results=ask(swarm_gossip_heard:indirect(16),Offer,Ms),
+        Answers=maps:map(fun(_, {ok,N}) -> N;(_, {error,_}) -> unknown end,Results),
+        {resolved,Swarm,Name,Answers}
+    end);
+resolve({protocol,neighbours,Swarm,Name,Vs},Ms) when is_integer(Ms),Ms>0,Ms=<5000 ->
     swarm:within(Swarm,fun() ->
         try gen_server:call(swarm_session_scope:ref(swarm_gossip),{negotiate,Name,Vs,Ms},Ms+1000) of
             {error,_}=Error -> Error;
@@ -31,3 +38,17 @@ unanswered({snapshot,_,_,Answers}) ->
     lists:sort([P || {P,unknown} <- maps:to_list(Answers)]).
 
 selection({snapshot,_,_,Answers},Peer) -> maps:get(Peer,Answers,absent).
+
+%% Use the frozen scope and identities. Each Device still authorizes the read.
+read({snapshot,Swarm,_,_}=Snapshot,Read,Ms) when is_map(Read),is_integer(Ms),Ms>0,Ms=<5000 ->
+    swarm:within(Swarm,fun() -> ask(members(Snapshot),Read,Ms) end).
+
+ask(Ids,Read,Ms) ->
+    Deadline=erlang:monotonic_time(millisecond)+Ms,
+    Ask=fun(Id) ->
+        case Deadline-erlang:monotonic_time(millisecond) of
+            Left when Left>0 -> swarm_reads:read(Id,Read,Left);
+            _ -> {error,timeout}
+        end
+    end,
+    maps:from_list(swarm_parallel:map(Ask,Ids)).

@@ -62,10 +62,18 @@ fetch(Peer,Read,Timeout) ->
     case swarm_gossip_work:diagnostic(Read) of true -> swarm_collection_limits:run(history,Fetch);false -> Fetch() end.
 
 %% The request's payload, as a record carries it.
+valid(#{<<"read">> := <<"protocol">>,<<"protocol">> := Name,<<"versions">> := Vs}=R) when map_size(R)=:=3 ->
+    swarm_protocol:validate_offer(Name,Vs);
+valid(#{<<"read">> := <<"protocol">>}) -> error(invalid_request);
 valid(R) -> (reads()):valid_read(R).
+check_reply(#{<<"read">> := <<"protocol">>,<<"versions">> := Vs},Reply) ->
+    #{<<"ok">> := N}=Reply,
+    true=map_size(Reply)=:=1 andalso (N=:=0 orelse lists:member(N,Vs)),
+    {ok,N};
 check_reply(Read,Reply) -> (reads()):check_reply(Read,Reply).
 
 %% The gossip lane of what a read is about.
+lane(#{<<"read">> := <<"protocol">>}) -> swarm_gossip;
 lane(R) -> (reads()):read_lane(R).
 
 %% What a read asks, answers and may return belongs to the Device
@@ -77,7 +85,11 @@ reads() -> swarm_settings:component(private_reads).
 execute(Peer,#{<<"kind">> := <<"read">>,<<"id">> := Id}=Payload,_Context) ->
     Read=maps:without([<<"kind">>,<<"id">>],Payload),
     Request=swarm:reply_handle(fun(Result) -> answer(Peer,Id,Result) end),
-    _=swarm_session_scope:spawn(fun() -> (reads()):handle_read(Read,Peer,Request) end),ok.
+    _=swarm_session_scope:spawn(fun() -> handle_read(Read,Peer,Request) end),ok.
+
+handle_read(#{<<"read">> := <<"protocol">>,<<"protocol">> := Name,<<"versions">> := Vs},_,Request) ->
+    swarm:reply(Request,{ok,swarm_protocol:select(Name,Vs)});
+handle_read(Read,Peer,Request) -> (reads()):handle_read(Read,Peer,Request).
 
 %% From gossip: a block addressed to this Device.
 answered(Author,Id,N,Value) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{block,Author,Id,N,Value}).
@@ -85,12 +97,17 @@ answered(Author,Id,N,Value) -> gen_server:cast(swarm_session_scope:ref(?MODULE),
 init([]) -> {ok,#{waiting => #{}}}.
 
 handle_call({read,Peer,Read,Deadline,Token},From,#{waiting := W}=S) ->
-    Now=now_ms(),RetryAt=Now+?RETRY_MS,
+    Now=now_ms(),
+    RetryAt=case Read of
+        #{<<"read">> := <<"protocol">>} -> none;
+        _ when Now+?RETRY_MS<Deadline -> Now+?RETRY_MS;
+        _ -> none
+    end,
     case Now<Deadline of
         true ->
             R=#{from => From,peer => Peer,read => Read,deadline => Deadline,token => Token,
                 monitor => monitor(process,element(1,From)),
-                retry_at => case RetryAt<Deadline of true -> RetryAt;false -> none end,
+                retry_at => RetryAt,
                 await_path => not swarm_direct_path:connected(Peer)},
             {noreply,S#{waiting := attempt(R,W)}};
         false -> {reply,{error,timeout},S}
@@ -100,8 +117,6 @@ handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 %% Re-key timers to the new wire ID without moving either absolute deadline.
 attempt(#{peer := Peer,read := Read,deadline := Deadline,retry_at := RetryAt}=R,W) ->
     cancel_timers(R),
-    %% With no retry left, do not rely on a learned route.
-    _=case RetryAt of none -> swarm_gossip:unroute(Peer);_ -> ok end,
     Id=ask(Peer,Read),
     Timers=[erlang:send_after(RetryAt,self(),{retry,Id},[{abs,true}]) || RetryAt=/=none]++
            [erlang:send_after(Deadline,self(),{timeout,Id},[{abs,true}])],
@@ -137,7 +152,10 @@ handle_info({retry,Id},#{waiting := W}=S) ->
     case maps:take(Id,W) of
         {R,Rest} ->
             case in_time(R) of
-                true -> {noreply,S#{waiting := attempt(R#{retry_at := none},Rest)}};
+                true ->
+                    %% Only the timed fallback abandons the learned route.
+                    swarm_gossip:unroute(maps:get(peer,R)),
+                    {noreply,S#{waiting := attempt(R#{retry_at := none},Rest)}};
                 false -> handle_info({timeout,Id},S)
             end;
         error -> {noreply,S}
