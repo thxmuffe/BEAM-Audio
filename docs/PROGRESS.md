@@ -6232,3 +6232,19 @@ The connection graph page rests after each read, twice as long as a slow one too
 and keeps unchanged cards; an artificial 400-Device graph drew in the desktop browser
 pane. The screen feed to a window now rests as long as its last view took to build.
 Lost subscriptions were ruled out as the cause of a stale Device list.
+
+### The retry change measured locally — no gain at 40 Devices
+
+40 silent Devices on one Mac, Reports collected with `beamaudio report`, flooded
+copies counted per round. Three runs of each, old and new code alternating.
+
+| Copies flooded during the reports | Old | New |
+| --- | --- | --- |
+| All healthy | 21, 242, 280 | 0, 351, 79 |
+| 8 Devices frozen | 11685, 9211, 9270 | 9184, 9517, 11446 |
+
+The averages with 8 frozen are the same. The new counters show why: the floods now
+come from relays with no way to the target (`dead_end`, about 45 a run, about 200
+copies each), which replace the floods the retries used to make. Healthy Devices
+flood almost nothing either way. Not measured: how many reads were answered, or a
+larger Session.

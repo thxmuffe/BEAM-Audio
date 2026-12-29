@@ -5,8 +5,10 @@
 The [largest live Session](PROGRESS.md#largest-live-session-azure-in-two-subscriptions--2026-12-29),
 about 330 Devices, sets the order. Work from the top, one change at a time.
 
-1. **Unanswered reads flooded the Session.** Changed on 30 December; the next large
-   run shows in `gossip_kinds.relay` whether floods are gone and what starts the rest.
+1. **Reads that cannot be routed are flooded.** The retry change of 30 December made
+   [no measurable difference](PROGRESS.md#the-retry-change-measured-locally--no-gain-at-40-devices)
+   with 40 local Devices: the floods moved to relays that have no way to the target.
+   Decide what a relay does there, and measure how many reads are answered.
 2. **A large report says nothing about most Devices** (80 of 353). Get a little from
    every Device before much from a few.
 3. **Automatic response time fell to 200 ms**, which did not play. Not reproduced or
