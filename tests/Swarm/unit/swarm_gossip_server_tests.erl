@@ -1818,3 +1818,18 @@ indirect_dead_end_test() ->
             ?assertEqual(none,sent())
         after gen_server:stop(Reads),unregister(swarm_gossip) end
     end).
+
+spare_sample_wire_test() ->
+    with_session(fun(#{id := Id}=S,{Session,InvKey,Ctx}) ->
+        {Peer,Key,Context}=signer(Session,InvKey,Ctx),
+        Agent=ets:lookup_element(swarm_direct_path,<<"B">>,2),
+        true=ets:insert(swarm_direct_path,[{Id,Agent},{{neighbour,Id},true}]),
+        Ids=[swarm_hex:random(32) || _ <- lists:seq(1,5)],
+        Sender=S#{id := Peer,private := Key,context := Context,peers := [Id]},
+        _=cast({spares,Id,Ids},Sender),
+        Received=hop(Peer,<<"B">>,S),
+        ?assertEqual({spares,Peer,Ids},session_event()),
+        ?assertEqual(#{},maps:get(records,Received)),
+        ?assertEqual(none,udp()),
+        ?assertEqual(none,sent())
+    end).

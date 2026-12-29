@@ -24,6 +24,7 @@ deliver(#{author := A,topic := <<"device">>,value := #{<<"name">> := Name}}) ->
 deliver(#{author := A,topic := <<"here">>,value := false}) ->
     case swarm_session_scope:whereis(swarm_session) of undefined -> ok;P -> P ! {departed,A} end;
 deliver(#{topic := <<"ban">>}) -> ok;
+deliver(#{author := A,topic := <<"spares">>,value := Ids}) -> session({spares,A,Ids});
 deliver(#{author := A,topic := <<"neighbour">>,value := #{<<"join">> := Join,<<"decision">> := Decision}}) ->
     session({neighbour,A,Join,swarm_gossip_record:decision(Decision)});
 %% The part that keeps the promise answers "not kept".

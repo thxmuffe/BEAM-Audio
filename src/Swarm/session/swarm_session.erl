@@ -192,6 +192,13 @@ on_cast({introduction,Peer,Search},#{state := authorized}=S) ->
     {noreply,swarm_neighbours:introduction(Peer,Search,S)};
 on_cast({neighbour_callback,Peer,Search,Value},#{state := authorized}=S) ->
     {noreply,swarm_neighbours:callback(Peer,Search,Value,S)};
+on_cast({spares,Peer,Ids},#{state := authorized,spares := _,active := Active}=S) when is_map_key(Peer,Active) ->
+    Blocked=fun swarm_exclusions:blocked/1,
+    case swarm_direct_path:connected(Peer) andalso not Blocked(Peer) of
+        true -> {noreply,swarm_spares:learn(Ids,erlang:monotonic_time(millisecond),Blocked,S)};
+        false -> {noreply,S}
+    end;
+on_cast({spares,_,_},S) -> {noreply,S};
 on_cast({neighbour,Peer,Join,Decision},#{state := authorized}=S) ->
     {noreply,swarm_neighbours:neighbour(Peer,Join,Decision,S)};
 on_cast(Request,S) ->

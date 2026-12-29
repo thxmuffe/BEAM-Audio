@@ -8,7 +8,7 @@
 %% Reads of the records held (swarm_gossip_table).
 -export([values/1,records/1,newest/2,about/2,banned/0,banned/1]).
 %% From membership: the Session, neighbours, searches and paths.
--export([replay/1,replay_lane/1,view/1,introduce/2,pass_on/4,neighbour/3,path/3,path_closed/1]).
+-export([replay/1,replay_lane/1,view/1,introduce/2,pass_on/4,spares/2,neighbour/3,path/3,path_closed/1]).
 -export([start_link/0]).
 start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),swarm_gossip_server,[],[]).
 
@@ -82,6 +82,8 @@ replay_lane(Lane) -> cast({replay_lane,Lane}).
 introduce(Peer,Search) -> cast({introduce,Peer,Search}).
 %% An open request its owner has dealt with goes on, unless it is handled now.
 pass_on(From,Device,Topic,Rev) -> cast({pass_on,From,Device,Topic,Rev}).
+spares(Peer,Ids) -> cast({spares,Peer,Ids}).
+
 -spec neighbour(binary(),binary(),swarm_gossip_record:decision()) -> ok.
 neighbour(Peer,Join,Decision) -> cast({neighbour,Peer,Join,Decision}).
 path(Peer,Value,Search) -> cast({path,Peer,Value,Search}).

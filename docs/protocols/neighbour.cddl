@@ -29,7 +29,18 @@ departure = {
 }
 
 protected-header = { 1 => -8 }
-payload = neighbour / departure / negotiation
+payload = neighbour / departure / negotiation / spare-sample
+
+; Experimental, addressed to one neighbour. Distinct uppercase hex Device IDs.
+; Five-second record lifetime. No forwarding, retention or acknowledgement.
+spare-sample = {
+  "author" => bstr .size 32,
+  "join" => bstr .size 64,
+  "revision" => 1..18446744073709551615,
+  "subject" => bstr .size 32,
+  "topic" => "spares",
+  "value" => [1*5 (tstr .size 64)]
+}
 
 ; Direct neighbour frame only. Echo id and protocol in the answer.
 ; id is 16 random bytes as uppercase hex. Protocol names are slash-prefixed

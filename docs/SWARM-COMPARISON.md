@@ -135,7 +135,7 @@ The second reproduced a 26,040 ms join. Relative to the start of its search
 | 25,029 ms | Second search started. Reception supplied eight contacts a millisecond later. |
 | 26,031–26,032 ms | First contact replied `full`. Another candidate accepted and became the fourth neighbour. |
 
-The policy makes one lookup per search and cycles its named contacts.
+The traced policy made one lookup per search and cycled its named contacts.
 A `full` reply releases the request slot but does not refresh the list.
 The failed-contact fix addresses unreachable peers. A full peer is reachable.
 A policy replay confirmed immediate retry after expiry with zero neighbours
@@ -148,6 +148,63 @@ received incoming admissions during backoff or retried immediately from
 zero. Original snapshots lack direction and search events, so the exact
 path cannot be recovered.
 
-Next experiment: when candidates are exhausted, try a bounded refresh of
-distinct contacts before cycling through full peers. Keep the existing
-deadline as a ceiling. Compare lookup cost, repeat probes and time to target.
+### Bounded contact refresh
+
+After exhausting a list with at least one probe, Swarm can now make one
+additional Reception lookup. The same search ID, deadline and pending
+requests survive. Previously untried contacts go first. If Reception is
+unavailable or supplies nothing new, the search can reuse known peers.
+
+The single-loss replay still used one lookup and one probe in all eight
+cases. The new full-contact replay verified that a second lookup supplied
+an untried candidate and admission completed under the original search ID.
+Tests also covered expiry during refresh and fallback without a third lookup.
+
+One isolated repeat used the same silent 100-Device fixture plus Monitor,
+target four. All 101 reported. At the joined observation 100 had reached four.
+At settlement all 101 had. CLI stages took 3.4, 9.0, 5.4 and 2.5 seconds.
+
+| Settled snapshot | Corrected ordering | With refresh |
+|---|---:|---:|
+| Two neighbours p50 / p95 / p99, ms | 22 / 2,041 / 4,022 | 24 / 1,063 / 4,117 |
+| Four neighbours p50 / p95 / p99, ms | 150 / 5,034 / 25,031 | 200 / 3,031 / 7,016 |
+| Four neighbours max, ms | 25,054 | 14,028 |
+| Gossip envelopes sent | 25,833 | 16,617 |
+| Gossip bytes sent | 13,274,088 | 7,635,669 |
+| Send errors | 565 | 557 |
+
+No Device took 20 seconds to reach four. Earlier unmodified traces also
+varied widely, so one run cannot establish a lasting improvement. The load
+fixture does not count Reception lookups or identify which Devices refreshed.
+Gossip totals cover different observation windows. Measure lookup cost and
+repeat probes in paired runs before drawing conclusions about spare exchange.
+
+## 5b experimental spare exchange
+
+The control keeps the bounded Reception refresh from 5a. The experiment
+adds [swarm_spares](../src/Swarm/session/swarm_spares.erl) to the same Session
+owner. Enable it at startup with the runtime setting `spare_exchange => true`
+or the [load fixture switch](../tests/Swarm/control/README.md#spare-exchange).
+Use the same setting throughout the test swarm. An enabled sender does not
+negotiate support. Disabled receivers discard incoming samples and send none.
+
+* Each enabled Device independently picks a random connected neighbour after
+  1–5,000 ms and every 10–15 s thereafter. It sends at most five IDs in a
+  signed, addressed [sample](protocols/neighbour.cddl). Up to three come from
+  other connected neighbours. Spares fill any remaining places. No reply is
+  requested. This is a one-hop push variant inspired by HyParView, without
+  the paper's random-walk shuffle.
+* Only an admitted, connected neighbour can supply hints. Ignore self,
+  active peers and blocked IDs. Keep up to 30 unique IDs in memory for
+  two minutes from their last mention. Repeated mentions can renew a stale
+  hint. A hint conveys no rights or evidence of liveness.
+* The first search is unchanged. Subsequent searches sample up to two
+  unexpired spares outside the failed-contact cooldown. The ordinary probe
+  checks exclusions again and consumes the hint. A usable link still needs
+  admission. If the target remains unmet, proceed to Reception within the
+  original deadline. ICE signalling may use Reception even when a lookup
+  was avoided. Trying stale contacts can add delay.
+* `neighbour_search.spares` reports stored entries when enabled. The
+  `spares` gossip counter counts received records. For 5c, measure actual
+  lookups, signalling, admissions via spares and failed probes separately.
+  Allow both groups the same warm-up before removing Devices.

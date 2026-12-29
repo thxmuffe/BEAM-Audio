@@ -290,3 +290,17 @@ current policy in memory and needs no services. The Python summary uses
 nearest-rank percentiles across reported attempts, counts missing timings
 through sample sizes and emits no Device IDs. Compare the same observation
 phase and target. See [measurements and limitations](../../../docs/SWARM-COMPARISON.md).
+
+### Spare exchange
+
+After `rebar3 compile`, add `--spare-exchange` to the silent baseline command
+to enable the experiment for the Monitor and all its Devices. Omit the flag
+for the control. For a small local check run
+
+```sh
+python3 tests/Swarm/control/session-load.py --devices 16 --beamvm shared --no-audio --loopback-ice --spare-exchange
+```
+
+Look for `graph.stats.gossip_kinds.spares.received` in the settled JSON.
+The pair gives sample count and signed record bytes. The fixture checks
+joining and settlement. It does not force a neighbour loss.

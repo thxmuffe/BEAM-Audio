@@ -53,11 +53,13 @@ native audio and OTP supervision order as the baseline.
      Discovery samples at most 16 candidates. Verify live multi-member delivery
      and coverage before extending calibration beyond one hop.
 5. **[Compare alternatives](SWARM-COMPARISON.md).**
-   - **5a. Control repeated.** Fixed negative-clock contact ordering.
-     Reproduced search expiry and backoff. Evaluate bounded contact refresh
-     after exhausting the list. Normal-target recovery remains open.
-   - **5b–c.** Try HyParView-style spare exchange and compare recovery and
-     Reception traffic, including 1,000 → 10 → 1,000.
+   - **5a. Control updated.** Fixed negative-clock contact ordering, traced
+     expiry and backoff, then added one bounded contact refresh. Repeated
+     the four-neighbour baseline. Normal-target recovery remains open.
+   - **5b. Implemented experimentally.** [Spare exchange](SWARM-COMPARISON.md#5b-experimental-spare-exchange)
+     is opt-in. The bounded Reception refresh remains the default.
+   - **5c. Next.** Compare recovery and Reception traffic with and without
+     spare exchange, including 1,000 → 10 → 1,000.
    - **5d–e.** Prototype Iroh control links and compare with ExICE.
    - **5f.** Compare iroh-gossip with current broadcast and repair.
    - **5g.** Audit topic audiences, retention and greeting costs.

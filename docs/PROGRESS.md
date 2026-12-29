@@ -1,5 +1,25 @@
 # Current implementation and validation
 
+## Experimental spare exchange, step 5b
+
+The default policy remains the control. [Opt-in peer sampling](SWARM-COMPARISON.md#5b-experimental-spare-exchange)
+uses the existing Session owner and signed neighbour frames. Core compiled.
+105 focused tests passed and the dependency check found zero upward calls.
+Replay showed successful admission via a spare without a contact lookup and
+fallback after two failed probes. A local silent run with 16 Devices and a
+Monitor settled with 17/17 reporting. It recorded 17 received samples
+(8,450 signed record bytes). That verifies traffic. Live replacement,
+lookup savings, churn and comparative performance remain for 5c.
+
+## Bounded Reception refresh
+
+A search can ask Reception once more after exhausting its contacts. The
+20 s deadline and retry delays are unchanged. Core compiled, 17 focused
+tests passed and the single-loss replay remained at one lookup per case.
+The [silent baseline](SWARM-COMPARISON.md#bounded-contact-refresh) passed
+with 101/101 at target, p99 7,016 ms and max 14,028 ms. Live refresh
+frequency and extra Reception cost remain unmeasured.
+
 ## Search expiry investigation
 
 Two isolated silent repeats passed. [A traced 26 s join](SWARM-COMPARISON.md#tracing-the-slow-joins)

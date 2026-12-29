@@ -133,6 +133,7 @@ receive_record(neighbour,neighbours,Peer,_,#{author := Peer,subject := Id,value 
 receive_record(_,_,_,_,_,#{kind := protocol},S) -> rejected(S);
 receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Id}=Record,Definition,#{id := Id}=S) ->
     receive_local(Peer,Packet,Record,Definition,undefined,S);
+receive_record(_,_,_,_,_,#{kind := spares},S) -> rejected(S);
 receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Peer}=Record,Definition,S) ->
     case swarm_direct_path:connected(Peer) of
         true -> receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));

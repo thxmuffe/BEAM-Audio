@@ -58,13 +58,14 @@ def gossip_checks(graph, expected, max_sent=None, max_received=None):
     return checks
 
 
-def write_local_settings(path, sntp_port, loopback=False):
+def write_local_settings(path, sntp_port, loopback=False, spare_exchange=False):
     # Use the normal settings path; BA_TEST_SNTP_PORT is understood by the
     # integration probe, not the public CLI's Device launcher.
     settings = (HERE / "session-load.config").read_text()
     runtime = 'broadcast_capture_source => <<"synth">>'
     assert settings.count(runtime) == 1
-    path.write_text(settings.replace(runtime, runtime + (",direct_stun_urls => []" if loopback else "") +
+    exchange = ",spare_exchange => true" if spare_exchange else ""
+    path.write_text(settings.replace(runtime, runtime + exchange + (",direct_stun_urls => []" if loopback else "") +
                     f',clock_reference => {{ntp,"127.0.0.1",{sntp_port}}}'))
 
 
@@ -155,6 +156,7 @@ def main():
     parser.add_argument("--audio", action=argparse.BooleanOptionalAction, help="on-air steps (default: separate VMs up to 100 Devices)")
     parser.add_argument("--change-publisher", action="store_true",
                         help="a second Device goes on air, then the first goes off air; the playing check follows each change")
+    parser.add_argument("--spare-exchange", action="store_true", help="experimental peer sampling during repair")
     parser.add_argument("--loopback-ice", action="store_true", help="use real UDP on loopback; bypass interface discovery and public STUN")
     parser.add_argument("--max-gossip-sent", type=int, help="cap total sent gossip envelopes across all Devices, since startup")
     parser.add_argument("--max-gossip-received", type=int, help="cap total received gossip envelopes across all Devices, since startup")
@@ -209,7 +211,7 @@ def main():
     ports = json.loads((home / "services.json").read_text())
     url = f"ws://127.0.0.1:{port}/reception"
     settings = home / "session-load.config"
-    write_local_settings(settings, ports["sntp_port"], args.loopback_ice)
+    write_local_settings(settings, ports["sntp_port"], args.loopback_ice, args.spare_exchange)
     env.update(BA_DEFAULT_SETTINGS=str(settings),
                **({"BA_TEST_LOOPBACK_ICE": "1", "BA_LOCAL_IP": "127.0.0.1"} if args.loopback_ice else {}))
     print(f"Runtime home (files retained for inspection): {home}", flush=True)

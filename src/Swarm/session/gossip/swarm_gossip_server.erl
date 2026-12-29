@@ -200,6 +200,12 @@ handle_cast_now({pass_on,From,Device,Topic,Rev},#{records := Records}=S) ->
         _ -> ok
     end,
     {noreply,S};
+handle_cast_now({spares,Peer,Ids},#{context := C,peers := Peers}=S) when C=/=undefined ->
+    case lists:member(Peer,Peers) of
+        true -> _=send_neighbour(Peer,<<"spares">>,Ids,S);
+        false -> ok
+    end,
+    {noreply,S};
 handle_cast_now({neighbour,Peer,Join,Decision},S) ->
     _=send_neighbour(Peer,<<"neighbour">>,#{<<"join">> => Join,<<"decision">> => atom_to_binary(Decision)},S),
     {noreply,S};
