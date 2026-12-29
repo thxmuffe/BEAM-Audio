@@ -153,3 +153,43 @@ retry_delay_test() ->
     Alone=S#{active := #{},startup := Start#{tried := [gone]}},
     ?assertMatch({#{retry_ms := 40000},{retry,0}},swarm_neighbour_policy:finish(20000,[],Alone)),
     ?assertMatch({_,stop},swarm_neighbour_policy:finish(20000,[],S#{target := 1})).
+
+%% ---- The outside link (swarm_outside_link) ---------------------------------------------
+outside_link_is_sought_only_with_enough_neighbours_and_room_test() ->
+    A=binary:copy(<<"A">>,64),
+    Asks=fun(S0) ->
+        #{outside := #{timer := Ref}}=S=swarm_outside_link:arm(S0),
+        %% Asking keeps the timer's reference for the answer; otherwise it checks later.
+        #{outside := #{timer := After}}=swarm_outside_link:look(Ref,S),
+        After=:=Ref
+    end,
+    S=(fixture(A))#{receptions := #{<<"unused">> => true}},
+    ?assert(Asks(S)),
+    ?assertNot(Asks(S#{receptions := #{}})),
+    ?assertNot(Asks(S#{target := 2})),
+    ?assertNot(Asks(S#{startup := waiting})),
+    ?assertNot(Asks(S#{active := #{A => true,<<"B">> => true}})),
+    Have=maps:get(outside,S),
+    ?assertNot(Asks(S#{outside := Have#{peer := A}})),
+    ?assert(Asks(S#{outside := Have#{peer := <<"lost">>}})).
+
+outside_link_tries_each_new_contact_and_keeps_the_one_that_accepts_test() ->
+    [A,B,C]=[binary:copy(P,64) || P <- [<<"A">>,<<"B">>,<<"C">>]],
+    #{outside := #{timer := Ref}}=S=swarm_outside_link:arm(fixture(A)),
+    First=swarm_outside_link:contacts(Ref,{ok,[A,B,B,C]},S),
+    #{outside := #{trying := {B,One,[C]}}}=First,
+    ?assertEqual(First,swarm_outside_link:contacts(make_ref(),{ok,[C]},First)),
+    ?assertEqual(none,swarm_outside_link:reply(B,<<"other">>,accepted,First)),
+    {done,Second}=swarm_outside_link:reply(B,One,full,First),
+    #{outside := #{trying := {C,Two,[]}}}=Second,
+    ?assertEqual(Second,swarm_outside_link:next(One,Second)),
+    {accept,#{outside := Kept}}=swarm_outside_link:reply(C,Two,accepted,Second),
+    ?assertMatch(#{peer := C},Kept),?assertNot(is_map_key(trying,Kept)),
+    %% A contact that asked us first counts too.
+    #{outside := Own}=swarm_outside_link:next(Two,Second#{active := #{A => true,C => true}}),
+    ?assertMatch(#{peer := C},Own),
+    %% Nobody left: ask less often, until Reception comes back.
+    #{outside := #{wait := Later}}=None=swarm_outside_link:next(Two,Second),
+    ?assertEqual(2*maps:get(wait,swarm_outside_link:initial()),Later),
+    #{outside := Again}=swarm_outside_link:renew(None),
+    ?assertMatch(#{peer := undefined,wait := 10000},Again).

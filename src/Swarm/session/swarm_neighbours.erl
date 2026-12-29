@@ -13,7 +13,7 @@ default_target() -> 7.
 target() -> ?POLICY:target(swarm_settings:app(neighbour_target,default_target())).
 
 initial() ->
-    S=?POLICY:initial(target()),
+    S=(?POLICY:initial(target()))#{outside => swarm_outside_link:initial()},
     case swarm_settings:app(spare_exchange,false) of
         true -> swarm_spares:enable(S);
         _ -> S
@@ -39,13 +39,17 @@ callback(_,_,_,S) -> S.
 
 info(exchange_spares,#{spares := _,state := authorized}=S) ->
     {noreply,swarm_spares:tick(S)};
-info(path_ready,#{startup := waiting}=S) -> {noreply,search(S)};
+info(path_ready,#{startup := waiting}=S) -> {noreply,search(swarm_outside_link:arm(S))};
 info(path_ready,S) ->
     %% A transport worker restart lost every path and invalidated the search.
     {noreply,search(refresh(S#{active := #{}}))};
 info({reception_event,URL,connected},#{receptions := Receptions}=S) ->
     %% After an outage nothing is known to have failed.
-    Next=S#{receptions := Receptions#{URL => true},failed => #{}},
+    Back=S#{receptions := Receptions#{URL => true},failed => #{}},
+    Next=case S of
+        #{searched := true} when map_size(Receptions)=:=0 -> swarm_outside_link:renew(Back);
+        _ -> Back
+    end,
     {noreply,case Next of
         #{startup := done,active := Active,target := Target} when map_size(Active)<Target -> search(Next);
         _ -> advance(Next)
@@ -63,7 +67,10 @@ info({search_tick,Search},#{startup := #{join := Search,requested := Requested,u
     Next=advance(offer_neighbours(S)),
     [schedule_tick(Search) || is_map(maps:get(startup,Next))],
     {noreply,Next};
-info({path_up,Peer},S) -> {noreply,refresh(path_up(Peer,S))};
+info({look_outside,Ref},S) -> {noreply,swarm_outside_link:look(Ref,S)};
+info({outside_contacts,Ref,Result},S) -> {noreply,swarm_outside_link:contacts(Ref,Result,S)};
+info({outside_unanswered,Search},S) -> {noreply,swarm_outside_link:next(Search,S)};
+info({path_up,Peer},S) -> {noreply,refresh(path_up(Peer,swarm_outside_link:path_up(Peer,S)))};
 %% This path was already accepted before its ICE restart. It counts again
 %% only now that transport works; replacements may have filled the capacity.
 info({path_restored,Peer},S) ->
@@ -155,7 +162,15 @@ neighbour(Peer,Join,request,S) ->
         false -> S
     end;
 neighbour(Peer,Join,Decision,S) ->
-    admission(Peer,?POLICY:reply(Peer,Join,Decision,now_ms(),fun swarm_direct_path:connected/1,S)).
+    case swarm_outside_link:reply(Peer,Join,Decision,S) of
+        {accept,Next} ->
+            case swarm_direct_path:connected(Peer) andalso available(Peer,Next) of
+                true -> accept_neighbour(Peer,Next);
+                false -> swarm_direct_path:close(Peer),Next
+            end;
+        {done,Next} -> Next;
+        none -> admission(Peer,?POLICY:reply(Peer,Join,Decision,now_ms(),fun swarm_direct_path:connected/1,S))
+    end.
 
 available(Peer,S) ->
     not swarm_exclusions:blocked(Peer) andalso ?POLICY:available(Peer,S).
@@ -198,7 +213,7 @@ discovery_status(_) -> searching.
 %% Connection count and the current search are different observations.
 %% Expose the owner's real phase; "connected" alone never means search ended.
 search_status(#{active := Active,target := Target,startup := Startup}=S) ->
-    Counts=#{target => Target,accepted => map_size(Active)},
+    Counts=#{target => Target,accepted => map_size(Active),outside => swarm_outside_link:peer(S)},
     Base=case S of
         #{spares := Spare} -> Counts#{spares => length(Spare)};
         _ -> Counts
