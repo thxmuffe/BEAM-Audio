@@ -1288,6 +1288,11 @@ per-history `reads`, including receipt times, errors, requested cursors and page
 metadata from the latest attempt and last successful read. Receipt times describe
 the collector, not the age of the Device's underlying measurements.
 
+With `--ui`, the first visit to each Device reads only its latest few seconds of
+levels, and Devices not heard from go first. In a large Session every Device
+appears within a few minutes; streams, joins and earlier levels follow on later
+rounds.
+
 The coverage table and JSON `continuity` also retain history resets, stream
 sequence gaps and retention boundaries across later successful reads. A reset
 rewinds the next request to the report range. Replayed level samples are

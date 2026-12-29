@@ -181,14 +181,17 @@ class Device:
     def read(self, via, end, limit=120, *, live=False):
         """Return what was read; the caller adds it, so a page never shows half of it."""
         since, found = dict(self.since), {}
-        for kind in ("levels", "streams", "joins"):
+        # A large Session takes long to go round, so the first visit is one short read
+        # of the latest levels: something about everyone before much about a few.
+        quick = live and not self.reads
+        for kind in ("levels",) if quick else ("levels", "streams", "joins"):
             if STOP.is_set() or self.next_read.get(kind, 0) > time.monotonic():
                 continue
             began = time.monotonic()
             # Alternate a fresh page with bounded catch-up work. A preview never
             # advances the historical cursor across the intervening gap.
             last = self.reads.get(kind, {}).get("collection", {})
-            preview = live and not last.get("preview") and (
+            preview = quick or live and not last.get("preview") and (
                 kind == "levels" and self.level_from < end - 8000 or
                 kind == "streams" and self.stream_batch is not None and last.get("resumed"))
             if kind == "levels":
@@ -528,8 +531,9 @@ def serve(found, port, lock):
 
 def start_read(pool, read, devices, origin, now):
     """Called under the collector lock. Never submit work behind occupied workers."""
+    # A Device never heard from goes before any that owes only more of its history.
     ready = sorted((d for d in devices if not d.busy and d.retry_at <= now),
-                   key=lambda d: d.retry_at)
+                   key=lambda d: (bool(d.reads), d.retry_at))
     if sum(d.busy for d in devices) >= MAX_DEVICE_READS or not ready:
         return False
     device = ready[0]

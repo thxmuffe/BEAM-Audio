@@ -6224,3 +6224,6 @@ Changed afterwards: the second try of a read goes through another neighbour, and
 floods are counted by cause ([routing notes](SWARM-ROUTING.md#known-routes-29-december-2026)).
 868 unit tests and the dependency check pass. Not measured with many Devices yet;
 the next large run shows it in the report's `gossip_kinds`.
+
+Also changed: `report --ui` reads a little from every Device before more from any
+(80 of 353 had answered). 39 report tests pass; not timed against a large Session.

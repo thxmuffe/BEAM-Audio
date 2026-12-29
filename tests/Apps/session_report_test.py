@@ -29,6 +29,7 @@ class DeviceTest(unittest.TestCase):
 
     def test_live_preview_then_bounded_resume(self):
         d = self.device
+        d.reads = {"joins": {}}  # visited before, so every due history is read
         def visit(level_page, stream_page):
             d.next_read = {"joins": float("inf")}
             replies = [(json.dumps(page[0][0]), None) for page in (level_page, stream_page)]
@@ -353,6 +354,24 @@ class CollectionSchedulingTest(unittest.TestCase):
         report.start_read(pool, read, devices, "Inspector", 100)
         self.assertEqual(pool.submit.call_count, report.MAX_DEVICE_READS + 1)
         self.assertTrue(devices[3].busy)
+
+    def test_every_device_is_read_once_before_any_is_read_again(self):
+        d = report.Device("A", "S", 0)
+        asked = []
+
+        def cli(*args, **_):
+            asked.append(args)
+            return json.dumps(levels(1000)[0][0]), None
+        with patch.object(report, "cli", cli):
+            d.add(d.read("Inspector", 100_000, live=True))
+        self.assertEqual([a[1] for a in asked], ["levels"])
+        self.assertIn(92_000, asked[0])
+        self.assertEqual((d.level_from, d.retry_at), (0, 0))
+        other = report.Device("B", "S", 0)
+        pool = Mock()
+        report.start_read(pool, Mock(), [d, other], "Inspector", 100)
+        self.assertTrue(other.busy)
+        self.assertFalse(d.busy)
 
     def test_retry_backoff_is_per_history_and_capped(self):
         d = report.Device("A", "S", 0)
