@@ -307,6 +307,8 @@ on_info({ba_audio_engine,Engine,#{event := <<"duplicate_observations">>,observat
     end;
 on_info({ba_audio_engine,Engine,#{event := <<"input_stalled">>}=Event},S) ->
     {noreply,ba_stream_routing:check_stall(Engine,Event,S)};
+on_info({verify_switch,Engine,Ssrc,Conn,Tries},S) ->
+    {noreply,ba_stream_routing:verify_switch(Engine,Ssrc,Conn,Tries,S)};
 on_info({recheck_stall,Engine,Event},S) ->
     {noreply,ba_stream_routing:check_stall(Engine,Event,S)};
 on_info({ba_audio_engine,Engine,#{event := <<"input_source">>,ssrc := Ssrc,conn := Conn}},S) ->

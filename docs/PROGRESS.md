@@ -6149,3 +6149,22 @@ Core compiled and 12 focused EUnit tests passed, including simulated ages,
 reply recovery, duplicate ratings, route observations, read fallback and
 provider ordering. These initial thresholds have not been tuned against
 live playback, sustained overload or a large swarm.
+
+## Overload tolerance with audio playing — 2026-12-29
+
+16 local Devices, one VM and audio engine each, loopback links, silent output, neighbour
+target 4, Response time 1500 ms, one broadcaster. One run of each.
+
+- **Baseline, 30 s:** no missing audio.
+- **4 Devices slowed for 45 s** (processes stopped 0.7 s of every second): the other 11
+  listeners missed nothing. Listeners changed the playing provider 70 times.
+- **The same 4 stopped for 30 s:** two listeners whose two providers were both stopped
+  missed 7.6 s and 9.3 s, one missed 1.6 s, and eight missed 32 ms. **So the goal of no
+  gap is not met.** The two swapped between their silent providers about every 2 s and
+  had a new one only after about 8.5 s. Probably only loss of the link replaces a
+  provider; not confirmed.
+- **2 Devices flooding chat for 30 s** (4047 messages of 1.5 kB): no listener missed
+  audio and every read was answered.
+
+Not tried: a Device that is busy rather than stopped, other floods than chat, separate
+computers, real networks, a larger Session.

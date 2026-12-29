@@ -11,7 +11,7 @@
 -module(ba_stream_routing).
 -export([inputs/4,track/5,track/6,remove/2,observe/2,probe/1,reset/1,received_flow/4,received_observation/4]).
 
--export([check_stall/3,stall_reply/2]).
+-export([check_stall/3,stall_reply/2,verify_switch/5]).
 -ifdef(TEST).
 -export([stall_decision/2]).
 -endif.
@@ -25,6 +25,10 @@
 
 -define(NS_PER_MS,1000000).
 -define(MAX_SHARED_WAIT_MS,100).
+%% A route switched to should deliver within a round trip.
+-define(VERIFY_MS,300).
+-define(SILENT_MS,200).
+-define(VERIFY_TRIES,6).
 -define(SHARED_DEADLINE_PERCENT,80).
 
 observe(Rows,S) -> update_feeds(fun(F,At) -> ba_stream_route:observe(Rows,At,F) end,S).
@@ -76,11 +80,10 @@ check_stall(_,_,S) -> S.
 
 stall_reply(Message,#{stall_checks := Checks}=S) ->
     case gen_server:check_response(Message,Checks,true) of
+        {Reply,{verify,Engine,Ssrc,Conn,Tries},Rest} ->
+            verified(Reply,Engine,Ssrc,Conn,Tries,checked(Rest,S));
         {Reply,{Engine,Event},Rest} ->
-            Next=case gen_server:reqids_size(Rest) of
-                0 -> maps:remove(stall_checks,S);
-                _ -> S#{stall_checks := Rest}
-            end,
+            Next=checked(Rest,S),
             case {ba_stream_payload:engine(),Reply} of
                 {Engine,{reply,{ok,Snapshot}}} ->
                     {Decision,Why,Values}=evaluate_stall(Event,Snapshot),
@@ -93,6 +96,12 @@ stall_reply(Message,#{stall_checks := Checks}=S) ->
                 _ -> ba_stream_history:event(keep,progress_unavailable,maps:with([ssrc,conn],Event)),Next
             end;
         _ -> S
+    end.
+
+checked(Rest,S) ->
+    case gen_server:reqids_size(Rest) of
+        0 -> maps:remove(stall_checks,S);
+        _ -> S#{stall_checks := Rest}
     end.
 
 %% 2. Discard a stale report if the primary advanced, changed or closed.
@@ -146,7 +155,7 @@ apply_decision(keep,_,_,S) -> count_decision(kept,S);
 apply_decision({wait,Ms},Engine,Event,S) ->
     erlang:send_after(Ms,self(),{recheck_stall,Engine,Event}),
     count_decision(deferred,S);
-apply_decision(switch,_,#{ssrc := Ssrc,conn := Conn},S) ->
+apply_decision(switch,Engine,#{ssrc := Ssrc,conn := Conn},S) ->
     Key={stream,Ssrc},Feeds=maps:get(feeds,S,#{}),
     case maps:find(Key,Feeds) of
         {ok,Feed} ->
@@ -157,9 +166,61 @@ apply_decision(switch,_,#{ssrc := Ssrc,conn := Conn},S) ->
                         next_conn => maps:get(primary,Next)}),
                     upstreams(Ssrc,Next),
                     send_feed_actions(Actions,Next),
+                    verify_later(Engine,Ssrc,maps:get(primary,Next),?VERIFY_TRIES),
                     count_decision(switched,S#{feeds := Feeds#{Key := Next}})
             end;
         error -> S
+    end.
+
+%% 5. A switch recovers only if the new route delivers. Silence there too
+%%    means both providers are gone: replace one now, instead of swapping
+%%    between them until a connection is declared lost.
+verify_later(Engine,Ssrc,Conn,Tries) ->
+    erlang:send_after(?VERIFY_MS,self(),{verify_switch,Engine,Ssrc,Conn,Tries}).
+
+verify_switch(Engine,Ssrc,Conn,Tries,S) ->
+    case {ba_stream_payload:engine(),maps:get({stream,Ssrc},maps:get(feeds,S,#{}),undefined)} of
+        {Engine,#{mode := standby,primary := Conn}} when is_pid(Engine) ->
+            Checks=maps:get(stall_checks,S,gen_server:reqids_new()),
+            Request=ba_stream_payload:primary_progress(Engine),
+            S#{stall_checks => gen_server:reqids_add(Request,{verify,Engine,Ssrc,Conn,Tries},Checks)};
+        _ -> S
+    end.
+
+verified({reply,{ok,#{host_ns := Now,primaries := Rows}}},Engine,Ssrc,Conn,Tries,S) ->
+    Silent=[At || #{ssrc := I,conn := C,primary_progress_ns := At} <- Rows,I=:=Ssrc,C=:=Conn,
+                  Now-At>=?SILENT_MS*?NS_PER_MS],
+    case {Silent,ba_stream_payload:engine()} of
+        {[_|_],Engine} -> replace_silent(Engine,Ssrc,Conn,Tries,S);
+        _ -> S
+    end;
+verified(_,_,_,_,_,S) -> S.
+
+replace_silent(Engine,Ssrc,Conn,Tries,#{subscriptions := Subs}=S) ->
+    Key={stream,Ssrc},
+    case maps:get(Key,maps:get(feeds,S,#{}),undefined) of
+        #{primary := Conn,inputs := #{Conn := {Peer,_,_}}=Inputs,held := Held}=Feed when map_size(Held)>0 ->
+            [Old|_]=maps:keys(Held),
+            {OldPeer,_,Attempt}=maps:get(Old,Inputs),
+            Records=maps:to_list(Subs)++[{Id,R} || {{Id,_},R} <- maps:to_list(maps:get(standbys,S,#{}))],
+            case [{Id,R} || {Id,#{attempt := A}=R} <- Records,A=:=Attempt] of
+                [{Id,#{intent := #{device := Origin,source_key := Source},incarnation := Inc}}|_] ->
+                    Pub={Origin,Source,Inc},Peers=neighbours(),Connected=[Peer,OldPeer],
+                    ba_stream_history:event(starved,both_silent,#{ssrc => Ssrc,conn => Conn,peer => Peer}),
+                    case confirmed_for(Pub,Peers,S)--Connected of
+                        [] ->
+                            [verify_later(Engine,Ssrc,Conn,Tries-1) || Tries>1],
+                            ensure_search(Pub,Peers--Connected,S);
+                        _ ->
+                            Deferred=defer_peer(Id,OldPeer,silent,defer_peer(Id,Peer,silent,S)),
+                            #{feeds := Feeds}=Deferred,
+                            Dropped=drop_provider(Id,OldPeer,silent,
+                                Deferred#{feeds := Feeds#{Key := ba_stream_route:starved(Feed)}}),
+                            fill_paths(Id,maps:get(Id,maps:get(subscriptions,Dropped)),Pub,Peers,Dropped)
+                    end;
+                [] -> S
+            end;
+        _ -> S
     end.
 
 count_decision(Decision,S) ->
@@ -475,12 +536,29 @@ prune_inputs(Id,R,Pub,Peers,S) ->
     Next=S#{standbys => Paths},
     case is_pid(maps:get(media,R,undefined)) andalso not Usable(ba_stream_builder:upstream(R)) of
         false -> Next;
-        true ->
-            Prune(ba_stream_builder:upstream(R),R),
-            ba_stream_builder:withdraw(R),
-            Closed=ba_stream_builder:put_sub(Id,ba_stream_builder:close_receiver(Id,R),Next),
-            promote_alternate(Id,Closed)
+        true -> close_primary(Id,R,Prune,Next)
     end.
+
+drop_provider(Id,Peer,Why,#{subscriptions := Subs}=S) ->
+    Note=fun(P,R) -> ba_stream_history:path(drop,Why,R,#{peer => P}) end,
+    case maps:take({Id,Peer},maps:get(standbys,S,#{})) of
+        {Path,Paths} ->
+            Note(Peer,Path),ba_stream_builder:withdraw(Path),
+            ba_stream_builder:close_receiver({path,Id,Peer},Path),
+            S#{standbys => Paths};
+        error ->
+            #{Id := R}=Subs,
+            case is_pid(maps:get(media,R,undefined)) andalso ba_stream_builder:upstream(R)=:=Peer of
+                true -> close_primary(Id,R,Note,S);
+                false -> S
+            end
+    end.
+
+close_primary(Id,R,Note,S) ->
+    Note(ba_stream_builder:upstream(R),R),
+    ba_stream_builder:withdraw(R),
+    Closed=ba_stream_builder:put_sub(Id,ba_stream_builder:close_receiver(Id,R),S),
+    promote_alternate(Id,Closed).
 
 fill_paths(Id,R,Pub,Peers,S) ->
     Paths=maps:get(standbys,S,#{}),

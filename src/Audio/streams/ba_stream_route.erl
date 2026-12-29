@@ -3,7 +3,7 @@
 %% Connections are authenticated inputs; their identifiers and route controls
 %% are caller-owned (ba_stream_routing).
 -module(ba_stream_route).
--export([path_usable/3,new/1,inputs/3,standby_inputs/4,stalled/3,prefer/3,observe/3,probe/2]).
+-export([path_usable/3,new/1,inputs/3,standby_inputs/4,stalled/3,starved/1,prefer/3,observe/3,probe/2]).
 
 -define(PROBE_MS,5000).
 
@@ -26,7 +26,7 @@ inputs(Inputs,Now,#{inputs := Old,primary := Primary,held := Held}=S) ->
 
 %% Ordinary subscriptions have one sending route and one pre-held backup.
 %% Hold follows the attempt if an ICE restart replaces its connection.
-standby_inputs(Inputs,InitiallyHeld,Now,#{inputs := Old,held := Held}=S) ->
+standby_inputs(Inputs,InitiallyHeld,Now,#{inputs := Old,held := Held,primary := _}=S) ->
     Previous=maps:from_list([{Binding,maps:get(Conn,Held,undefined)} || {Conn,Binding} <- maps:to_list(Old)]),
     Updated=maps:from_list([{Conn,At} || {Conn,Binding} <- maps:to_list(Inputs),
         At <- [maps:get(Binding,Previous,maps:get(Conn,InitiallyHeld,undefined))],is_integer(At)]),
@@ -36,9 +36,23 @@ standby_inputs(Inputs,InitiallyHeld,Now,#{inputs := Old,held := Held}=S) ->
         {Conn,_} when not is_map_key(Conn,Inputs) -> maps:remove(retry,Next0);
         _ -> Next0
     end,
-    case maps:keys(Inputs)--maps:keys(Updated) of
-        [Primary|_] -> {Next#{primary := Primary},[]};
-        [] -> switch_to_standby(Next#{primary := undefined},Now)
+    Added=[Conn || {Conn,Binding} <- maps:to_list(Inputs),not maps:is_key(Binding,Previous)],
+    case {maps:is_key(starved,Next),Added,maps:keys(Inputs)--maps:keys(Updated)} of
+        {true,[Fresh|_],_} -> take(Fresh,Now,maps:without([starved],Next),S);
+        {_,_,[Primary|_]} -> {Next#{primary := Primary},[]};
+        {_,_,[]} -> switch_to_standby(Next#{primary := undefined},Now)
+    end.
+
+%% Every route here is silent: play the next one that appears, at once.
+starved(S) -> maps:without([retry,trial],S#{starved => true}).
+
+take(Conn,Now,#{inputs := Inputs,held := Held}=S,#{primary := Old}) ->
+    Next=S#{primary := Conn,held := maps:remove(Conn,Held),retry => {Conn,2}},
+    Resume={resume,maps:get(Conn,Inputs)},
+    case maps:find(Old,Inputs) of
+        {ok,Binding} when Old=/=Conn ->
+            {Next#{held := (maps:get(held,Next))#{Old => Now}},[Resume,{hold,Binding}]};
+        _ -> {Next,[Resume]}
     end.
 
 stalled(Conn,Now,#{mode := standby,primary := Conn}=S) when not is_map_key(retry,S) ->

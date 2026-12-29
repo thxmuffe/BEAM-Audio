@@ -100,6 +100,18 @@ managed_standby_stays_held_until_primary_stalls_test() ->
     {Replaced,[]}=ba_stream_route:standby_inputs(#{3 => primary,4 => backup},#{4 => 7000},7000,Switched),
     ?assertMatch(#{primary := 4,held := #{3 := 6001}},Replaced).
 
+starved_feed_plays_the_first_new_route_test() ->
+    {Ready,[]}=ba_stream_route:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_stream_route:new(1)),
+    {Switched,_}=ba_stream_route:stalled(1,100,Ready),
+    Starved=ba_stream_route:starved(Switched),
+    %% The silent standby is dropped, then a new one opens held.
+    {Alone,[]}=ba_stream_route:standby_inputs(#{2 => backup},#{},200,Starved),
+    ?assertMatch(#{primary := 2},Alone),
+    {Taken,Actions}=ba_stream_route:standby_inputs(#{2 => backup,3 => third},#{3 => 300},300,Alone),
+    ?assertEqual([{resume,third},{hold,backup}],Actions),
+    ?assertMatch(#{primary := 3,held := #{2 := 300}},Taken),
+    ?assertNot(maps:is_key(starved,Taken)).
+
 managed_standby_resumes_immediately_when_primary_disconnects_test() ->
     {Ready,[]}=ba_stream_route:standby_inputs(#{1 => primary,2 => backup},#{2 => 10},10,ba_stream_route:new(1)),
     {Switched,[{resume,backup}]}=ba_stream_route:standby_inputs(#{2 => backup},#{2 => 20},20,Ready),
