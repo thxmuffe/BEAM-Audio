@@ -12,7 +12,7 @@
 %% neighbours carry the river. Pending paths and stuck reconnections expire.
 -module(swarm_direct_path).
 -behaviour(gen_server).
--export([start_link/0,probe/1,callback/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/2,status/0,published_status/0,network_changed/0,route/1,local/1,route_kind/1]).
+-export([start_link/0,probe/1,callback/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/2,status/0,published_status/0,network_changed/0,route/1,local/1,route_kind/1,route_sample/1]).
 -export([diagnostic_status/0]).
 -ifdef(TEST).
 -export([backoff/3,cooling/3]).
@@ -63,6 +63,13 @@ local(Peer) -> route_kind(Peer)=:=local.
 route_kind(Peer) ->
     try ets:lookup_element(table(),{route,Peer},2,unknown)
     catch error:badarg -> unknown end.
+
+%% The route and its local observation time come from the same ICE read.
+route_sample(Peer) ->
+    try ets:lookup(table(),{route,Peer}) of
+        [{_,Route,At}] -> {Route,erlang:monotonic_time(millisecond)-At};
+        _ -> {unknown,unknown}
+    catch error:badarg -> {unknown,unknown} end.
 
 %% Keep one route read per path in flight, outside both packet handlers.
 refresh_route(Peer,#{link := Link}=Path,Now) when not is_map_key(route_request,Path) ->
@@ -186,7 +193,7 @@ on_info({route_read,Peer,Ref,Route},#{paths := Paths}=S) ->
         {ok,#{link := Link,route_request := Ref}=Path} ->
             case swarm_link:connected(Link) of
                 true ->
-                    ets:insert(table(),{{route,Peer},Route}),
+                    ets:insert(table(),{{route,Peer},Route,erlang:monotonic_time(millisecond)}),
                     {noreply,put_path(Peer,maps:remove(route_request,Path),S)};
                 false -> {noreply,S}
             end;

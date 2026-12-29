@@ -232,7 +232,7 @@ healthy_local_first_test() ->
     G=ets:new(swarm_gossip,[named_table,set]),
     D=ets:new(swarm_direct_path,[named_table,set]),
     try
-        ets:insert(D,{{route,b},local}),
+        ets:insert(D,{{route,b},local,erlang:monotonic_time(millisecond)}),
         ?assertEqual(direct,swarm_direct_path:route(b)),
         Rank=fun() -> ba_stream_routing:prioritize(sub,[a,b,c],#{}) end,
         ?assertEqual([b,a,c],Rank()),
@@ -242,6 +242,6 @@ healthy_local_first_test() ->
         ?assertEqual([a,c,b],Rank()),
         swarm_neighbour_health:observe(b,12),
         ?assertEqual([b,a,c],Rank()),
-        ets:insert(G,{{b,b,<<"rating">>},#{value => ba_rating:wire(#{delay => unknown,availability => busy})}}),
+        ets:insert(G,{{b,b,<<"rating">>},#{received_ms => erlang:monotonic_time(millisecond),value => ba_rating:wire(#{delay => unknown,availability => busy})}}),
         ?assertEqual([a,c,b],Rank())
     after ets:delete(G),ets:delete(D) end.

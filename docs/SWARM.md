@@ -287,13 +287,36 @@ Sampling uses the snapshot's Device and swarm scope. Each selected member
 gets one row, even if its path has since closed. For a single ID in the
 current scope use `swarm_peer_metrics:get(Peer)`. Rows include the neighbour
 health fields above, `peer`, advertised `availability` and control `route`
-(local, direct, server or unknown). Availability and route observation ages
-are currently unknown. Reading the local tables sends no traffic.
+(local, direct, server or unknown). `availability_ms_ago` measures time since
+local receipt of a new rating revision. `route_ms_ago` measures time since
+local acceptance of the route classification. Missing evidence has age
+`unknown`. Ages use local monotonic time and refer to sampling time. Resample
+a frozen group to update them. Reading the local tables sends no traffic.
 
 Ranking sorts by ascending key and keeps ties in input order. The example
-puts deferred peers last without removing them. The default `defer/1` is
-true for reported busy status or a latest timeout with at least two recent
-timeouts. Audio adds its own locality and subscription failure preferences.
+puts deferred peers last without removing them. Audio adds its own locality
+and subscription failure preferences.
+
+### Evidence decay and freshness
+
+Phase 2b borrows exponential decay from [GossipSub scoring](https://github.com/libp2p/specs/blob/master/pubsub/gossipsub/gossipsub-v1.1.md).
+The following are initial Swarm settings. Each kind of evidence ages independently.
+
+* `miss_ages_ms` covers consecutive negotiation timeouts since the last reply,
+  within the eight-outcome, 60-second history. Each contributes
+  `0.5 ^ (age_ms / 30000)`. A sum of at least 1.5 defers a peer. Two simultaneous
+  misses fade below the threshold after about 12.5 seconds. Any reply,
+  including a protocol refusal, clears this streak. Raw counts remain available.
+* A busy rating defers a peer for 30 seconds from receipt. A newer non-busy
+  rating clears that reason immediately. Duplicates and unrelated messages
+  do not renew it. Ratings are sent on change, so a persistently busy peer
+  may be retried. Its local admission rules still apply.
+* A local route earns preference for 60 seconds after observation. Old or
+  undated hints are neutral. Raw observations stay visible in the metrics.
+
+The decision is evaluated on demand. No decay timers, new probes or wire
+fields are required. Expiry alone neither disconnects a peer nor changes a
+playing input.
 
 ## Admission under load
 
@@ -350,8 +373,8 @@ The queues remain FIFO within each class. Native media is outside these limits.
 
 ## Adaptive routing
 
-A neighbour is less preferred when its optional rating says busy or the
-latest negotiation timed out with at least two timeouts in the recent window.
+A neighbour is less preferred while [fresh evidence](#evidence-decay-and-freshness)
+indicates overload or repeated timeouts.
 Silence alone carries no penalty. For routed reads, Swarm can use the previous
 learned hop if still connected. The alternate is eligible for 60 seconds
 after displacement. A 256-slot cache bounds the additional memory. A collision

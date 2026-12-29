@@ -33,7 +33,9 @@ recent(Samples,Now) -> [S || {At,_}=S <- Samples,Now-At < ?MAX_AGE_MS].
 summary([],_) -> #{status => unknown};
 summary([{At,Last}|_]=Samples,Now) ->
     Replies=[Ms || {_,Ms} <- Samples,is_integer(Ms)],
+    Misses=lists:takewhile(fun({_,V}) -> V=:=timeout end,Samples),
     Status=case Last of timeout -> timeout; _ -> answered end,
-    #{status => Status,sample_ms_ago => Now-At,replies => length(Replies),
+    #{miss_ages_ms => [Now-AtMs || {AtMs,_} <- Misses],
+      status => Status,sample_ms_ago => Now-At,replies => length(Replies),
       timeouts => length(Samples)-length(Replies),
       last_reply_ms => case Replies of [] -> unknown;[Ms|_] -> Ms end}.

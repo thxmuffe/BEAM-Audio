@@ -2,9 +2,9 @@
 
 ## Now
 
-Phase 2a separated [peer observations and ranking](SWARM.md#peer-observations-and-ranking).
-The existing ordering remains the control. Next, review decay and freshness
-for each source of evidence before changing any selection rule.
+Phase 2b introduced [evidence decay and freshness](SWARM.md#evidence-decay-and-freshness).
+Next, compare T-Man candidate ranking and recipient-specific recommendations
+with the existing random spare exchange. Keep the outside link independent.
 
 ## Architectural renewal
 
@@ -14,8 +14,8 @@ their own sections. Keep changes reviewable one step at a time.
 1. **[Two overlays](OVERLAYS.md) documented.** Keep control discovery and
    media delivery separate. Later interfaces remain proposals.
 2. **Assessment and topology.** 2a implemented and replayed locally.
-   Next consider decaying evidence,
-   T-Man ranking and recipient-specific Vicinity recommendations alongside
+   2b implemented locally with provisional decay and freshness thresholds.
+   Next consider T-Man ranking and recipient-specific Vicinity recommendations alongside
    random sampling. Preserve the outside link. Study X-BOT before replacing
    live neighbours. Keep experimental spare exchange optional.
 3. **Audio distribution.** Separate provider eligibility, path comparison and
@@ -229,7 +229,7 @@ neighbour policy is used:
 
 1. **Observe neighbour health.** [Swarm](SWARM.md#neighbour-health) measures
    contact age and direct protocol replies and timeouts. Audio owns late or
-   missing frames. Neither measurement changes routing yet. `ba_rating` already tells the
+   missing frames. Routing uses fresh evidence as a preference. `ba_rating` already tells the
    neighbours how busy a Device says it is. A
    stuck Device may not report itself, so measuring comes first and the rating is a hint.
 2. **Say no early. Implemented locally.** [Admission under load](SWARM.md#admission-under-load)

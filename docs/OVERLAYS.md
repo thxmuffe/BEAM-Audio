@@ -1,6 +1,6 @@
 # Two overlays, one Device
 
-Phase 1 inventory against BEAM-Audio `e42ac3dc`, updated for phase 2a.
+Phase 1 inventory against BEAM-Audio `e42ac3dc`, updated for phase 2b.
 Observation and ranking are implemented. Later changes are proposals. The current [wire protocol](PROTOCOLS.md) and
 [Swarm API](SWARM.md) remain in force. See the [phase order](PLAN.md#architectural-renewal).
 
@@ -103,7 +103,7 @@ group, global registry, protocol ID or library dependency is proposed.
 
 ### 1. Observe once, rank per use
 
-Phase 2a uses the existing selector and immutable snapshot. The application supplies a local ranking function.
+Phase 2b adds [evidence decay](SWARM.md#evidence-decay-and-freshness) to the phase 2a interface. The application supplies a local ranking function.
 
 ```erlang
 Swarm = swarm:current(),

@@ -592,7 +592,15 @@ a_rating_reaches_only_a_direct_neighbour_and_only_when_valid_test() ->
         ets:insert(swarm_direct_path,{Peer,self()}),
         Relayed=input(udp,<<"B">>,<<"neighbour">>,Packet,S),
         ?assertEqual(#{},swarm_gossip:values(<<"rating">>)),
-        _=input(udp,Peer,<<"neighbour">>,Packet,Relayed),
+        Accepted=input(udp,Peer,<<"neighbour">>,Packet,Relayed),
+        #{availability := free,availability_ms_ago := Age}=swarm_peer_metrics:get(Peer),
+        ?assert(is_integer(Age) andalso Age>=0),
+        K={Peer,Peer,<<"rating">>},
+        [{_,Record}]=ets:lookup(swarm_gossip,K),
+        ets:insert(swarm_gossip,{K,Record#{received_ms := erlang:monotonic_time(millisecond)-40000}}),
+        _=input(udp,Peer,<<"neighbour">>,Packet,Accepted),
+        #{availability_ms_ago := Old}=swarm_peer_metrics:get(Peer),
+        ?assert(is_integer(Old) andalso Old>=40000),
         ?assertEqual(#{Peer => Rating},swarm_gossip:values(<<"rating">>))
     end).
 

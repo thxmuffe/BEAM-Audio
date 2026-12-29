@@ -143,6 +143,8 @@ old_route_read_cannot_label_a_restarted_path_test() ->
         ?assertEqual({noreply,S},swarm_direct_path:handle_info({route_read,Peer,Old,server},S)),
         ?assertEqual(unknown,swarm_direct_path:route(Peer)),
         {noreply,_}=swarm_direct_path:handle_info({route_read,Peer,Current,direct},S),
+        {direct,Age}=swarm_direct_path:route_sample(Peer),
+        ?assert(is_integer(Age) andalso Age>=0),
         ?assertEqual(direct,swarm_direct_path:route(Peer))
     after ets:delete(Table),gen_server:stop(Graph) end.
 

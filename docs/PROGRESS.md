@@ -6136,3 +6136,16 @@ messages, sampling traffic, thresholds or membership. Eight focused EUnit
 tests passed covering frozen membership with fresh readings, ties, refusal,
 timeout and recovery, routed reads, provider order and standby trials.
 No live or scale run. Route and availability observation ages remain unknown.
+
+## Phase 2b — evidence decay and freshness
+
+Timeout streaks decay on demand. The scoring rule uses a 30-second half-life
+and a 1.5 threshold. Availability and locality now have independent local
+timestamps and 30- and 60-second preference windows respectively. No extra
+traffic. A continuously busy peer may be retried when its unchanged report
+ages out. Local admission remains in force.
+
+Core compiled and 12 focused EUnit tests passed, including simulated ages,
+reply recovery, duplicate ratings, route observations, read fallback and
+provider ordering. These initial thresholds have not been tuned against
+live playback, sustained overload or a large swarm.

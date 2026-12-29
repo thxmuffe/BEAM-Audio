@@ -621,7 +621,7 @@ prioritize(Id,Peers,S) ->
 preference(Row) ->
     case swarm_topology:defer(Row) of
         true -> 2;
-        false -> case maps:get(route,Row) of local -> 0;_ -> 1 end
+        false -> case swarm_topology:local(Row) of true -> 0;false -> 1 end
     end.
 
 after_exit(Id,Peer,engine_setup_timeout,S) -> defer_peer(Id,Peer,engine_setup_timeout,S);

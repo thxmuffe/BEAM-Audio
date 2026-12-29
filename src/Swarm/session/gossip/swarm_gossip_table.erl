@@ -60,7 +60,13 @@ about(Subject,Topic) ->
 %% ---- Writes, inside the gossip process ----------------------------------------------
 store(Key,Record,S0) ->
     #{records := R,river_packets := Packets,river_fp := Fps}=S=expire(S0,utc()),
-    ets:insert(table(),{Key,Record}),
+    %% Only a new revision reaches store. Keep local receipt time out of
+    %% signed records and never refresh it on a duplicate or unrelated traffic.
+    View=case Record of
+        #{topic := <<"rating">>} -> Record#{received_ms => erlang:monotonic_time(millisecond)};
+        _ -> Record
+    end,
+    ets:insert(table(),{Key,View}),
     Rest=remove_river_packet(Key,R,Packets),
     RestFps=remove_fingerprint(Key,R,Fps),
     #{topic := Topic,packet := Packet}=Record,
