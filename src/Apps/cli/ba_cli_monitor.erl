@@ -21,8 +21,10 @@ run(A,Root) ->
     hold(Name,A),
     loop(Name,A#{snapshot_path => ba_cli_store:monitor_snapshot_path(Name)},#{}).
 
-%% --hold: this process keeps the Device's hold connection open while it runs.
-hold(Name,#{hold := true}) ->
+%% The monitor keeps a connection open to its Device, which stops when that
+%% closes. A single frame (--once) only looks.
+hold(_,#{once := true}) -> ok;
+hold(Name,_) ->
     Held=case ba_cli_store:read(Name) of
         {ok,Record} -> swarm_cli_device:hold(Record);
         _ -> {error,not_running}
@@ -30,8 +32,7 @@ hold(Name,#{hold := true}) ->
     case Held of
         {ok,_} -> ok;
         {error,_} -> io:put_chars(standard_error,"This Device cannot be held and keeps running after the monitor. Restart it to update it.\n")
-    end;
-hold(_,_) -> ok.
+    end.
 
 %% One row per open device pair and audio stream; replacement ICE attempts
 %% can temporarily produce duplicate graph edges for the same stream.

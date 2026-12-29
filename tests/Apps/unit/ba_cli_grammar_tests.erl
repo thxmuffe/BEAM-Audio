@@ -55,7 +55,6 @@ plain_words_test_() ->
         {"kill device --all --yes",["kill","device","--all","--yes"]},
         {"status Room",["status","--devicename","Room"]},{"status all",["status"]},{"list all",["list","--all"]},
         {"monitor all Room",["monitor","--all","--devicename","Room"]},{"monitor once",["monitor","--once"]},
-        {"monitor all Room hold",["monitor","--all","--hold","--devicename","Room"]},
         {"graph --wait 5",["monitor","--output","graph","--wait","5"]},{"calibrate Room",["calibrate","--devicename","Room"]},
         {"measure clock_sync",["measure","--clock-sync"]},
         {"measure counters all",["measure","--counters","--all"]},{"measure stop Room",["measure","--stop","--devicename","Room"]},
