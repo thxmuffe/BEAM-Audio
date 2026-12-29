@@ -136,12 +136,9 @@ one fails within its send timeout. Once Reception is used only for joining
 (below), settled Devices hold no connection and need no ping.
 
 Connected Devices receive time-limited TURN credentials (`op: turn`), renewed
-at half their lifetime. The relay runs on its own VM because Render takes no
-public UDP; Render sets `BA_TURN_SECRET`, `BA_TURN_HOST` and `BA_TURN_LOCAL=0`.
-The secret must have no trailing newline, or every allocation fails with 401.
-Reception can instead fetch credentials from Cloudflare's relay (off by default);
-see the [service guide](../services/reception/README.md#turn-relay). The `turn`
-message is the same, so Devices need no change.
+at half their lifetime. The public Reception fetches them from Cloudflare's relay.
+Your own coturn works too, and Devices see the same `turn` message; see the
+[service guide](../services/reception/README.md#turn-relay).
 
 ### Proposal: Reception only for joining (not implemented)
 
@@ -165,7 +162,7 @@ simultaneous joins.
   per Session whatever its size. A joiner waits connected until one arrives.
 - **After joining:** setup for further paths travels over neighbour links.
   TURN covers paths that cannot connect directly, replacing gossip relayed via
-  Reception. A check-in also renews TURN credentials (24 h lifetime).
+  Reception. A check-in also renews TURN credentials (4 h lifetime).
 - **Scaling Reception:** a Session's introductions must meet on one instance.
   Sessions can be spread over instances by their scope (for example the
   invitation names the instance, or a hash of the scope picks it), so

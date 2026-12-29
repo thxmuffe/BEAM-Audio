@@ -547,7 +547,7 @@ The packet thread encodes FLAC blocks, sends SRTP packets and keeps a history fo
 The sender follows its device clock as a line on Session time. It leaves a hole as missing
 blocks and drops repeated frames.
 
-### 6.8 ICE, STUN, TURN and coturn
+### 6.8 ICE, STUN and TURN
 
 - **Where they run.** Media paths use libjuice in the engine. Gossip paths between
   neighbours use the `ex_ice` library in the Erlang layer. Both take the same STUN and TURN
@@ -559,7 +559,8 @@ blocks and drops repeated frames.
 - **TURN** relays media for pairs that cannot connect directly, such as symmetric carrier
   NAT or Wi-Fi that isolates clients. Reception gives connected Devices time-limited TURN
   credentials, renewed at half their lifetime.
-- **coturn** is the TURN server software we run (see deployment).
+- **Cloudflare** runs the TURN relay we use (see deployment). Reception also supports your
+  own coturn.
 - **Network changes.** A Device checks its addresses every 2 s, and at once on iPhone path
   notifications. Tunnel interfaces (VPNs, Xcode's link) are ignored. A change starts new ICE
   connections, which offer TURN relays at once: mobile data often allows no quick direct
@@ -691,7 +692,7 @@ ECDH/HKDF key from each side's ephemeral X25519 key in the signed stream setup.
 | Piece | Where | Notes |
 | --- | --- | --- |
 | Reception | Render web service `beamaudio` (Docker, Erlang/Cowboy) | `wss://beamaudio.onrender.com/reception`. Render's proxy drops a WebSocket idle for about 100 s, so Reception pings each connection every 60–90 s at random times. |
-| TURN | coturn on Azure VM `ba-turn` (resource group `swarm_turn`, Sweden Central, size Standard_D1_v2, address 135.116.68.230; checked running on 2026-12-09) | The only inbound rule opens UDP 3478 and 49160–49200; there is no SSH. Render takes no public UDP, hence the separate VM. Reception needs `BA_TURN_SECRET` (no trailing newline), `BA_TURN_HOST` and `BA_TURN_LOCAL=0`. |
+| TURN | [Cloudflare's relay](https://developers.cloudflare.com/realtime/turn/) | Reception fetches the credentials and limits how many it gives out. It needs `BA_TURN_CLOUDFLARE_KEY_ID` and `BA_TURN_CLOUDFLARE_KEY` ([guide](../services/reception/README.md#turn-relay)). |
 | Clock | NTP (`ntp.metas.ch` by default) | Four queries per reading, shortest round trip wins, every 5 minutes. |
 | Apps | iOS, macOS, Windows | Linux has a no-sound lab shell; Android has the runtime and audio adapter, tried only on emulators. |
 
@@ -799,9 +800,9 @@ Folders: [where things live](BUILDING.md#where-things-live). Current commands: [
   software timing only.
 - **Not implemented:** Android system audio; Linux hardware audio; Reception that serves only joins
   (settled Devices still hold a WebSocket and a ping today).
-- **Servers:** one Reception instance and one TURN VM. They are single points of failure
-  for joining and for strict-NAT paths. Every relayed stream passes through the TURN VM, so
-  its bandwidth is paid for by whoever runs it. The relay is a fallback, not part of the
+- **Servers:** one Reception instance, a single point of failure for joining and for new
+  relay credentials. Every relayed stream passes through Cloudflare's relay, which charges
+  for traffic above its free part. The relay is a fallback, not part of the
   design's cost model, but where many Devices sit behind carrier NAT or isolating Wi-Fi it
   carries real traffic.
 - **Strict NATs and mobile data:** some networks, such as a school or work network, make
