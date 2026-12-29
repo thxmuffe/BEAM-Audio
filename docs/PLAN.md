@@ -191,7 +191,7 @@ including repair bytes per Device-minute and time to recover missed settings.
 
 ## Tolerating overloaded Devices
 
-Owner's requirement, 2026-12-29. Not started. A Device that is stuck, slow or flooded
+Owner's requirement, 2026-12-29. Step 1 implemented locally. A Device that is stuck, slow or flooded
 must not disturb the others: healthy Devices go around it. The reason is the
 [overload with 431 Devices](PROGRESS.md#overload-with-431-devices-on-azure--2026-12-29),
 where the owner's own Devices probably fell silent because they got their audio through
@@ -201,22 +201,36 @@ HyParView alone does not give this. It replaces neighbours that are gone; an ove
 Device still answers now and then and keeps its place. What is needed on top, whatever
 neighbour policy is used:
 
-1. **Judge a neighbour by what it delivers.** Each Device measures its own neighbours
-   and providers: answers, delay, late or missing audio. `ba_rating` already tells the
+1. **Observe neighbour health.** [Swarm](SWARM.md#neighbour-health) measures
+   contact age and direct protocol replies and timeouts. Audio owns late or
+   missing frames. Neither measurement changes routing yet. `ba_rating` already tells the
    neighbours how busy a Device says it is, but nothing except the screen uses it. A
    stuck Device may not report itself, so measuring comes first and the rating is a hint.
-2. **Go around it.** Take audio from the provider that delivers, preferring one on the
+2. **Say no early.** A busy Device refuses new neighbours, listeners and relaying, and
+   keeps its own playback and existing links.
+3. **Do not feed the overload.** Wait longer after each failed link setup, with a random
+   part, and bring the Devices of a restarted VM back a few at a time.
+4. **Limit what one Device may cost.** A bound per neighbour on gossip and requests, so
+   a fast Device cannot flood the others.
+
+5. **Go around it.** Take audio from the provider that delivers, preferring one on the
    home network. Replace a slow neighbour with a healthy one, slowly enough that
    Devices do not keep swapping, and never when that would cut a Device off.
-3. **Say no early.** A busy Device refuses new neighbours, listeners and relaying, and
-   keeps its own playback and existing links.
-4. **Do not feed the overload.** Wait longer after each failed link setup, with a random
-   part, and bring the Devices of a restarted VM back a few at a time.
-5. **Limit what one Device may cost.** A bound per neighbour on gossip and requests, so
-   a fast Device cannot flood the others.
 
 Done when some Devices in a local Session are slowed down or flooded and the rest keep
 playing without a gap.
+
+### Keep the alternatives comparable
+
+Keep overload protection and adaptive routing independent of the link backend.
+Repeat the same impairment scenarios with the current neighbour policy and
+experimental spare exchange. A fuller HyParView policy remains open.
+Resume 5d–g with Iroh, broadcast comparison and topic costs, changing one
+component at a time. Keep the existing implementation as control.
+
+Then design a negotiated collection protocol for one or more temporary proxies.
+Divide a request into bounded assignments, return summaries and coverage first,
+and fetch details on demand. Preserve consent, deadlines and duplicate handling.
 
 ## Before the next scale test
 

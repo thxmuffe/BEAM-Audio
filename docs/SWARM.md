@@ -259,3 +259,18 @@ cancellation, offer withdrawal, snapshot coverage and compatibility with older
 peers. Keep the public Erlang names independent of wire IDs. A precise protocol
 specification and examples in [CDDL](protocols/neighbour.cddl) let other
 languages implement compatible peers without depending on Erlang terms.
+
+## Neighbour health
+
+In a Session scope, call `swarm_neighbour_health:get(Peer)` for a local ETS
+snapshot. `heard_ms_ago` is the age of the last recorded neighbour contact.
+`status` describes the latest direct protocol negotiation outcome
+(`answered`, `timeout` or `unknown`). A refusal is an answer.
+With recent evidence the snapshot includes `sample_ms_ago`, counts of
+`replies` and `timeouts`, and the most recent successful response duration
+`last_reply_ms` (unknown if none). It covers at most eight outcomes under
+60 seconds old. Closing the neighbour clears its history.
+
+Timing includes local queues, remote processing and transport. A timeout
+depends on the caller's deadline. No background probes run, so a connected
+neighbour may have unknown responsiveness. Never infer overload from silence.

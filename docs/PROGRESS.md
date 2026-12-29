@@ -6067,3 +6067,13 @@ Devices or networks, Devices with an older version, a Bridge with weak upload.
   five hours on the previous release without a kill.
 - Open: Devices retry failed links without slowing down enough, a restarted VM brings
   all its Devices back at once, and a source on the home network is not preferred.
+
+## Neighbour health, step 1
+
+Swarm now records direct protocol negotiation outcomes alongside existing
+neighbour contact times. No extra packets, timers, policy changes or Audio
+dependencies. Two focused EUnit tests passed, including signed selection and
+refusal, timeout, invalid and late replies, bounded history and close.
+Expiry and behaviour under load remain unverified. Negotiation can be rare,
+so this alone cannot detect every stalled Device. Playback continuity under
+impairment remains a later acceptance check.

@@ -27,9 +27,10 @@ start(Name,Vs,Ms,From,S) ->
         Peers ->
             Id=swarm_hex:random(16),
             Offer=#{<<"id">> => Id,<<"protocol">> => Name,<<"versions">> => Vs},
+            Started=erlang:monotonic_time(millisecond),
             Timer=erlang:send_after(Ms,self(),{protocol_timeout,Id}),
             [send(P,Offer,S) || P <- Peers],
-            Q=#{from => From,timer => Timer,name => Name,versions => Vs,
+            Q=#{started => Started,from => From,timer => Timer,name => Name,versions => Vs,
                 pending => Peers,answers => #{}},
             {noreply,S#{negotiations => Active#{Id => Q}}}
     end.
@@ -47,13 +48,16 @@ received(P,#{<<"id">> := Id,<<"protocol">> := Name,<<"selected">> := N},S) ->
     case maps:find(Id,maps:get(negotiations,S,#{})) of
         {ok,#{name := Name,versions := Vs,pending := Ps,answers := A}=Q} ->
             case lists:member(P,Ps) andalso (N=:=0 orelse lists:member(N,Vs)) of
-                true -> update(Id,Q#{pending := lists:delete(P,Ps),answers := A#{P => N}},S);
+                true ->
+                    swarm_neighbour_health:observe(P,erlang:monotonic_time(millisecond)-maps:get(started,Q)),
+                    update(Id,Q#{pending := lists:delete(P,Ps),answers := A#{P => N}},S);
                 false -> S
             end;
         _ -> S
     end.
 
 closed(P,S) ->
+    swarm_neighbour_health:forget(P),
     maps:fold(fun(Id,#{pending := Ps,answers := A}=Q,Acc) ->
         update(Id,Q#{pending := lists:delete(P,Ps),answers := maps:remove(P,A)},Acc)
     end,S,maps:get(negotiations,S,#{})).
@@ -61,6 +65,7 @@ closed(P,S) ->
 timeout(Id,S) ->
     case maps:find(Id,maps:get(negotiations,S,#{})) of
         {ok,#{pending := Ps,answers := A}=Q} ->
+            [swarm_neighbour_health:observe(P,timeout) || P <- Ps],
             update(Id,Q#{pending := [],answers := maps:merge(A,maps:from_keys(Ps,unknown))},S);
         error -> S
     end.

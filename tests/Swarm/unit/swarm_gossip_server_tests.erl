@@ -1697,6 +1697,7 @@ protocol_exchange_test() ->
                 Connect(A),_=hop(A,<<"wire">>,S#{id := B,private := Key,context := C}),
                 Connect(B),Done=hop(B,<<"wire">>,Q),
                 ?assertEqual(#{},maps:get(negotiations,Done)),
+                ?assertMatch(#{status := answered,timeouts := 0},swarm_neighbour_health:get(B)),
                 receive {Ref,Answers} -> ?assertEqual(#{B => N},Answers) after 100 -> error(no_reply) end
             end || {Vs,N} <- [{[1,2,3],3},{[2],0}]]
         after
@@ -1720,6 +1721,13 @@ protocol_timeout_test() ->
         {noreply,Done}=info({protocol_timeout,Id},Next),
         receive {Ref,Answers} -> ?assertEqual(#{B => unknown},Answers) after 100 -> error(no_reply) end,
         ?assertEqual(Done,swarm_protocol:received(B,Reply,Done)),
+        ?assertMatch(#{status := unknown},swarm_neighbour_health:get(A)),
+        ?assertMatch(#{status := timeout,timeouts := 1,replies := 0},swarm_neighbour_health:get(B)),
+        [swarm_neighbour_health:observe(B,N) || N <- lists:seq(1,8)],
+        ?assertMatch(#{status := answered,timeouts := 0,replies := 8,last_reply_ms := 8},
+                     swarm_neighbour_health:get(B)),
+        swarm_protocol:closed(B,Done),
+        ?assertMatch(#{status := unknown},swarm_neighbour_health:get(B)),
         Snapshot=swarm_group:snapshot(swarm:neighbours(swarm:current())),
         ets:delete(swarm_direct_path,A),
         ?assertEqual(lists:sort([A,B]),swarm_group:members(Snapshot))
