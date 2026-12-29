@@ -213,9 +213,10 @@ neighbour policy is used:
 4. **Implemented locally.** [Per-neighbour limits](SWARM.md#per-neighbour-limits)
    on direct datagrams, queued work and requests. Check legitimate large
    report bursts and playback under load before adopting the initial rates.
-5. **Next. Go around it.** Take audio from the provider that delivers, preferring one on the
-   home network. Replace a slow neighbour with a healthy one, slowly enough that
-   Devices do not keep swapping, and never when that would cut a Device off.
+5. **[Adaptive routing](SWARM.md#adaptive-routing) implemented locally.**
+   Use an alternate learned hop for reads and test a preferred audio standby
+   before switching. Physical neighbour replacement remains open. A busy peer
+   may be the only bridge. Next, verify continuity under local impairment.
 
 Done when some Devices in a local Session are slowed down or flooded and the rest keep
 playing without a gap.

@@ -327,3 +327,27 @@ with at most 64 tracked senders and fully replenished entries reusable.
 There is no new retry or wire response. A lost block can leave a report
 incomplete. A busy relay can spend its allowance on behalf of many authors.
 The queues remain FIFO within each class. Native media is outside these limits.
+
+## Adaptive routing
+
+A neighbour is less preferred when its optional rating says busy or the
+latest negotiation timed out with at least two timeouts in the recent window.
+Silence alone carries no penalty. For routed reads, Swarm can use the previous
+learned hop if still connected. The alternate is eligible for 60 seconds
+after displacement. A 256-slot cache bounds the additional memory. A collision
+can evict a fallback. Direct destinations and reply paths retain priority.
+
+The link backend supplies a locality hint. ExICE uses selected host pairs
+sharing a private or link-local IPv4 /24 or a nonzero-leading IPv6 /64.
+This is a heuristic about the control path. VPNs and different media paths
+can make it misleading. Unknown locality is normal. Other transports can
+supply an equivalent hint without implementing ICE.
+
+Audio ranks confirmed providers by recent refusal or setup timeout, then
+health and locality. A sole route stays eligible. With the stream routing
+optimizer enabled, five seconds of preference can trigger a brief parallel
+stream on the held standby. Promotion requires 16 consecutive timely wins
+in 250 ms from native duplicate observations. After 1.5 seconds the evidence
+window closes and the next feed tick holds an unsuccessful standby again.
+Trials are spaced at least 30 seconds apart per feed. Confirmed stalls retain
+the existing immediate recovery path.

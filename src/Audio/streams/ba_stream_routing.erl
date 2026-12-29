@@ -28,7 +28,13 @@
 -define(SHARED_DEADLINE_PERCENT,80).
 
 observe(Rows,S) -> update_feeds(fun(F,At) -> ba_stream_route:observe(Rows,At,F) end,S).
-probe(S) -> schedule_feed_probe(update_feeds(fun ba_stream_route:probe/2,maps:remove(feed_probe,S))).
+probe(S) -> schedule_feed_probe(update_feeds(fun probe_route/2,maps:remove(feed_probe,S))).
+probe_route(Feed,Now) ->
+    case ba_stream_route:probe(Feed,Now) of
+        {Ready,[]} -> ba_stream_route:prefer(Ready,Now,fun preference/1);
+        Result -> Result
+    end.
+
 reset(S) -> maps:without([feeds,route_inputs],S).
 
 %% A media worker owns one neighbour connection. SSRC groups the inputs for
@@ -252,6 +258,12 @@ update_feeds(Update,#{feeds := Feeds}=S) ->
     Now=now_ms(),
     S#{feeds := maps:map(fun(_,Feed) ->
         {Next,Actions}=Update(Feed,Now),
+        case {Feed,Next} of
+            {#{mode := standby,primary := Old},#{primary := New,ssrc := Ssrc}} when Old=/=New ->
+                ba_stream_history:event(promote,preferred_provider,#{ssrc => Ssrc,conn => Old,next_conn => New}),
+                upstreams(Ssrc,Next);
+            _ -> ok
+        end,
         send_feed_actions(Actions,Next),Next
     end,Feeds)};
 update_feeds(_,S) -> S.
@@ -602,8 +614,14 @@ open(Id,#{intent := #{device := Origin,source_key := Key},incarnation := Inc}=R,
 %% Keep the failed peer eligible when it is the only choice.
 prioritize(Id,Peers,S) ->
     Now=now_ms(),Deferred=maps:get(refused,S,#{}),
-    {Later,First}=lists:partition(fun(P) -> maps:get({Id,P},Deferred,Now)>Now end,Peers),
-    First++Later.
+    Ranked=[{{maps:get({Id,P},Deferred,Now)>Now,preference(P)},P} || P <- Peers],
+    [P || {_,P} <- lists:keysort(1,Ranked)].
+
+preference(Peer) ->
+    case swarm_neighbour_health:avoid(Peer) of
+        true -> 2;
+        false -> case swarm_direct_path:local(Peer) of true -> 0;false -> 1 end
+    end.
 
 after_exit(Id,Peer,engine_setup_timeout,S) -> defer_peer(Id,Peer,engine_setup_timeout,S);
 after_exit(_,_,_,S) -> S.

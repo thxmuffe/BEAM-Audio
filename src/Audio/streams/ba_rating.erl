@@ -17,7 +17,7 @@
 -define(TICK_MS,3000).
 
 -define(DELAY,[quick,average,slow]).
--define(AVAILABILITY,[free,working,busy]).
+-define(AVAILABILITY,swarm_load:availability_codes()).
 
 start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 

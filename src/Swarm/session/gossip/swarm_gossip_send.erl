@@ -65,11 +65,20 @@ forward_read(From,To,Packet,How,#{peers := Peers}=S) ->
 
 %% The neighbour through which To's records first arrive (swarm_gossip_receive).
 next_hop(To,From) ->
-    case swarm_gossip_heard:way(To) of
-        {ok,Via} when Via=/=From ->
-            case swarm_direct_path:connected(Via) of true -> {ok,Via};false -> none end;
-        _ -> none
+    First=usable(swarm_gossip_heard:way(To),From),
+    case preferred(First) of
+        true -> First;
+        false ->
+            Other=usable(swarm_gossip_heard:alternate(To),From),
+            case First=:=none orelse preferred(Other) of true -> Other;false -> First end
     end.
+
+usable({ok,Via}=Hop,From) when Via=/=From ->
+    case swarm_direct_path:connected(Via) of true -> Hop;false -> none end;
+usable(_,_) -> none.
+
+preferred({ok,Via}) -> not swarm_neighbour_health:avoid(Via);
+preferred(none) -> false.
 routed(Via,To,Packet,S) ->
     Wire=seal((relay(To,Packet))#{<<"kind">> := <<"route">>},S),
     swarm_gossip_heard:kind_count(<<"relay">>,<<"routed">>,1,byte_size(Wire)),

@@ -12,7 +12,7 @@
 %% neighbours carry the river. Pending paths and stuck reconnections expire.
 -module(swarm_direct_path).
 -behaviour(gen_server).
--export([start_link/0,probe/1,callback/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/2,status/0,published_status/0,network_changed/0,route/1]).
+-export([start_link/0,probe/1,callback/2,activate/1,close/1,send/2,connected/0,connected/1,setting_up/1,setup/2,status/0,published_status/0,network_changed/0,route/1,local/1]).
 -export([diagnostic_status/0]).
 -ifdef(TEST).
 -export([backoff/3,cooling/3]).
@@ -58,6 +58,9 @@ published_status() ->
     swarm_published_state:get(swarm_direct_path_state,[],#{}).
 %% Gossip reads the last route classification without waiting for ICE.
 route(Peer) ->
+    case route_kind(Peer) of local -> direct;Other -> Other end.
+local(Peer) -> route_kind(Peer)=:=local.
+route_kind(Peer) ->
     try ets:lookup_element(table(),{route,Peer},2,unknown)
     catch error:badarg -> unknown end.
 

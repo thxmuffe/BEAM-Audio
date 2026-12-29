@@ -164,6 +164,8 @@ selected_route(#{ice_agent := #{selected_pair_id := Id,checklist := Pairs,
             case {maps:get(L,Locals,undefined),maps:get(R,Remotes,undefined)} of
                 {#{base := #{type := relay}},_} -> server;
                 {_,#{type := relay}} -> server;
+                {#{base := #{type := host,address := A}},#{type := host,address := B}} ->
+                    host_route(A,B);
                 {#{base := #{type := LT}},#{type := RT}}
                         when (LT=:=host orelse LT=:=srflx orelse LT=:=prflx),
                              (RT=:=host orelse RT=:=srflx orelse RT=:=prflx) -> direct;
@@ -172,6 +174,12 @@ selected_route(#{ice_agent := #{selected_pair_id := Id,checklist := Pairs,
         _ -> unknown
     end;
 selected_route(_) -> unknown.
+
+%% A locality hint only. Do not equate every direct Internet path with a LAN.
+host_route({A,B,C,_},{A,B,C,_}) when A=:=10; A=:=192,B=:=168;
+                                      A=:=172,B>=16,B=<31; A=:=169,B=:=254 -> local;
+host_route({A,B,C,D,_,_,_,_},{A,B,C,D,_,_,_,_}) when A=/=0 -> local;
+host_route(_,_) -> direct.
 
 %% This selects what fits the signalling packet, not ICE's pair preference;
 %% ExICE retains each candidate's original priority for connectivity checks.

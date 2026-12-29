@@ -1,7 +1,7 @@
 %% Session-local admission signal. The gossip owner samples its own timer
 %% and the longest lane mailbox. No synchronous call to an overloaded worker.
 -module(swarm_load).
--export([schedule/0,sample/2,inputs/0,availability/2,busy/0]).
+-export([schedule/0,sample/2,inputs/0,availability_codes/0,availability/2,busy/0]).
 -define(TICK_MS,3000).
 
 schedule() ->
@@ -23,6 +23,9 @@ inputs() ->
             Inputs#{lag := max(Lag,erlang:monotonic_time(millisecond)-Due)};
         [] -> #{lag => 0,queue => 0}
     catch error:badarg -> #{lag => 0,queue => 0} end.
+
+%% Stable wire ordering, also used by the optional rating publisher.
+availability_codes() -> [free,working,busy].
 
 availability(Lag,Queue) ->
     if Lag<100,Queue<100 -> free;Lag<500,Queue<1000 -> working;true -> busy end.

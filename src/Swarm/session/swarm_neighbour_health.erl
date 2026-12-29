@@ -1,9 +1,22 @@
 %% Local control-plane observations. Only the Session gossip owner writes.
 %% Neither quiet links nor a protocol refusal count as failed delivery.
 -module(swarm_neighbour_health).
--export([get/1,observe/2,forget/1]).
+-export([get/1,avoid/1,observe/2,forget/1]).
 -define(WINDOW,8).
 -define(MAX_AGE_MS,60000).
+
+%% The availability field of the optional neighbour rating is a hint.
+%% Never exclude a peer on one missed negotiation or on silence alone.
+avoid(Peer) ->
+    case ?MODULE:get(Peer) of
+        #{status := timeout,timeouts := N} when N>=2 -> true;
+        _ ->
+            try ets:lookup(swarm_session_scope:table(swarm_gossip),{Peer,Peer,<<"rating">>}) of
+                [{_,#{value := #{<<"availability">> := Code}}}] ->
+                    lists:nth(Code+1,swarm_load:availability_codes())=:=busy;
+                _ -> false
+            catch error:badarg -> false end
+    end.
 
 %% Read without waiting for the gossip process. Ages use the local clock.
 get(Peer) ->

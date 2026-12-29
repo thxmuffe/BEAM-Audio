@@ -212,3 +212,36 @@ routing_without_optimizer_test() ->
             {ok,Value} -> application:set_env(ba_device,Key,Value)
         end
     end.
+
+preferred_provider_must_deliver_test() ->
+    Inputs=#{1 => {a,key,one},2 => {b,key,two}},
+    Rank=fun(a) -> 2; (b) -> 0 end,
+    {Ready,[]}=ba_stream_route:standby_inputs(Inputs,#{2 => 10},10,ba_stream_route:new(1)),
+    {Watching,[]}=ba_stream_route:prefer(Ready,10,Rank),
+    {Trial,[{resume,{b,key,two}}]}=ba_stream_route:prefer(Watching,5010,Rank),
+    ?assertEqual(1,maps:get(primary,Trial)),
+    {Kept,[{hold,{b,key,two}}]}=ba_stream_route:prefer(Trial,7010,Rank),
+    ?assertEqual(1,maps:get(primary,Kept)),
+    {_,[]}=ba_stream_route:prefer(Kept,8010,Rank),
+    {Switched,[{resume,{b,key,two}},{hold,{a,key,one}}]}=ba_stream_route:observe(run(1,2),5100,Trial),
+    ?assertEqual(2,maps:get(primary,Switched)),
+    {Recovered,_}=ba_stream_route:stalled(1,5100,Trial),
+    ?assertNot(maps:is_key(trial,Recovered)).
+
+healthy_local_first_test() ->
+    G=ets:new(swarm_gossip,[named_table,set]),
+    D=ets:new(swarm_direct_path,[named_table,set]),
+    try
+        ets:insert(D,{{route,b},local}),
+        ?assertEqual(direct,swarm_direct_path:route(b)),
+        Rank=fun() -> ba_stream_routing:prioritize(sub,[a,b,c],#{}) end,
+        ?assertEqual([b,a,c],Rank()),
+        swarm_neighbour_health:observe(b,timeout),
+        ?assertEqual([b,a,c],Rank()),
+        swarm_neighbour_health:observe(b,timeout),
+        ?assertEqual([a,c,b],Rank()),
+        swarm_neighbour_health:observe(b,12),
+        ?assertEqual([b,a,c],Rank()),
+        ets:insert(G,{{b,b,<<"rating">>},#{value => ba_rating:wire(#{delay => unknown,availability => busy})}}),
+        ?assertEqual([a,c,b],Rank())
+    after ets:delete(G),ets:delete(D) end.

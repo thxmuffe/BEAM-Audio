@@ -3,7 +3,7 @@
 %% Connections are authenticated inputs; their identifiers and route controls
 %% are caller-owned (ba_stream_routing).
 -module(ba_stream_route).
--export([path_usable/3,new/1,inputs/3,standby_inputs/4,stalled/3,observe/3,probe/2]).
+-export([path_usable/3,new/1,inputs/3,standby_inputs/4,stalled/3,prefer/3,observe/3,probe/2]).
 
 -define(PROBE_MS,5000).
 
@@ -30,7 +30,8 @@ standby_inputs(Inputs,InitiallyHeld,Now,#{inputs := Old,held := Held}=S) ->
     Previous=maps:from_list([{Binding,maps:get(Conn,Held,undefined)} || {Conn,Binding} <- maps:to_list(Old)]),
     Updated=maps:from_list([{Conn,At} || {Conn,Binding} <- maps:to_list(Inputs),
         At <- [maps:get(Binding,Previous,maps:get(Conn,InitiallyHeld,undefined))],is_integer(At)]),
-    Next0=S#{mode => standby,inputs := Inputs,held := Updated,probe_at := undefined},
+    Base=case Inputs=:=Old of true -> S;false -> maps:without([trial,preferred_since],S) end,
+    Next0=Base#{mode => standby,inputs := Inputs,held := Updated,probe_at := undefined},
     Next=case maps:get(retry,Next0,undefined) of
         {Conn,_} when not is_map_key(Conn,Inputs) -> maps:remove(retry,Next0);
         _ -> Next0
@@ -41,7 +42,7 @@ standby_inputs(Inputs,InitiallyHeld,Now,#{inputs := Old,held := Held}=S) ->
     end.
 
 stalled(Conn,Now,#{mode := standby,primary := Conn}=S) when not is_map_key(retry,S) ->
-    switch_to_standby(S,Now);
+    switch_to_standby(maps:without([trial,preferred_since],S),Now);
 stalled(_,_,S) -> {S,[]}.
 
 switch_to_standby(#{held := Held}=S,_) when map_size(Held)=:=0 -> {S,[]};
@@ -56,15 +57,46 @@ switch_to_standby(#{held := Held,inputs := Inputs,primary := Primary}=S,Now) ->
             {S#{primary := Next,held := maps:remove(Next,Held),retry => {Next,2}},[Resume]}
     end.
 
+%% Probe a better standby alongside the playing input. Keep the primary
+%% until native duplicate reports prove the alternate wins on time.
+prefer(#{trial := {_,Until,_}}=S,Now,_) when Now<Until -> {S,[]};
+prefer(#{trial := {Other,_,_},inputs := Inputs}=S,_,_) ->
+    {maps:remove(trial,S),[{hold,maps:get(Other,Inputs)}]};
+prefer(#{mode := standby,primary := Primary,inputs := Inputs,held := Held}=S,Now,Rank)
+        when map_size(Inputs)=:=2,map_size(Held)=:=1,not is_map_key(retry,S) ->
+    [Other]=maps:keys(Held),
+    {Current,_,_}=maps:get(Primary,Inputs),
+    {Candidate,_,_}=maps:get(Other,Inputs),
+    Ready=Now>=maps:get(prefer_after,S,Now) andalso Rank(Candidate)<Rank(Current)
+          andalso optimizer_enabled(),
+    case {Ready,maps:get(preferred_since,S,Now)} of
+        {false,_} -> {maps:remove(preferred_since,S),[]};
+        {true,Since} when Now-Since<5000 -> {S#{preferred_since => Since},[]};
+        _ ->
+            Sample=(new(maps:get(ssrc,S)))#{inputs := Inputs},
+            Next=maps:remove(preferred_since,S),
+            {Next#{trial => {Other,Now+1500,Sample},prefer_after => Now+30000},
+             [{resume,maps:get(Other,Inputs)}]}
+    end;
+prefer(S,_,_) -> {S,[]}.
+
+observe(Rows,Now,#{trial := {Other,Until,Sample},primary := Primary}=S) when Now<Until ->
+    case ba_stream_routing_optimizer:suggest(Rows,Sample) of
+        {_,Other,[Primary]} -> switch_to_standby(maps:remove(trial,S),Now);
+        {Next,_,_} -> {S#{trial := {Other,Until,Next}},[]}
+    end;
 observe(_,_,#{mode := standby}=S) -> {S,[]};
 observe(Rows,Now,S) ->
-    case swarm_settings:app(stream_routing_optimizer,true) andalso
-         code:ensure_loaded(ba_stream_routing_optimizer) =:= {module,ba_stream_routing_optimizer} of
+    case optimizer_enabled() of
         true ->
             {Sampled,Keep,Hold}=ba_stream_routing_optimizer:suggest(Rows,S),
             freeze(Keep,Hold,Sampled,Now);
         false -> {S#{runs := #{}},[]}
     end.
+
+optimizer_enabled() ->
+    swarm_settings:app(stream_routing_optimizer,true) andalso
+    code:ensure_loaded(ba_stream_routing_optimizer) =:= {module,ba_stream_routing_optimizer}.
 
 freeze(_,[],S,_) -> {S,[]};
 freeze(Keep,Hold,#{held := Held,inputs := Inputs}=S,Now) ->

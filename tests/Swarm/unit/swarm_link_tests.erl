@@ -77,3 +77,15 @@ a_setup_does_not_wait_for_gathering_forever_test() ->
     ?assertEqual({ignore,Ready},swarm_link:event({gathering_state_change,complete},Ready)),
     {ready,Complete}=swarm_link:event({gathering_state_change,complete},Link),
     ?assertEqual({ignore,Complete},swarm_link:event({gather_deadline,Round},Complete)).
+
+local_selected_pair_test() ->
+    Route=fun(Type,Remote) ->
+        Ice=#{selected_pair_id => 1,checklist => #{1 => #{local_cand_id => a,remote_cand_id => b}},
+              local_cands => #{a => #{base => #{type => host,address => {192,168,1,7}}}},
+              remote_cands => #{b => #{type => Type,address => Remote}}},
+        swarm_link:selected_route(#{ice_agent => Ice})
+    end,
+    ?assertEqual(local,Route(host,{192,168,1,8})),
+    ?assertEqual(direct,Route(host,{192,168,2,8})),
+    ?assertEqual(direct,Route(srflx,{192,168,1,8})),
+    ?assertEqual(server,Route(relay,{192,168,1,8})).

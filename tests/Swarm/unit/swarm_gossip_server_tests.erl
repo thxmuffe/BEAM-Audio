@@ -1064,6 +1064,12 @@ reads_follow_the_way_the_targets_records_came_test() ->
             [{P,Kind} || {[P],#{<<"kind">> := Kind}} <- pushed()]
         end,
         ?assertEqual([{Next,<<"route">>}],Own(binary:copy(<<"C">>,32),S2)),
+        swarm_gossip_heard:learn_way(Target,Other),
+        swarm_neighbour_health:observe(Other,timeout),
+        swarm_neighbour_health:observe(Other,timeout),
+        ?assertEqual([{Next,<<"route">>}],Own(binary:copy(<<"F">>,32),S2)),
+        swarm_neighbour_health:observe(Other,10),
+        ?assertEqual([{Other,<<"route">>}],Own(binary:copy(<<"1">>,32),S2)),
         Forgot=cast({unroute,Target},S2),
         ?assertEqual(lists:sort([{Prev,<<"relay">>},{Next,<<"relay">>},{Other,<<"relay">>}]),
                      lists:sort(Own(binary:copy(<<"D">>,32),Forgot))),

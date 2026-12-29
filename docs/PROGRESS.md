@@ -6108,3 +6108,12 @@ A second sender's report was processed. This was a queue test with simulated
 traffic. It does not establish a bound on the link owner's own mailbox,
 latency under a sustained flood, graph completeness at scale or uninterrupted
 playback. No live Session or Azure run.
+
+## Overload protection, step 5
+
+Adaptive routed reads and audio provider selection passed 35 focused EUnit
+checks including locality, busy ratings, repeated negotiation timeouts,
+fallback and recovery, standby promotion and an inconclusive trial. These
+checks used simulated events. No live playback, impairment, Azure or Iroh
+comparison was run. Membership is unchanged. The effect of parallel audio
+during trials on bandwidth and continuity still needs measurement.

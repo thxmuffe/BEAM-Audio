@@ -8,7 +8,7 @@
          transport_stats/0,kind_stats/0]).
 -export([remember_message/2,remember_river_activity/2,trace_received/2,transport_count/3,
          count_send_error/0,count_rejected/0,measure_received/4,measure_gossip/5,kind_count/4]).
--export([learn_way/2,indirect/1,way/1,forget_way/1]).
+-export([learn_way/2,indirect/1,way/1,alternate/1,forget_way/1]).
 -ifdef(TEST).
 -export([connection/2]).
 -endif.
@@ -215,10 +215,32 @@ indirect(Limit) ->
             end
     end.
 
-learn_way(Device,Peer) -> ets:insert(table(),{{way,Device},Peer}),ok.
+%% Retain one previously observed next hop for a short detour. No new
+%% network searches, and the original reverse path for replies is untouched.
+learn_way(Device,Peer) ->
+    case way(Device) of
+        {ok,Other} when Other=/=Peer ->
+            ets:insert(table(),{slot(Device),Device,Other,mono()+60000});
+        _ -> ok
+    end,
+    ets:insert(table(),{{way,Device},Peer}),ok.
+%% Bound extra state independently of Swarm size. A collision loses a
+%% fallback, never the main route or the identity of the destination.
+slot(Device) -> {alternate,erlang:phash2(Device,256)}.
+alternate(Device) ->
+    Now=mono(),
+    case ets:lookup(table(),slot(Device)) of
+        [{_,Device,Peer,Until}] when Until>Now -> {ok,Peer};
+        _ -> none
+    end.
 way(Device) ->
     case ets:lookup(table(),{way,Device}) of [{_,Peer}] -> {ok,Peer};[] -> none end.
-forget_way(Device) -> ets:delete(table(),{way,Device}),ok.
+forget_way(Device) ->
+    ets:delete(table(),{way,Device}),
+    case ets:lookup(table(),slot(Device)) of
+        [{_,Device,_,_}=Entry] -> ets:delete_object(table(),Entry);
+        _ -> ok
+    end,ok.
 
 %% Always on, like the transport counters: per topic family and action, how
 %% many records and bytes. Repair messages are the family <<"repair">>.
