@@ -50,6 +50,22 @@ An unfiltered `snapshot(Neighbours)` uses only local state and reports `member`.
 Snapshots are ordinary Erlang values. They freeze identities, grant no rights
 and require no cleanup. Resolve again for a new round.
 
+## Group delivery
+
+```erlang
+swarm_gossip:group(Id,MemberIds),   % [] leaves
+swarm_gossip:promise(Topic,#{<<"group">> => Id,...}).
+```
+
+A topic of kind `group_promise` reaches only the group's members. Each member
+passes a new record on to its neighbours in the group, and refuses one from or
+by anyone else. The group knows nothing about its use: a calibration round or a
+graph-collecting proxy can each be one. Each member declares the group itself;
+declaring it sends that member's own records again.
+
+Limits: the members must be connected to each other through member-to-member
+links, and a lost datagram is not repaired. No topic uses it yet.
+
 ## Indirect discovery and group reads
 
 ```erlang

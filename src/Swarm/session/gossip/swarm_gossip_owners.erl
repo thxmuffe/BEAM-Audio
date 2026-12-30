@@ -34,12 +34,14 @@
 -callback gossip_lane(map()) -> atom().
 -optional_callbacks([gossip_text/2,gossip_handled/1,gossip_lane/1]).
 
--type kind() :: promise | neighbour_promise | neighbour_once | report | command | result | addressed | conversation
+-type kind() :: promise | group_promise | neighbour_promise | neighbour_once | report | command | result | addressed | conversation
               | open_request | ruling | read | setting | alarm | watch | question | {reply,[binary()]}.
 
 %% The kinds a part may choose; each fixes subject, delivery and retention.
 %% promise: what a Device says about itself, to the whole Session.
 kind(promise) -> #{subject => self};
+%% ... to the members of the group its value names (swarm_gossip:group/2).
+kind(group_promise) -> #{subject => self,delivery => group};
 %% ... to its neighbours only.
 kind(neighbour_promise) -> #{subject => self,delivery => neighbours};
 %% A one-hop announcement that matters only now.

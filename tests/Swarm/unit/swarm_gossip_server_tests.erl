@@ -1,4 +1,5 @@
 -module(swarm_gossip_server_tests).
+-export([gossip_topic/1,gossip_event/1]).
 -export([protocols/0,valid_read/1,read_lane/1,handle_read/3,check_reply/2]).
 -include_lib("eunit/include/eunit.hrl").
 
@@ -1906,3 +1907,39 @@ spare_sample_wire_test() ->
         ?assertEqual(none,udp()),
         ?assertEqual(none,sent())
     end).
+
+%% A group topic, owned by this module for the test below.
+gossip_topic(<<"test_group">>) -> {test_group,group_promise,60000,fun(#{<<"group">> := _}) -> ok end};
+gossip_topic(_) -> undefined.
+gossip_event(_) -> ok.
+
+group_records_stay_with_members_test() ->
+    Lanes=swarm_settings:component(gossip_lanes),
+    application:set_env(ba_device,gossip_lanes,
+        [case L of {swarm_gossip,W,Owners} -> {swarm_gossip,W,[?MODULE|Owners]};_ -> L end || L <- Lanes]),
+    try with_state([<<"B">>,<<"C">>,<<"D">>],fun(S0,{Session,InvKey,Ctx}) ->
+        {A,Key,C}=signer(Session,InvKey,Ctx),
+        Group=swarm_hex:random(16),Value=#{<<"group">> => Group},
+        Packet=swarm_gossip_record:sign(C,A,Key,{A,<<"test_group">>,Value},now_ms()),
+        From=fun(Peer,S) -> input(udp,Peer,<<"group">>,Packet,S) end,
+        Told=fun() -> lists:sort([To || {[To],#{<<"kind">> := <<"group">>}} <- pushed()]) end,
+        %% A Device in no such group keeps and passes on nothing.
+        Out=From(<<"B">>,S0),
+        ?assertEqual([],Told()),
+        ?assertEqual(#{},maps:get(records,Out)),
+        In=cast({group,Group,[maps:get(id,S0),A,<<"B">>,<<"C">>]},S0),
+        %% Refused from a neighbour outside the group.
+        Refused=From(<<"D">>,In),
+        ?assertEqual(#{},maps:get(records,Refused)),
+        %% Accepted from a member and passed to the other member only, once.
+        Got=From(<<"B">>,Refused),
+        ?assertEqual([<<"C">>],Told()),
+        ?assertEqual(1,map_size(maps:get(records,Got))),
+        From(<<"C">>,Got),
+        ?assertEqual([],Told()),
+        %% This Device's own goes to the members, and again when declared again.
+        Own=cast({make,self,<<"test_group">>,Value},Got),
+        ?assertEqual([<<"B">>,<<"C">>],Told()),
+        cast({group,Group,[maps:get(id,S0),<<"C">>]},Own),
+        ?assertEqual([<<"C">>],Told())
+    end) after application:set_env(ba_device,gossip_lanes,Lanes) end.

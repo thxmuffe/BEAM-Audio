@@ -15,12 +15,13 @@
 %% How a record travels (its topic decides):
 %%   river        through every node of the Session, kept and repaired
 %%   neighbours   one hop, to every neighbour
+%%   group        among a named group's members only, who pass it on
 %%   path         to one Device: directly, or relayed along a route
 %%   setup        a direct path's setup: through Reception until it works
 %%   introduction a neighbour search spread a few hops
 %% Who a record is about is its subject; who may read it, its seal
 %% (swarm_gossip_seal).
--type delivery() :: river | neighbours | path | setup | introduction.
+-type delivery() :: river | neighbours | group | path | setup | introduction.
 -type forwarding() :: always | until_handled.
 -type definition() :: #{kind := kind(), subject := subject(),
                         lifetime := pos_integer() | infinity, check := fun((term()) -> ok),
@@ -111,7 +112,9 @@ subject(device,_,_,#{<<"subject">> := Subject}) -> Subject.
 wire_hex(device) -> [{<<"subject">>,64}|?WIRE_HEX];
 wire_hex(_) -> ?WIRE_HEX.
 
-valid(Author,Subject,#{subject := Kind,check := Check},Value,Session) ->
+valid(Author,Subject,#{subject := Kind,check := Check}=Definition,Value,Session) ->
+    %% A group record names its group.
+    true=delivery(Definition)=/=group orelse swarm_hex:valid(maps:get(<<"group">>,Value),32),
     true=case Kind of self -> Subject=:=Author;session -> Subject=:=Session;
                       device -> swarm_hex:valid(Subject,64) andalso Subject=/=Author end,
     ok=Check(Value).

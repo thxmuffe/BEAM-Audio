@@ -58,6 +58,8 @@ receive_packet(udp,Peer,#{<<"kind">> := <<"introduce">>,<<"record">> := Packet,<
     accept({introduce,Hops},Peer,Packet,S);
 receive_packet(udp,Peer,#{<<"kind">> := <<"neighbour">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
     accept(neighbour,Peer,Packet,S);
+receive_packet(udp,Peer,#{<<"kind">> := <<"group">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
+    accept(group,Peer,Packet,S);
 receive_packet(_,Peer,#{<<"kind">> := <<"control">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
     accept(control,Peer,Packet,S);
 receive_packet(udp,Peer,#{<<"kind">> := <<"relay">>,<<"to">> := Raw,
@@ -149,6 +151,13 @@ receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Peer
         true -> receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
         false -> rejected(S)
     end;
+%% Only between members of a group this Device is in.
+receive_record(group,group,Peer,Packet,#{author := A,value := #{<<"group">> := Group}}=Record,Definition,S) ->
+    Members=maps:get(Group,maps:get(groups,S,#{}),[]),
+    case lists:member(Peer,Members) andalso lists:member(A,Members) andalso swarm_direct_path:connected(Peer) of
+        true -> receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
+        false -> rejected(S)
+    end;
 receive_record({introduce,Hops},introduction,Peer,Packet,Record,_,S) ->
     case Hops=<swarm_gossip_introduction:max_hops() of
         true -> swarm_gossip_introduction:heard(Peer,Hops,Packet,Record,S);
@@ -226,6 +235,7 @@ applied(Peer,Key,Packet,#{author := Author,subject := Subj,revision := Rev}=Reco
                     end,
                     swarm_gossip_send:forward_read(Peer,Subj,Packet,How,S),S;
                 neighbours -> remember_neighbour(Peer,Key,S);
+                group -> swarm_gossip_send:to_group(forwarded,Record#{packet => Packet},[Peer,Author],S),S;
                 _ -> S
             end,
             [swarm_gossip_events:deliver(Record#{from => Peer},Via) ||

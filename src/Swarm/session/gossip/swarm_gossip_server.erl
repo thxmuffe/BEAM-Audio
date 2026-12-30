@@ -116,6 +116,7 @@ sign_revision(Subject,Topic,Value,Via,Rev,#{id := Id,context := C,private := Pri
                     false -> Ready
                 end;
                 neighbours -> swarm_gossip_send:broadcast(neighbour,undefined,Record,Ready),Ready;
+                group -> swarm_gossip_send:to_group(published,Record,[],Ready),Ready;
                 setup -> swarm_gossip_send:send_path(Via,Subject,Packet,Ready);
                 path -> swarm_gossip_send:send_addressed(Subject,Topic,Value,Packet,Ready),Ready
             end
@@ -169,6 +170,14 @@ handle_cast_now({replay_lane,Lane},#{id := Id,records := Records}=S) ->
 handle_cast_now({direct,Device,Topic,Value,{Caller,Tag}},#{context := Context}=S) ->
     Next=case Context of undefined -> S;_ -> sign_own(Device,Topic,Value,S) end,
     Caller ! {gossip_processed,Tag,erlang:monotonic_time(millisecond)},
+    {noreply,Next};
+handle_cast_now({group,Group,Members},S) ->
+    Groups=maps:remove(Group,maps:get(groups,S,#{})),
+    Next=S#{groups => case Members of [] -> Groups;_ -> Groups#{Group => Members} end},
+    %% Members not yet listening when this was first sent get it now.
+    [swarm_gossip_send:to_group(published,R,[],Next) ||
+        #{author := A,value := #{<<"group">> := G}}=R <- maps:values(maps:get(records,Next)),
+        G=:=Group,A=:=maps:get(id,Next,undefined)],
     {noreply,Next};
 handle_cast_now(_,#{context := undefined}=S) -> {noreply,S};
 handle_cast_now({make,Subject0,Topic,Value,Rev},#{id := Id,context := #{session := Session}}=S) ->

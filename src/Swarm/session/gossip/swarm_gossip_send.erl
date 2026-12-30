@@ -6,6 +6,7 @@
 -module(swarm_gossip_send).
 -export([forward_read/5,send_answer/5,reroute/2]).
 -export([frame/2,control/1,seal/2]).
+-export([to_group/4]).
 -export([send_datagram/2,try_direct/2,send_record/3,send_copies/5,broadcast/4,send_addressed/5,send_path/4,send_setup/3]).
 
 utc() -> erlang:system_time(millisecond).
@@ -151,6 +152,12 @@ route(To,Session,Topic,Expires,Records) ->
         _ -> []
     end.
 
+%% To the connected neighbours in the record's group, less those who have it.
+to_group(Action,#{value := #{<<"group">> := Group}}=Record,Have,S) ->
+    Members=maps:get(Group,maps:get(groups,S,#{}),[]),
+    send_copies(group,Action,Record,[P || P <- swarm_direct_path:connected(),lists:member(P,Members),
+                                          not lists:member(P,Have)],S).
+
 broadcast(Kind,From,Record,S) ->
     Action=case From of undefined -> published;_ -> forwarded end,
     send_copies(Kind,Action,Record,swarm_direct_path:connected()--[From],S).
@@ -169,7 +176,7 @@ relay_copies(Wire,Peers) ->
 
 %% Requests, media signalling and answers retain their addressed path.
 control(Packet) -> frame(control,Packet).
--type frame_kind() :: river | control | introduce | neighbour | swarm_gossip_river:repair_kind().
+-type frame_kind() :: river | control | introduce | neighbour | group | swarm_gossip_river:repair_kind().
 -spec frame(frame_kind(),binary()) -> map().
 frame(Kind,Packet) -> #{<<"kind">> => atom_to_binary(Kind),<<"record">> => {bytes,Packet}}.
 send_record(Peer,Frame,S) -> send_datagram(Peer,seal(Frame,S)).
