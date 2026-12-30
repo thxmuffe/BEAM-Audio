@@ -171,14 +171,8 @@ handle_cast_now({direct,Device,Topic,Value,{Caller,Tag}},#{context := Context}=S
     Next=case Context of undefined -> S;_ -> sign_own(Device,Topic,Value,S) end,
     Caller ! {gossip_processed,Tag,erlang:monotonic_time(millisecond)},
     {noreply,Next};
-handle_cast_now({group,Group,Members},S) ->
-    Groups=maps:remove(Group,maps:get(groups,S,#{})),
-    Next=S#{groups => case Members of [] -> Groups;_ -> Groups#{Group => Members} end},
-    %% Members not yet listening when this was first sent get it now.
-    [swarm_gossip_send:to_group(published,R,[],Next) ||
-        #{author := A,value := #{<<"group">> := G}}=R <- maps:values(maps:get(records,Next)),
-        G=:=Group,A=:=maps:get(id,Next,undefined)],
-    {noreply,Next};
+handle_cast_now({groups,Owner,Groups},S) ->
+    {noreply,S#{groups => (maps:get(groups,S,#{}))#{Owner => Groups}}};
 handle_cast_now(_,#{context := undefined}=S) -> {noreply,S};
 handle_cast_now({make,Subject0,Topic,Value,Rev},#{id := Id,context := #{session := Session}}=S) ->
     Subject=case Subject0 of self -> Id;session -> Session;Device -> Device end,
@@ -262,6 +256,7 @@ handle_info({forward,Packet},#{deferred := Pending,river_packets := Index,record
     {noreply,S#{deferred := Rest}};
 handle_info(repair,S) ->
     erlang:send_after(10000,self(),repair),
+    swarm_gossip_group:offer(S),
     {noreply,swarm_gossip_work:put(repair,repair,S)};
 handle_info({sample_load,Due},S) ->
     Next=swarm_load:sample(Due,S),

@@ -2,7 +2,9 @@
 -module(swarm_gossip).
 %% Records this Device makes.
 -export([reroute/1]).
--export([group/2]).
+-export([groups/2]).
+-export_type([groups/0]).
+-type groups() :: #{binary() => [binary()]}.
 -export([promise/2,observe/3,observe/4,observe_now/3,direct/3,direct/4,fold/2]).
 %% Kept promises (swarm_gossip_promises).
 -export([kept/3,renew/2,lapsed/2,lapsed/3,lapse_delay/3]).
@@ -20,11 +22,11 @@ start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),
 %% This Device's promise about itself, for the whole Session.
 -spec promise(binary(),term()) -> ok.
 promise(Topic,Value) -> cast({make,self,Topic,Value}).
-%% The members of a group this Device is in ([] leaves it). Records of group
-%% delivery go to those of them that are neighbours, which pass them on; from
-%% anyone else they are refused. Declaring it sends this Device's own again.
--spec group(binary(),[binary()]) -> ok.
-group(Id,Members) -> cast({group,Id,Members}).
+%% The groups Owner is in now, each ID with its members; it replaces what Owner
+%% declared before. Records of group delivery go to those members that are
+%% neighbours, which pass them on; from anyone else they are refused.
+-spec groups(atom(),groups()) -> ok.
+groups(Owner,Groups) -> cast({groups,Owner,Groups}).
 %% A delay summary for the neighbour this Device answers a Watch through.
 fold(Peer,Summary) -> cast({fold,Peer,Summary}).
 %% This Device's observation of a Device (its ID) or of the Session (session).

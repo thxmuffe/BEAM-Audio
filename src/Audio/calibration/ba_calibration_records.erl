@@ -13,8 +13,10 @@ gossip_topic(<<"calibrate:",Id/binary>>) ->
 %% A Device with a speaker says so once. One without says nothing about
 %% calibration at all, and no starter waits for it.
 gossip_topic(<<"calibrates">>) -> {calibrates,promise,infinity,fun(true) -> ok end};
-gossip_topic(<<"spatial">>) -> {spatial,promise,infinity,fun valid/1};
-gossip_topic(<<"loudness">>) -> {loudness,promise,infinity,fun valid_loudness/1};
+%% What a member of a round heard, for that round's group only: <<"group">> is the
+%% round's ID.
+gossip_topic(<<"spatial">>) -> {spatial,group_promise,infinity,fun valid/1};
+gossip_topic(<<"loudness">>) -> {loudness,group_promise,infinity,fun valid_loudness/1};
 %% The volume of a round's sounds, from its starter (ba_calibration_player).
 %% It also tells the whole Session that a round began. Builds before 2026-12-25
 %% move their volume knob to it.
@@ -23,7 +25,7 @@ gossip_topic(_) -> undefined.
 
 gossip_event({delivered,#{author := A,topic := <<"calibrate:",Id/binary>>,value := V}}) ->
     ba_calibration:event({record,A,Id,V});
-gossip_event({delivered,#{topic := <<"loudness">>,value := #{<<"round">> := Id}}}) ->
+gossip_event({delivered,#{topic := <<"loudness">>,value := #{<<"group">> := Id}}}) ->
     ba_calibration:event({loudness,Id});
 gossip_event({delivered,#{author := A,topic := <<"calibration_volume">>,value := #{<<"round">> := Id},revision := At}}) ->
     case swarm_session:published_status() of
@@ -79,7 +81,7 @@ valid_record(#{<<"start_ms">> := Start,<<"stack">> := Stack}=V)
     true=lists:sum([N+min(W,1) || [_,N,_,W|_] <- Stack])=<128,ok.
 
 %% A Device's place in a round, and what its reference microphone heard.
-valid(#{<<"round">> := Id,<<"heard">> := B,<<"role">> := Role,<<"position">> := Position}=V)
+valid(#{<<"group">> := Id,<<"heard">> := B,<<"role">> := Role,<<"position">> := Position}=V)
         when map_size(V)=:=4,is_binary(B),byte_size(B)=<640,byte_size(B) rem 5=:=0 ->
     true=swarm_hex:valid(Id,32) andalso valid_placement(Role,Position),
     true=lists:all(fun([Slot,Us,SNR]) -> Slot>=1 andalso Slot=<128 andalso abs(Us)<1200000 andalso SNR=<200 end,arrivals(V)),
@@ -91,7 +93,7 @@ valid_placement(Role,Position) ->
     andalso (Position=:=[] orelse (is_list(Position) andalso length(Position)=:=3
         andalso lists:all(fun(X) -> is_number(X) andalso abs(X)=<10000 end,Position))).
 
-valid_loudness(#{<<"round">> := Id,<<"levels">> := L,<<"volumes">> := V}=R)
+valid_loudness(#{<<"group">> := Id,<<"levels">> := L,<<"volumes">> := V}=R)
         when map_size(R)=:=3,is_binary(L),byte_size(L)=<384,byte_size(L) rem 3=:=0,is_binary(V),byte_size(V)=<16 ->
     true=swarm_hex:valid(Id,32),
     true=lists:all(fun({S,Db}) -> S>=1 andalso S=<128 andalso abs(Db)=<3000 end,[{S,Db} || <<S:8,Db:16/signed>> <= L]),

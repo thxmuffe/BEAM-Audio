@@ -83,7 +83,8 @@ open(Sealed) -> swarm_gossip_seal:open(get(envelope),get(session),Sealed).
 pushed() -> case udp() of {To,M} -> [{[To],M}|pushed()];none -> [] end.
 flush() -> receive _ -> flush() after 0 -> ok end.
 input(Via,Peer,Kind,Packet,S) ->
-    Wire=seal(#{<<"kind">> => Kind,<<"record">> => {bytes,Packet}}),
+    Message=case Packet of #{} -> Packet;_ -> #{<<"kind">> => Kind,<<"record">> => {bytes,Packet}} end,
+    Wire=seal(Message),
     Event=case Via of udp -> {datagram,Peer,Wire};reception -> {reception_delivery,test,Peer,base64:encode(Wire)} end,
     {noreply,Next}=info(Event,S),Next.
 river(Peer,Packet,S) -> input(udp,Peer,<<"river">>,Packet,S).
@@ -1556,12 +1557,12 @@ spatial_promise_test() ->
     {Session,InvKey,Ctx}=context(),
     {Id,Key,C}=signer(Session,InvKey,Ctx),
     Now=now_ms(),
-    Value=#{<<"round">> => binary:copy(<<"F">>,32),<<"role">> => binary:copy(<<"a">>,32),
+    Value=#{<<"group">> => binary:copy(<<"F">>,32),<<"role">> => binary:copy(<<"a">>,32),
             <<"position">> => [-2.25,1.3,1.85],
             <<"heard">> => << <<Slot:8,-1199999:24/signed,200:8>> || Slot <- lists:seq(1,128) >>},
     Packet=swarm_gossip_record:sign(C,Id,Key,{Id,<<"spatial">>,Value},Now),
     ?assertMatch({ok,#{author := Id,value := Value}},swarm_gossip_record:check(Packet,Ctx,Now)),
-    ?assertEqual(river,swarm_gossip_record:delivery(swarm_gossip_record:topic(<<"spatial">>))).
+    ?assertEqual(group,swarm_gossip_record:delivery(swarm_gossip_record:topic(<<"spatial">>))).
 
 session_setting_overtakes_queued_reporting_test() ->
     with_state(fun(S,_) ->
@@ -1927,7 +1928,7 @@ group_records_stay_with_members_test() ->
         Out=From(<<"B">>,S0),
         ?assertEqual([],Told()),
         ?assertEqual(#{},maps:get(records,Out)),
-        In=cast({group,Group,[maps:get(id,S0),A,<<"B">>,<<"C">>]},S0),
+        In=cast({groups,test,#{Group => [maps:get(id,S0),A,<<"B">>,<<"C">>]}},S0),
         %% Refused from a neighbour outside the group.
         Refused=From(<<"D">>,In),
         ?assertEqual(#{},maps:get(records,Refused)),
@@ -1937,9 +1938,18 @@ group_records_stay_with_members_test() ->
         ?assertEqual(1,map_size(maps:get(records,Got))),
         From(<<"C">>,Got),
         ?assertEqual([],Told()),
-        %% This Device's own goes to the members, and again when declared again.
-        Own=cast({make,self,<<"test_group">>,Value},Got),
+        %% This Device's own goes to the members.
+        cast({make,self,<<"test_group">>,Value},Got),
         ?assertEqual([<<"B">>,<<"C">>],Told()),
-        cast({group,Group,[maps:get(id,S0),<<"C">>]},Own),
-        ?assertEqual([<<"C">>],Told())
+        %% A lost record is repaired: told, asked for and sent.
+        Lacking=cast({groups,test,#{Group => [maps:get(id,S0),A,<<"C">>]}},In),
+        Holding=cast({groups,test,#{Group => [maps:get(id,S0),A,<<"C">>]}},Got),
+        swarm_gossip_group:offer(Holding),
+        [{<<"C">>,#{<<"kind">> := <<"group_have">>}=Have}]=[{To,M} || {[To],M} <- pushed()],
+        Asked=input(udp,<<"C">>,<<"group_have">>,Have,Lacking),
+        [{_,#{<<"kind">> := <<"group_want">>}=Want}]=[{To,M} || {[To],M} <- pushed()],
+        input(udp,<<"C">>,<<"group_want">>,Want,Holding),
+        [{_,#{<<"kind">> := <<"group">>,<<"record">> := Sent}}]=[{To,M} || {[To],M} <- pushed()],
+        ?assertEqual(Packet,Sent),
+        ?assertEqual(Lacking,Asked)
     end) after application:set_env(ba_device,gossip_lanes,Lanes) end.

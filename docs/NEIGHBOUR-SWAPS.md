@@ -89,9 +89,9 @@ For ranking by physical distance. Owner's decision (2026-12-30): opt-in only.
   shares it. Calibration is the first source. No GPS or network guess.
 
 This switch covers neighbour choice only. The owner has decided (2026-12-30) that
-calibration results should stay within the calibration group. That is not built.
-Today its signed `spatial` record still reaches the whole Session
-with any position set by hand and what the reference microphone heard ([calibration](protocols/calibration.md)).
+calibration results stay within the calibration group: the signed `spatial`
+record, with any position set by hand and what the reference microphone heard,
+reaches only the round's members ([calibration](protocols/calibration.md)).
 
 ## Open before building
 

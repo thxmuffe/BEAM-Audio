@@ -60,6 +60,10 @@ receive_packet(udp,Peer,#{<<"kind">> := <<"neighbour">>,<<"record">> := Packet}=
     accept(neighbour,Peer,Packet,S);
 receive_packet(udp,Peer,#{<<"kind">> := <<"group">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
     accept(group,Peer,Packet,S);
+receive_packet(udp,Peer,#{<<"kind">> := Kind,<<"group">> := Group,<<"record">> := Data}=M,#{banned := B}=S)
+        when map_size(M)=:=3,(Kind=:= <<"group_have">> orelse Kind=:= <<"group_want">>),
+             is_binary(Data),byte_size(Data)=<1024,byte_size(Data) rem 16=:=0,not is_map_key(Peer,B) ->
+    swarm_gossip_group:repair(Kind,Group,Data,Peer,S);
 receive_packet(_,Peer,#{<<"kind">> := <<"control">>,<<"record">> := Packet}=M,S) when map_size(M)=:=2 ->
     accept(control,Peer,Packet,S);
 receive_packet(udp,Peer,#{<<"kind">> := <<"relay">>,<<"to">> := Raw,
@@ -153,7 +157,7 @@ receive_record(neighbour,neighbours,Peer,Packet,#{author := Peer,subject := Peer
     end;
 %% Only between members of a group this Device is in.
 receive_record(group,group,Peer,Packet,#{author := A,value := #{<<"group">> := Group}}=Record,Definition,S) ->
-    Members=maps:get(Group,maps:get(groups,S,#{}),[]),
+    Members=swarm_gossip_group:members(Group,S),
     case lists:member(Peer,Members) andalso lists:member(A,Members) andalso swarm_direct_path:connected(Peer) of
         true -> receive_local(Peer,Packet,Record,Definition,undefined,heard_from(Peer,S));
         false -> rejected(S)

@@ -154,7 +154,7 @@ route(To,Session,Topic,Expires,Records) ->
 
 %% To the connected neighbours in the record's group, less those who have it.
 to_group(Action,#{value := #{<<"group">> := Group}}=Record,Have,S) ->
-    Members=maps:get(Group,maps:get(groups,S,#{}),[]),
+    Members=swarm_gossip_group:members(Group,S),
     send_copies(group,Action,Record,[P || P <- swarm_direct_path:connected(),lists:member(P,Members),
                                           not lists:member(P,Have)],S).
 

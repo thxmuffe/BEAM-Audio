@@ -81,9 +81,10 @@ not pass it on, so plain Devices must know all of them.
   later, 1.5 s after a Bluetooth output. The first half of
   the runs rises, and the rest falls. A rising and a falling run hide each other, so at least 1.5 s
   separates the two halves.
-- The signed `spatial` promise is kept and repaired across the Session: the round, role,
-  position and one reading per detected output (one-byte slot, signed 24-bit arrival in
-  microseconds, one-byte SNR).
+- The signed `spatial` promise is kept and repaired within the round's
+  [group](../SWARM.md#group-delivery): `group` (the round's ID), role, position and one
+  reading per detected output (one-byte slot, signed 24-bit arrival in microseconds,
+  one-byte SNR). `loudness` goes the same way. Devices outside the round receive neither.
 - Replaying a promise never triggers audio or changes timing.
 
 ## Sounds and volume

@@ -53,7 +53,7 @@ and require no cleanup. Resolve again for a new round.
 ## Group delivery
 
 ```erlang
-swarm_gossip:group(Id,MemberIds),   % [] leaves
+swarm_gossip:groups(Owner,#{Id => MemberIds}),  % replaces the owner's groups
 swarm_gossip:promise(Topic,#{<<"group">> => Id,...}).
 ```
 
@@ -63,8 +63,12 @@ by anyone else. The group knows nothing about its use: a calibration round or a
 graph-collecting proxy can each be one. Each member declares the group itself;
 declaring it sends that member's own records again.
 
+Every 10 s a member tells one member neighbour the fingerprints of the records
+it holds, and that neighbour asks for those it lacks, so a lost datagram, a late
+member and a restart are made good. Calibration results use this.
+
 Limits: the members must be connected to each other through member-to-member
-links, and a lost datagram is not repaired. No topic uses it yet.
+links. A large group converges slowly, one neighbour at a time.
 
 ## Indirect discovery and group reads
 
