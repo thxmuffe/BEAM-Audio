@@ -158,4 +158,5 @@ observe(Bands,S) ->
 
 links(#{active := Active}=S) ->
     #{active => maps:keys(Active),outside => swarm_outside_link:peer(S),
-      slots => swarm_neighbour_policy:free_slots(S),busy => swarm_load:busy()}.
+      slots => swarm_neighbour_policy:free_slots(S),busy => swarm_load:busy(),
+      in_use => swarm_link_use:peers()}.

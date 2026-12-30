@@ -34,8 +34,9 @@ published_connections_do_not_wait_for_media_workers_test() ->
     {ok,PubSub}=pg:start_link(swarm_published_state),
     {ok,Graph}=swarm_local_graph:start_link(),
     _=swarm_published_state:open(ba_stream_host_state),
+    _=swarm_link_use:open(),
     Worker=spawn(fun() -> receive stop -> ok end end),
-    Sub=#{intent => #{},source => <<"microphone">>,state => active,media => Worker},
+    Sub=#{intent => #{},source => <<"microphone">>,state => active,media => Worker,upstream => <<"source">>},
     S=#{offers => #{},sources => #{},subscriptions => #{sub => Sub},providers => #{},
         publishing => true,suspended => false,rejected => 0},
     Info=#{role => receiver,peer => <<"peer">>,attempt => <<"attempt">>,
@@ -47,6 +48,11 @@ published_connections_do_not_wait_for_media_workers_test() ->
         %% Neither this worker nor the owner needs to answer a read request.
         Named=Info#{source_key => <<"microphone">>},
         ?assertEqual([Named],ba_stream_host:published_connections()),
+        %% Swarm hears whose links the streams use: a spare and a listener too.
+        ?assertEqual([<<"source">>],swarm_link_use:peers()),
+        Used=S1#{standbys => #{{sub,<<"spare">>} => #{}},providers => #{{<<"listener">>,<<"wire">>} => #{}}},
+        {noreply,_}=ba_stream_host:handle_info({media_connection,Worker,Info#{held := true}},Used),
+        ?assertEqual([<<"listener">>,<<"source">>,<<"spare">>],swarm_link_use:peers()),
         Held=Named#{held := true},
         {noreply,S2}=ba_stream_host:handle_info({media_connection,Worker,Held},S1),
         ?assertEqual([Held],ba_stream_host:published_connections()),

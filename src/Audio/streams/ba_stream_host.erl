@@ -111,6 +111,7 @@ init([]) ->
     %% A restarted host can have missed publications already in gossip.
     swarm_gossip:replay(<<"publication:">>),
     _=swarm_published_state:open(ba_stream_host_state),
+    _=swarm_link_use:open(),
     _=swarm_published_state:subscribe(clock_ready),
     _=swarm_published_state:subscribe(silence),
     _=swarm_published_state:subscribe(network_changed),
@@ -645,12 +646,19 @@ publish(#{publishing := true,subscriptions := Subs,providers := Providers}=S) ->
     ok=swarm_published_state:publish(ba_stream_host_state,
         #{view => View,workers => Workers,connections => Connections,measurements => Measurements,carriers => Carriers},
         {View,Connections,Measurements,Carriers}),
+    swarm_link_use:publish(used_peers(S)),
     case lists:sort(Previous)=:=lists:sort(maps:values(Connections)) of
         true -> ok;
         false -> swarm_published_state:notify(ba_media_topology)
     end,
     S;
 publish(S) -> S.
+
+%% Whom streams come from, held spares included, and whom they go to.
+used_peers(#{subscriptions := Subs,providers := Providers}=S) ->
+    [ba_stream_builder:upstream(R) || #{media := Pid}=R <- maps:values(Subs),is_pid(Pid)]++
+    [Peer || {_,Peer} <- maps:keys(maps:get(standbys,S,#{}))]++
+    [Peer || {Peer,_} <- maps:keys(Providers)].
 
 active_broadcast(#{suspended := false,sources := Sources}) ->
     case maps:get(ba_stream_payload:broadcast_source(),Sources,undefined) of

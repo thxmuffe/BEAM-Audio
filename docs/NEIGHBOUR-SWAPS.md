@@ -76,8 +76,9 @@ In a large Session the pace decides the Reception load; measure it.
   Physical location is the natural source. Devices report none today, and
   sharing even a coarse position needs consent
   ([location](NEIGHBOURHOODS.md#evidence-and-location)).
-* **Which links carry audio.** Audio must tell Swarm through a generic
-  interface. Required before any live swap.
+* **Which links carry audio.** Done: an application publishes the peers it uses
+  through [swarm_link_use](../src/Swarm/session/swarm_link_use.erl). Audio lists
+  its sources, held spares and listeners. A swap must count them as protected.
 * **Mixed versions.** Offer swaps only to Devices that announced support.
 * **Scale.** The replay had 60 Devices with about 11 links each.
 

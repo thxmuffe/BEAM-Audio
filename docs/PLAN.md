@@ -35,8 +35,8 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    improved disjoint pairing in a fresh run. [Offline four-party swaps](SWARM-COMPARISON.md#four-party-swaps)
    go much further, given one temporary extra link during setup. A
    [design](NEIGHBOUR-SWAPS.md) uses it. Only the exchange is built, unit tested
-   and not connected to Devices. A live swap needs distances
-   from somewhere and Audio's in-use links first. In large Sessions each Device's physical location is a natural thing
+   and not connected to Devices. Audio reports the links it uses. A live swap needs distances
+   from somewhere first. In large Sessions each Device's physical location is a natural thing
    to rank by; the replays use simulated regions. See [handover](HANDOVER.md).
    Keep [memory-only sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
    separate. Include [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
