@@ -6256,3 +6256,42 @@ The origin's fallback and the return path are unchanged. All 85 gossip server
 EUnit tests passed, including healthy neighbour preference, loop suppression
 and keeping the guessed hop out of learned routes. Report coverage, latency
 and total traffic under failures remain unmeasured with this change.
+
+### One detour at a dead end — 40 local Devices
+
+Three alternating runs each of 15d541f1 and 22ed3aed on one Mac. Same compiled
+runtime with only swarm_gossip_send recompiled from each revision. Fresh local
+Reception, clock and CLI home per run, loopback ICE, session-load.config
+(neighbour target four), Monitor plus 39 silent Devices in separate VMs.
+After a graph showed all 40, run one default beamaudio report via the Monitor,
+suspend Devices 4, 9, 14, 19, 24, 29, 34 and 39 with SIGSTOP, repeat, resume
+and shut down. Topologies varied. No audio or Azure.
+
+| Measure | Healthy before | Healthy after | Eight frozen before | Eight frozen after |
+| --- | ---: | ---: | ---: | ---: |
+| Completed reads across three runs | 356/360 | 360/360 | 288/288 | 281/288 |
+| Devices with all three reads across runs | 116/120 | 120/120 | 96/96 | 91/96 |
+| Successful read p50 / p95 (ms) | 235 / 285 | 241 / 296 | 225 / 269 | 228 / 292 |
+| Mean full report (s) | 20.63 | 16.57 | 71.76 | 82.57 |
+| Mean gossip sent (decimal MB) | 4.77 | 4.70 | 5.68 | 1.88 |
+| Mean gossip sends | 9,284 | 8,998 | 12,129 | 4,658 |
+| Mean flooded / routed copies | 6,213 / 93 | 6,156 / 87 | 8,444 / 150 | 210 / 557 |
+| Flooded plus routed copies per completed read | 53.1 | 52.0 | 89.5 | 8.2 |
+
+Every unfrozen Device answered at least once each run. Count one read for
+each error-free levels, streams or joins export per unfrozen Device including
+the Monitor. Latency pools successful CLI collection durations, including CLI
+startup. Whole report time includes failures and frozen targets. Before the
+change the frozen reports discovered 38, 39 and 40 targets, afterwards 40 each.
+That unequal timeout workload limits the time comparison. The only pair with
+all 40 targeted took 78.80 and 80.76 s. Graph counter deltas bracketing each
+report cover all unfrozen Devices, including background gossip and graph
+traffic. These are transport counters, not total network interface bytes.
+
+With eight frozen, gossip bytes fell 67% and copies per success fell 91%.
+Successful reads by run were 96, 96, 96 before and 90, 95, 96 after. This is
+a coverage risk, with too few runs to isolate its cause. Successful reads did
+not get faster. The first healthy report had 30–31 no_route events at the
+origin in every run, unlike the earlier low-flood baseline. Do not combine
+those experiments. Compare first and repeat reports with a fixed target list
+and trace missed reads before changing the fallback again.

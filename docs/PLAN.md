@@ -5,13 +5,12 @@
 The [largest live Session](PROGRESS.md#largest-live-session-azure-in-two-subscriptions--2026-12-29),
 about 330 Devices, sets the order. Work from the top, one change at a time.
 
-1. **Reads that cannot be routed are flooded.** The retry change of 30 December made
-   [no measurable difference](PROGRESS.md#the-retry-change-measured-locally--no-gain-at-40-devices)
-   with 40 local Devices: the floods moved to relays that have no way to the target.
-   Relays now try one neighbour there.
-   Repeat the 40-Device comparison with zero and eight frozen. Count distinct
-   reachable Devices answering, latency and all forwarded copies per answer,
-   including routed hops. Check coverage before scaling up.
+1. **Recover missing reads without bringing back floods.** With eight of 40
+   Devices frozen, [one detour](PROGRESS.md#one-detour-at-a-dead-end--40-local-devices)
+   cut gossip bytes by 67% but completed 281 of 288 reads against 288 before.
+   Repeat with a fixed roster, separate first and warm reports and trace the
+   missed reads. Check why first reports flood from the requester even when
+   healthy. Keep the current retry deadline and return path for comparison.
 2. **A large report says nothing about most Devices** (80 of 353). Get a little from
    every Device before much from a few.
 3. **Automatic response time fell to 200 ms**, which did not play. Not reproduced or
