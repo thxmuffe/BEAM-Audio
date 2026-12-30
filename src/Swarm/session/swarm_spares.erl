@@ -55,8 +55,8 @@ prune(Now,#{active := Active,spares := Old,failed := Failed}=S) ->
 prepare(Now,#{searched := true,spares := _,startup := Start}=S) ->
     #{spares := Spare}=Next=prune(Now,S),
     Random=pick(length(Spare),[P || {P,_} <- Spare]),
-    Queue=lists:sublist(swarm_neighbourhoods:order(Random,Next),2),
-    Next#{startup := Start#{queue := Queue}};
+    {Order,Measured}=swarm_neighbourhoods:order(Random,Next),
+    Measured#{startup := Start#{queue := lists:sublist(Order,2)}};
 prepare(_,S) -> S.
 
 remove(P,#{spares := Old}=S) -> S#{spares := lists:keydelete(P,1,Old)};

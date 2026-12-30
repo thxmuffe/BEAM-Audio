@@ -84,3 +84,15 @@ poor_evidence_does_not_exclude_test() ->
     Config=#{roles => [],prefer => [a],proximity => #{}},
     ?assertEqual([a,b],swarm_tman:repair([],Rows,Config)),
     ?assertEqual([c,a,b],swarm_tman:repair([],Rows++[#{peer => c}],Config)).
+
+ranking_evidence_test() ->
+    [A,B,C]=[id(N) || N <- [2,3,4]],
+    Config=#{roles => [],prefer => [],proximity => #{}},
+    S=(state())#{preferences => Config},
+    {[A,B,C],First}=swarm_neighbourhoods:order([A,B,C],S),
+    ?assertMatch(#{ranking := #{repairs := 1,candidates := 3,known := 0,
+                               first_changed := 0,pair_changed := 0}},First),
+    {[C,A,B],Next}=swarm_neighbourhoods:order([A,B,C],First#{preferences := Config#{prefer := [C]}}),
+    ?assertMatch(#{ranking := #{repairs := 2,candidates := 6,known := 1,
+                               first_changed := 1,pair_changed := 1}},Next),
+    ?assertEqual({[A,B],state()},swarm_neighbourhoods:order([A,B],state())).

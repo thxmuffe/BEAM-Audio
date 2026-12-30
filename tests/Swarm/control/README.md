@@ -305,21 +305,23 @@ Look for `graph.stats.gossip_kinds.spares.received` in the settled JSON.
 The pair gives sample count and signed record bytes. The fixture checks
 joining and settlement. It does not force a neighbour loss.
 
-### Paired recovery comparison
+### Neighbour repair comparison
 
-Run from BEAM-Audio after building the core and local Reception. Both arms
+Run from BEAM-Audio after building the core and local Reception. All three modes
 use the same CLI, loopback ICE, shared silent VM, target four and temporary
 homes. Counts include the Monitor. The fixture never selects an existing
 Session. It stops numbered Devices in descending order, using normal CLI
 shutdown, then starts the same numbered Devices again.
 
 ```sh
-python3 tests/Swarm/control/neighbour-comparison.py --total 100 --keep 10 --warm 30
+python3 tests/Swarm/control/neighbour-comparison.py --total 100 --keep 10 --warm 30 --rounds 3 --reverse
 python3 tests/Swarm/control/neighbour-comparison.py --total 1000 --keep 10 --warm 30 --wait 180 --reverse
 ```
 
-The first command runs control then spare exchange. The second reverses
-the order. Each arm checks settlement after joining, after the warm-up,
+Default order is exchange off (`control`), random (`spares`), then
+`tman` with reliability followed by responsiveness. No synthetic attributes.
+`--reverse` reverses the initial order. Each round rotates it by one.
+`--only tman` runs just that mode. Each arm checks settlement after joining, after the warm-up,
 after shrinking and after regrowth. A failed settlement ends that arm.
 The harness prints the path to aggregate JSON Lines in `builds/test-artifacts`.
 It removes temporary Device homes on exit.
@@ -342,5 +344,12 @@ It removes temporary Device homes on exit.
   `spare_records` and `spare_bytes` count received signed samples before
   transport overhead. Do not add them to sent bytes. Neither measure is
   total link traffic. Missing reports prevent a complete traffic comparison.
-* Random peer selection and OS scheduling vary. Repeat pairs with both
-  orders before using a timing difference to choose a default.
+* The fixture checks the mode on each survivor using the local CLI before
+  and after shrink. The `ranking` delta counts T-Man decisions and candidate
+  appearances, including repeats. `choices` counts lists of at least two.
+  `first_changed` compares the first choice to the same shuffled list.
+  `pair_changed` compares the unordered first two. Neither proves admission.
+  Other modes skip ranking so have no evidence counters.
+* Random peer selection and OS scheduling vary. Compare repeated rounds.
+  The two counter reads are outside settlement timing. Gossip includes
+  background activity across graph boundaries.

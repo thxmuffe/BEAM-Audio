@@ -1,4 +1,4 @@
-"""Paired local silent recovery checks. Population includes the Monitor."""
+"""Matched local silent recovery checks. Population includes the Monitor."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -103,7 +103,7 @@ def traffic(graph, previous):
     return totals
 
 
-def trial(args, exchange, home, output):
+def trial(args, mode, home, output):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -126,13 +126,35 @@ def trial(args, exchange, home, output):
         return json.loads(done.stdout)
 
     try:
-        load["write_local_settings"](settings, sntp.port, True, exchange)
+        load["write_local_settings"](settings, sntp.port, True, mode != "control")
+        if mode == "tman":
+            roles = ('neighbourhoods => #{<<"roles">> => [#{<<"name">> => <<"responsive">>,'
+                     '<<"count">> => TARGET,<<"prefer">> => [<<"reliability">>,<<"responsiveness">>]}]}')
+            settings.write_text(settings.read_text().replace("spare_exchange => true", roles.replace("TARGET", str(args.target))))
         settings.write_text(settings.read_text().replace("neighbour_target => 4", f"neighbour_target => {args.target}"))
         before = reception_counts(counts)
-        cli("monitor", "--createsession", "--reception", url, "--timeout", wait)
+        monitor = cli("monitor", "--createsession", "--reception", url, "--timeout", wait)["device"]
+        survivors = [monitor] + [f"device-{n}" for n in range(1, args.keep)]
+
+        def ranking(name):
+            view = cli("neighbours", "--devicename", name)
+            assert view["exchange"] == (mode != "control") and bool(view["preferences"]) == (mode == "tman")
+            return view["ranking"]
+
+        def counters():
+            with ThreadPoolExecutor(4) as pool:
+                totals = {}
+                for stats in pool.map(ranking, survivors):
+                    for key, value in stats.items():
+                        totals[key] = totals.get(key, 0) + value
+                return totals
+
         previous = {}
         for phase, total in [("join", args.total), ("warm", args.total),
                              *[("shrink", args.keep), ("regrow", args.total)] * args.cycles]:
+            if phase == "shrink":
+                prior = counters()
+                before = reception_counts(counts)
             start, start_ms = time.monotonic(), int(time.time() * 1000)
             if phase == "warm":
                 time.sleep(args.warm)
@@ -145,12 +167,14 @@ def trial(args, exchange, home, output):
             end = time.monotonic()
             after = reception_counts(counts)
             graph = report["graph"]["devices"]
-            row = dict(mode="spares" if exchange else "control", phase=phase, expected=total,
+            row = dict(mode=mode, phase=phase, expected=total,
                        reports=len(graph), settled=report["satisfied"], rounds=report["rounds"],
                        change_s=round(changed-start, 3), check_s=round(end-changed, 3),
                        elapsed_s=round(end-start, 3),
                        **timings(report["graph"], start_ms),
                        **{k: after[k]-before[k] for k in after})
+            if phase == "shrink":
+                row["ranking"] = {k: v - prior.get(k, 0) for k, v in counters().items()}
             if len(graph) == total:
                 row.update(traffic(graph, previous))
             if not row["settled"]:
@@ -191,20 +215,25 @@ def main():
     parser.add_argument("--wait", type=int, default=120)
     parser.add_argument("--target", type=int, default=4, help="neighbours each Device looks for (the apps use 7)")
     parser.add_argument("--cycles", type=int, default=1, help="shrink and regrow this many times")
-    parser.add_argument("--only", choices=["control", "spares"], help="resume one arm of a comparison")
+    parser.add_argument("--only", choices=["control", "spares", "tman"], help="resume one arm of a comparison")
+    parser.add_argument("--rounds", type=int, default=1, help="rotate the three modes each round")
     parser.add_argument("--reverse", action="store_true")
     args = parser.parse_args()
-    if not (5 <= args.keep < args.total <= 4096 and 1 <= args.wait <= 600 and args.warm >= 0):
-        parser.error("require 5 <= keep < total <= 4096, positive wait up to 600 and nonnegative warm")
+    if not (args.rounds >= 1 and 1 <= args.target <= 8 and 5 <= args.keep < args.total <= 4096 and 1 <= args.wait <= 600 and args.warm >= 0):
+        parser.error("require rounds >= 1, target 1–8, 5 <= keep < total <= 4096, positive wait up to 600 and nonnegative warm")
     folder = ROOT / "builds/test-artifacts"
     folder.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="neighbour-comparison-", dir=folder)) / "results.jsonl"
     print(output, flush=True)
     ok = True
-    modes = (args.reverse, not args.reverse) if args.only is None else (args.only == "spares",)
-    for exchange in modes:
-        with tempfile.TemporaryDirectory(dir=ROOT / "builds/intermediates") as home:
-            ok = trial(args, exchange, Path(home), output) and ok
+    modes = [args.only] if args.only else ["control", "spares", "tman"]
+    if args.reverse:
+        modes.reverse()
+    for _ in range(args.rounds):
+        for mode in modes:
+            with tempfile.TemporaryDirectory(dir=ROOT / "builds/intermediates") as home:
+                ok = trial(args, mode, Path(home), output) and ok
+        modes = modes[1:] + modes[:1]
     return 0 if ok else 1
 
 

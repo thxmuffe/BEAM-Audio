@@ -304,3 +304,47 @@ A Device already at twice its target skips this, as it could not accept the link
 If the failure rate were still 2 in 7, twenty good rounds would happen about once in 800.
 Not tested: real networks, a Reception outage, two parts formed by a network failure, and
 1,000 Devices.
+
+### Repair with and without ranking
+
+Nine fresh local Sessions, 100 → 10 → 100, target four, 30 s warm-up.
+Use the [comparison command](../tests/Swarm/control/README.md#neighbour-repair-comparison)
+with three rounds and reverse. Each mode ran once in each position.
+The workload was fixed. Device identities, topology, timing and samples varied.
+All 36 checks settled. No audio, WAN, abrupt partition or physical hints.
+
+| Median per phase across three runs | Exchange off | Random | T-Man |
+| --- | ---: | ---: | ---: |
+| Join to settlement (s) | 18.82 | 18.84 | 15.61 |
+| Warm gossip sent by 100 Devices (MB) | 1.80 | 1.99 | 2.08 |
+| Shrink to settlement (s) | 2.72 | 5.77 | 5.75 |
+| Last reported neighbour change after shrink began (s) | 0.50 | 3.55 | 2.97 |
+| Shrink Reception lookups | 5 | 6 | 8 |
+| Shrink Reception sends | 47 | 71 | 53 |
+| Shrink gossip sent by survivors (kB) | 272 | 387 | 321 |
+| Regrowth to settlement (s) | 18.04 | 14.64 | 14.86 |
+
+Shrink settlement times in run order were 2.66, 2.72, 5.75 s off,
+30.32, 5.74, 5.77 s random and 5.76, 5.75, 5.73 s ranked. Observation
+rounds, background activity and monitoring affect times and byte counts.
+Join timings cannot be attributed to ranking, which runs only on repair.
+
+**What could ranking change?** For each ranked repair on the ten survivors,
+compare the first two choices with the same shuffled pool before ranking.
+There were 4, 2 and 2 decisions during shrink with 45, 16 and 21 candidate
+appearances respectively. All eight lists had multiple options. Across 82
+appearances (not necessarily distinct peers) there were zero recent health
+observations, zero fresh ratings, zero deferrals and no supplied preferences
+for particular IDs or distances. Neither first choice nor pair changed once.
+The separate random and off runs bypass ranking. Their evidence was not sampled.
+
+This follows from the information available. Spare exchange carries IDs.
+[Negotiation](../src/Swarm/session/gossip/swarm_protocol.erl) samples current
+links and forgets health on close. [Neighbour records](../src/Swarm/session/gossip/swarm_gossip_receive.erl)
+including ratings are removed on disconnect. The spare list excludes active
+neighbours. More scoring rules cannot distinguish these unknown contacts.
+
+Keep exchange off by default. Try ranking with known local preferences, then
+compare recipient-specific suggestions by peers with direct observations.
+Check how often a suggestion changes an actual attempt and results in a
+useful link. These trials do not establish which policy wins at scale.

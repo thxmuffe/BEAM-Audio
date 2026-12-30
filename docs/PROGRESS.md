@@ -6351,3 +6351,10 @@ exercised Forget, role edits, preference reset, isolation, Allow and subsequent
 direct reconnection. Dependency check passed for 202 modules. AVOIN's 25
 state tests and JS syntax check passed. No visual, hardware, audio, Azure or
 scale tests. No evidence yet that ranked repair improves live performance.
+
+### Three-way neighbour repair comparison
+
+[All nine 100 → 10 → 100 local trials settled](SWARM-COMPARISON.md#repair-with-and-without-ranking).
+No usable evidence on 82 candidate appearances during eight ranked repairs.
+The first two choices always matched the same random input. Keep the default
+unchanged. Counters are local totals without peer IDs. No Azure or playback test.

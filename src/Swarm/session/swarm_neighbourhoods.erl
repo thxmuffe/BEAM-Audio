@@ -15,7 +15,7 @@ start(S) ->
 
 view(S) ->
     #{avoid => swarm_exclusions:avoided(),exchange => is_map_key(spares,S),
-      preferences => maps:get(preferences,S,#{})}.
+      preferences => maps:get(preferences,S,#{}),ranking => maps:get(ranking,S,#{})}.
 
 configure(Input,#{id := Self}=S) ->
     case parse(Input,Self) of
@@ -59,7 +59,32 @@ quality(<<"responsiveness">>) -> responsiveness;
 quality(<<"reliability">>) -> reliability;
 quality(<<"capacity">>) -> capacity.
 
-order(Peers,#{preferences := Config,active := Active}) when map_size(Config)>0 ->
+order(Peers,#{preferences := Config,active := Active}=S) when map_size(Config)>0 ->
     Rows=fun(Ids) -> [swarm_peer_metrics:get(P) || P <- Ids] end,
-    swarm_tman:repair(Rows(maps:keys(Active)),Rows(Peers),Config);
-order(Peers,_) -> Peers.
+    Candidates=Rows(Peers),
+    Ranked=swarm_tman:repair(Rows(maps:keys(Active)),Candidates,Config),
+    Stats=evidence(Candidates,Config,lists:sublist(Peers,2),lists:sublist(Ranked,2)),
+    Total=maps:merge_with(fun(_,A,B) -> A+B end,maps:get(ranking,S,#{}),Stats),
+    {Ranked,S#{ranking => Total}};
+order(Peers,S) -> {Peers,S}.
+
+%% Local counters only. A spare may occur in multiple repair decisions.
+%% Compare the actual probe budget with the same unranked sample.
+evidence(Rows,#{proximity := Bands,prefer := Preferred},Before,After) ->
+    Initial=#{repairs => 1,candidates => length(Rows),choices => flag(length(Rows)>1),
+              first_changed => flag(lists:sublist(Before,1)=/=lists:sublist(After,1)),
+              pair_changed => flag(lists:sort(Before)=/=lists:sort(After)),
+              health => 0,reply => 0,rating => 0,deferred => 0,known => 0},
+    lists:foldl(fun(#{peer := P}=R,A) ->
+        Health=maps:get(status,R,unknown)=/=unknown,
+        Reply=is_integer(maps:get(last_reply_ms,R,unknown)),
+        Age=maps:get(availability_ms_ago,R,unknown),
+        Rating=is_integer(Age) andalso Age<30000,
+        Known=Health orelse Rating orelse is_map_key(P,Bands) orelse lists:member(P,Preferred),
+        A#{health := map_get(health,A)+flag(Health),reply := map_get(reply,A)+flag(Reply),
+           rating := map_get(rating,A)+flag(Rating),deferred := map_get(deferred,A)+flag(swarm_topology:defer(R)),
+           known := map_get(known,A)+flag(Known)}
+    end,Initial,Rows).
+
+flag(true) -> 1;
+flag(false) -> 0.

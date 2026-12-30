@@ -59,6 +59,8 @@ accepted link can return through restoration if capacity and exclusions allow.
 Use the [CLI](../Apps/cli/README.md#neighbour-experiments) or the Device API
 in an active Swarm. Select the tab with the usual `session` field. The
 `neighbourhoods` result includes `preferences`, `exchange` and saved `avoid` IDs.
+The local `ranking` counters accumulate for the Swarm runtime across preference
+edits. See [the comparison fixture](../../tests/Swarm/control/README.md#neighbour-repair-comparison).
 For example, send this local request to replace the current preferences.
 
 ```json
