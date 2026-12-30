@@ -399,3 +399,38 @@ selection changed relative to its own control list. Timing variation cannot
 establish a ranking benefit. The final fallback-order and expiry guards
 were refined after compiling the trial build. Explicit preferences and
 fallback order were checked separately in unit tests.
+
+## Application proximity at join
+
+Four matched pairs of silent loopback Sessions. Run the [comparison](../tests/Swarm/control/README.md)
+with `--proximity --total 61 --target 7 --rounds 2` once with `--reverse`
+and once without. Each pair reused numbered identities across fresh homes.
+Five regions of twelve Devices were interleaved by launch number. The
+ranker received ring distances to the other 59 numbered Devices. No
+distance was supplied for the Monitor. No new Swarm messages or probes.
+
+| Pair | Mode | Full p50 ms | Full p95 ms | Settlement s | Same / adjacent / distant mutual links | Devices with local peer |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| 1 | Ranked | 334 | 3018 | 20.994 | — | — |
+| 1 | Control | 257 | 4025 | 14.456 | — | — |
+| 2 | Control | 266 | 3018 | 11.366 | — | — |
+| 2 | Ranked | 313 | 3019 | 21.090 | — | — |
+| 3 | Control | 283 | 6026 | 30.625 | 50 / 143 / 153 | 51 |
+| 3 | Ranked | 234 | 5016 | 17.762 | 93 / 154 / 87 | 57 |
+| 4 | Ranked | 264 | 10636 | 30.645 | 83 / 152 / 119 | 60 |
+| 4 | Control | 190 | 5014 | 14.516 | 60 / 145 / 131 | 53 |
+
+Discarded locality for pairs 1–2 because the transport graph also includes
+relay paths. Pairs 3–4 count mutual membership from Device reports, excluding
+the Monitor and one unilateral report per arm in pair 4. All four corrected
+graphs connected all 60 numbered Devices. Same-region share rose from
+110/682 (16.1%) to 176/688 (25.6%). Local coverage rose from 104/120 to
+117/120 Device observations.
+
+All eight Sessions settled. Ranking changed 223/240 ordered root selections.
+Ranked joins were slower in three pairs by both median time to target and
+settlement. Median settlement across four runs rose from 14.49 s to 21.04 s.
+The sample is small and the slowest Devices varied widely. This measures
+synthetic locality, not network latency savings or playback quality. Keep
+the control. Next try one proximity-selected root and two ordinary roots
+to limit concentration while retaining locality.

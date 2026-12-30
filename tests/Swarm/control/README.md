@@ -326,6 +326,18 @@ queues ranked (`formations`), candidate appearances, known evidence and
 ordered root changes versus each Device's original list (`roots_changed`).
 It skips warm-up, shrink and regrowth.
 
+To compare application-supplied proximity run
+`python3 tests/Swarm/control/neighbour-comparison.py --proximity --total 61 --target 7 --rounds 2`.
+The fixture assigns numbered Devices to five interleaved regions on a ring.
+Each pair of trials reuses the numbered identities in fresh temporary homes.
+Only the ranked arm receives distance bands in startup settings. The 64-peer
+preference limit allows 65 numbered Devices plus one unlocated Monitor.
+After settlement, `locality.bands` counts mutually admitted pairs in the same,
+adjacent and distant regions. `with_local` counts Devices with a same-region
+neighbour. `components` gives connected component sizes without the Monitor.
+One-sided reports are counted separately as `unilateral`. No GPS or physical
+network latency is simulated.
+
 Default order is exchange off (`control`), random (`spares`), then
 `tman` with reliability followed by responsiveness, then `recommend` with
 the same preferences plus recipient-specific recommendations. No synthetic attributes.

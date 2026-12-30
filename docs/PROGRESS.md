@@ -6380,3 +6380,10 @@ Opt-in T-Man ordering of initial Reception contacts keeps repair independent.
 [Four local 100-Device Sessions](SWARM-COMPARISON.md#initial-formation)
 settled with no changes to cold join choices. Dependency check and 37 focused
 tests passed. Supplied preferences tested in isolation only. No WAN or audio.
+
+## Application proximity
+
+[Eight local Sessions](SWARM-COMPARISON.md#application-proximity-at-join)
+settled. In the two pairs with mutual membership measurements, proximity
+improved locality. Join speed was inconsistent and often worse. Fixture
+only, no runtime changes, real location data, playback or WAN test.

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -103,7 +104,61 @@ def traffic(graph, previous):
     return totals
 
 
-def trial(args, mode, home, output):
+def locations(folder, total):
+    """Five regions around a ring, interleaved in launch order."""
+    ebin = ROOT / "builds/intermediates/control/default/lib/ba_device/ebin"
+    code = """
+        lists:foreach(fun(Dir) ->
+            ok=swarm_device_store:private_dir(Dir),
+            Seed=swarm_device_store:identity(Dir),
+            {Public,_}=crypto:generate_key(eddsa,ed25519,binary:decode_hex(Seed)),
+            io:format("~s~n",[binary:encode_hex(Public)])
+        end,init:get_plain_arguments()), halt()."""
+    dirs = [folder / f"device-{n}" for n in range(1, total)]
+    ids = subprocess.check_output(["erl", "-noshell", "-pa", ebin, "-eval", code,
+                                   "-extra", *dirs], text=True).splitlines()
+    assert len(set(ids)) == len(ids) == len(dirs)
+    return {peer: i % 5 for i, peer in enumerate(ids)}
+
+
+def distance(a, b):
+    return min(abs(a-b), 5-abs(a-b))
+
+
+def prepare_locations(home, folder, regions, settings, ranked):
+    for n, (peer, region) in enumerate(regions.items(), 1):
+        device = home / f"device-{n}"
+        device.mkdir(mode=0o700)
+        shutil.copy(folder / device.name / "identity.seed", device)
+        config = settings.read_text()
+        if ranked:
+            bands = ",".join(f'<<"{p}">> => {distance(region, r)}'
+                             for p, r in regions.items() if p != peer)
+            config = config.replace('<<"roles">>', '<<"proximity">> => #{' + bands + '},<<"roles">>')
+            config = config.replace('<<"reliability">>,<<"responsiveness">>', '<<"proximity">>')
+        (device / "user.device.config").write_text(config)
+
+
+def locality(graph, regions):
+    assert set(regions) <= set(graph["devices"])
+    links = {p: [] for p in regions}
+    bands = [0, 0, 0]
+    # The transport graph includes discovery probes. Count each mutually
+    # admitted neighbour pair once, excluding the unlocated Monitor.
+    active = {p: set(graph["devices"][p]["neighbours"]) & regions.keys() for p in regions}
+    for a, peers in active.items():
+        for b in peers:
+            if a < b and a in active[b]:
+                links[a].append(b)
+                links[b].append(a)
+                bands[distance(regions[a], regions[b])] += 1
+    components = groups({p: dict(device=p, connected_neighbours=v) for p, v in links.items()})
+    return dict(bands=bands, unilateral=sum(map(len, active.values())) - 2*sum(bands),
+                components=list(map(len, components)),
+                with_local=sum(any(regions[p] == regions[q] for q in v) for p, v in links.items()))
+
+
+def trial(args, mode, home, output, folder, regions):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -136,6 +191,8 @@ def trial(args, mode, home, output):
                 roles = roles.replace('<<"roles">>', '<<"recommend">> => true,<<"roles">>')
             settings.write_text(settings.read_text().replace("spare_exchange => true", roles.replace("TARGET", str(args.target))))
         settings.write_text(settings.read_text().replace("neighbour_target => 4", f"neighbour_target => {args.target}"))
+        if regions:
+            prepare_locations(home, folder, regions, settings, mode == "formation")
         before = reception_counts(counts)
         monitor = cli("monitor", "--createsession", "--reception", url, "--timeout", wait)["device"]
         survivors = [monitor] + [f"device-{n}" for n in range(1, args.keep)]
@@ -146,6 +203,8 @@ def trial(args, mode, home, output):
             assert bool(view["preferences"]) == (mode in ("tman", "recommend", "formation"))
             assert view["preferences"].get("formation_only", False) == (mode == "formation")
             assert view["preferences"].get("recommend", False) == (mode == "recommend")
+            if regions and mode == "formation":
+                assert len(view["preferences"]["proximity"]) == len(regions) - 1
             return view["ranking"]
 
         def counters(names=survivors):
@@ -186,6 +245,8 @@ def trial(args, mode, home, output):
                 row["ranking"] = {k: v - prior.get(k, 0) for k, v in counters().items()}
             if args.formation and row["settled"]:
                 row["ranking"] = counters([f"device-{n}" for n in range(1, total)])
+                if regions:
+                    row["locality"] = locality(report["graph"], regions)
             if len(graph) == total:
                 row.update(traffic(graph, previous))
             if not row["settled"]:
@@ -229,8 +290,13 @@ def main():
     parser.add_argument("--only", choices=["control", "spares", "tman", "recommend"], help="resume one arm of a comparison")
     parser.add_argument("--rounds", type=int, default=1, help="rotate the modes each round")
     parser.add_argument("--formation", action="store_true", help="compare initial join only, control and ranked")
+    parser.add_argument("--proximity", action="store_true", help="compare formation with five simulated regions")
     parser.add_argument("--reverse", action="store_true")
     args = parser.parse_args()
+    if args.proximity:
+        if not 11 <= args.total <= 66:
+            parser.error("proximity requires 11–66 Devices including the Monitor")
+        args.formation = True
     if not (args.rounds >= 1 and 1 <= args.target <= 8 and 5 <= args.keep < args.total <= 4096 and 1 <= args.wait <= 600 and args.warm >= 0):
         parser.error("require rounds >= 1, target 1–8, 5 <= keep < total <= 4096, positive wait up to 600 and nonnegative warm")
     folder = ROOT / "builds/test-artifacts"
@@ -244,9 +310,11 @@ def main():
     if args.reverse:
         modes.reverse()
     for _ in range(args.rounds):
-        for mode in modes:
-            with tempfile.TemporaryDirectory(dir=ROOT / "builds/intermediates") as home:
-                ok = trial(args, mode, Path(home), output) and ok
+        with tempfile.TemporaryDirectory(dir=ROOT / "builds/intermediates") as folder:
+            regions = locations(Path(folder), args.total) if args.proximity else None
+            for mode in modes:
+                with tempfile.TemporaryDirectory(dir=ROOT / "builds/intermediates") as home:
+                    ok = trial(args, mode, Path(home), output, Path(folder), regions) and ok
         modes = modes[1:] + modes[:1]
     return 0 if ok else 1
 

@@ -9,7 +9,8 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    [Repair trials](SWARM-COMPARISON.md#repair-with-and-without-ranking)
    found no fresh evidence for spare IDs. Try one ranking function for
    formation, repair and ongoing optimization. [Cold joins](SWARM-COMPARISON.md#initial-formation) lack evidence too.
-   Next compare formation with application-supplied proximity bands.
+   [Proximity](SWARM-COMPARISON.md#application-proximity-at-join) improved locality
+   but often slowed joins. Next compare one nearby root plus two ordinary roots.
    Recipient recommendations are opt-in. Later evaluate full neighbourhoods
    without dropping links. Protect the outside link and in-use providers.
    Keep [memory-only sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
