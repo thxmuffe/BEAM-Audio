@@ -17,8 +17,9 @@ tried on running Devices.
 100 after, in 7.6 s. It still details at most 16; the others count in its totals and
 lists. In a slow network, Devices not reached within 60 s report a timeout.
 
-The live report's earlier change (a little from every Device first) was not measured:
-the test Devices had no audio, so their level reads were unavailable.
+`report --ui` was then run for 90 s with 20 silent local Devices that had speakers,
+each in its own VM: levels, streams and joins were read from all 21 Devices. How soon
+each was first read was not measured. This says nothing about hundreds of Devices.
 
 ## Calibration results stay in their group — 2026-12-30
 
