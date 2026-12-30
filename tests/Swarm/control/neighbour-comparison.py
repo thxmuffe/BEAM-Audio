@@ -13,6 +13,8 @@ import tempfile
 import time
 
 load = runpy.run_path(str(Path(__file__).with_name("session-load.py")))
+swaps = runpy.run_path(str(Path(__file__).with_name("neighbour_swaps.py")))
+distance = swaps["distance"]
 ROOT = load["ROOT"]
 
 
@@ -125,10 +127,6 @@ def locations(folder, total):
     return {peer: i % 5 for i, peer in enumerate(ids)}
 
 
-def distance(a, b):
-    return min(abs(a-b), 5-abs(a-b))
-
-
 def prepare_locations(home, folder, regions, settings, ranked, observe):
     for n, (peer, region) in enumerate(regions.items(), 1):
         device = home / f"device-{n}"
@@ -232,7 +230,13 @@ def fallback_choices(views):
     return result
 
 
-def observe_locations(home, regions, compare_choices):
+def snapshot(views, regions):
+    keep = ("active", "eligible", "outside", "contacts", "slots", "busy")
+    return {peer: dict({k: v[k] for k in keep}, choices=[p["to"] for p in v["choices"]])
+            for peer, v in views.items()}
+
+
+def observe_locations(home, regions, compare_choices, target, saved):
     def read(n):
         view = local_read(home / f"device-{n}" / "running.json", "neighbourhoods")
         assert not view["exchange"] and not view["ranking"]
@@ -259,6 +263,11 @@ def observe_locations(home, regions, compare_choices):
                                 gain=sum(p["old_band"]-p["new_band"] for _, p in offers)))
             if compare_choices:
                 samples[-1]["choices"] = fallback_choices(by_peer)
+                row = dict(seconds=samples[-1]["seconds"], target=target, regions=regions,
+                           views=snapshot(by_peer, regions))
+                with saved.open("a") as out:
+                    print(json.dumps(row), file=out)
+                samples[-1]["swaps"] = swaps["compare"](row["views"], regions, target)
             previous = pairs
     return samples
 
@@ -353,7 +362,8 @@ def trial(args, mode, home, output, folder, regions):
                 row["ranking"] = {k: v - prior.get(k, 0) for k, v in counters().items()}
             if args.formation and row["settled"]:
                 if args.observe:
-                    row["observations"] = observe_locations(home, regions, args.choices)
+                    row["observations"] = observe_locations(home, regions, args.choices, args.target,
+                                                            output.with_name("snapshots.jsonl"))
                 else:
                     row["ranking"] = counters([f"device-{n}" for n in range(1, total)])
                 if regions:

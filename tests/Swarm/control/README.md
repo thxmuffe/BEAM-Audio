@@ -415,3 +415,10 @@ ranks in order, then Device numbers, keeping earlier pairs. `maximum`
 recomputes a maximum-cardinality matching. Both allow at most one new
 pair per Device, count crossed choices once and never release old links.
 These are independent snapshot estimates. Do not sum across samples.
+
+The same run replays [X-BOT-style neighbour swaps](neighbour_swaps.py) on each
+sample (`swaps`) and saves what it needs in `snapshots.jsonl` beside the
+results, so the replay can be changed and repeated without a Session:
+`python3 tests/Swarm/control/neighbour_swaps.py <snapshots.jsonl>`. Its arms
+and their meaning are in [the results](../../../docs/SWARM-COMPARISON.md#four-party-swaps).
+Test the replay with `python3 -m unittest test_neighbour_swaps` from this folder.

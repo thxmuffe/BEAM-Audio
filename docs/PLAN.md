@@ -32,9 +32,11 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    Recipient recommendations are opt-in. [Read-only proposals](SWARM-COMPARISON.md#ongoing-proximity-observations)
    persisted but concentrated on a few targets. [Capacity](SWARM-COMPARISON.md#reciprocal-preferences-and-capacity)
    blocked almost all first choices in one run. [Three choices](SWARM-COMPARISON.md#second-and-third-choices)
-   improved disjoint pairing in a fresh run. Next compare coordinated
-   X-BOT-style swaps offline with the three-choice baseline. Protect outside
-   links and providers before any live replacement. See [handover](HANDOVER.md).
+   improved disjoint pairing in a fresh run. [Offline four-party swaps](SWARM-COMPARISON.md#four-party-swaps)
+   go much further, given one temporary extra link during setup. Next decide
+   whether to design a live swap with it. Protect outside links and providers
+   first. In large Sessions each Device's physical location is a natural thing
+   to rank by; the replays use simulated regions. See [handover](HANDOVER.md).
    Keep [memory-only sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
    separate. Include [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
    when comparing changed topologies.
@@ -69,8 +71,8 @@ their own sections. Keep changes reviewable one step at a time.
 2. **Assessment and topology.** 2a implemented and replayed locally.
    2b implemented locally with provisional decay and freshness thresholds.
    T-Man ranking is opt-in on repair. Formation has a separate opt-in mode.
-   Optimization has read-only local observations. Preserve the outside link. Study X-BOT before replacing
-   live neighbours. Keep experimental spare exchange optional.
+   Optimization has read-only local observations and an offline swap replay.
+   No live neighbour is replaced. Preserve the outside link. Keep experimental spare exchange optional.
 3. **Audio distribution.** Separate provider eligibility, path comparison and
    switching. Compare independent backup paths and upstream timeliness before
    extending discovery. Review contracts and signalling for indirect providers.

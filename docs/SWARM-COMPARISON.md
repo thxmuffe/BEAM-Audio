@@ -528,3 +528,49 @@ with two. This does not imply the same pairs or equal distance gains.
 These repeated samples are one Session. Different runs have different spare
 capacity. No links were requested or replaced. The displaced neighbours,
 transport success and playback consequences remain untested.
+
+## Four-party swaps
+
+One fresh `--choices --total 61 --target 7` run, seven snapshots from one
+silent loopback Session, replayed offline with [the swap replay](../tests/Swarm/control/neighbour_swaps.py).
+In an [X-BOT](https://asc.di.fct.unl.pt/~jleitao/pdf/X-BOT.pdf) swap
+Device i trades neighbour o for a closer candidate c, c gives up its most
+distant neighbour d, and d links to o. All four keep their number of links.
+Both i and d must get strictly closer. Outside links of either end stay.
+
+"One round" uses each Device in at most one change and only its three ranked
+choices. "Repeated" continues over all known contacts until no move is left,
+which is an upper bound. Ranges cover the seven snapshots. Local and distant
+count mutual links within one region and between the farthest regions. Before
+any change there were 336–355 links, 56–63 local and 149–157 distant.
+
+| Replay | Changes, one round | Local after | Distant after | Changes, repeated | Local after | Distant after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Three choices, add links only | 9–11 | 58–66 | 149–157 | 17–21 | 61–68 | 149–157 |
+| X-BOT, today's limit | 8–10 | 58–66 | 140–149 | 46–51 | 71–76 | 98–111 |
+| X-BOT, one temporary extra link | 13 | 60–69 | 133–139 | 101–108 | 132–142 | 14–22 |
+| Four-party only, today's limit | 2–3 | 58–64 | 143–153 | 2–3 | 58–64 | 143–153 |
+| Four-party only, temporary link | 8–9 | 60–70 | 131–141 | 86–89 | 143–146 | 15–19 |
+| Same, one most distant link kept | 7 | 61–68 | 135–143 | 72–76 | 138–144 | 33–40 |
+| Same as temporary link, 25% refuse | 8 | 60–70 | 133–141 | 81–89 | 134–144 | 16–21 |
+
+* **Setup capacity decides.** The new links must work before the old ones
+  close. Within the limit of twice the target, four-party swaps almost never
+  fit. Allowing each participant one temporary extra link lets 32–36 of the
+  60 Devices take part at once.
+* **X-BOT's shortcut costs the old neighbour a link.** A candidate with room
+  accepts without d, so these rows include two-party changes (8–10 per
+  round). o ends with one link fewer, in up to two cases below the target.
+  Without the shortcut nobody lost a link or got a farther neighbour.
+* **Connectivity held here.** No change split the graph. Mean path length
+  stayed between 1.89 and 1.97 hops and the longest at 3. With about 11 links
+  among 60 Devices this says little about large Sessions.
+* Also requiring that c and o get no farther changed nothing in the
+  four-party rows. With three distance bands and the most distant neighbour
+  given up, it is already true.
+
+Not tested: real messages and timeouts, concurrent swaps, failed link setup,
+links carrying audio, changing contacts, measured locations. The replay
+assumes that d knows its distance to o, which the protocol would have to
+provide. A global check counted splits; a Device cannot make it. Refusals are
+drawn independently per request. No links were changed.

@@ -131,6 +131,7 @@ flag(true) -> 1;
 flag(false) -> 0.
 
 %% A diagnostic read only. The distance map describes contacts, never discovers them.
+%% It includes what an offline replay needs to try neighbour swaps.
 observe(Bands,#{active := Active,target := Target,startup := done}=S)
         when map_size(Active)>=Target ->
     Outside=swarm_outside_link:peer(S),
@@ -146,7 +147,15 @@ observe(Bands,#{active := Active,target := Target,startup := done}=S)
     Better=[P || #{to := P} <- swarm_tman:proposals(Bands,Current,Incoming)],
     Choices=lists:sublist(swarm_tman:proposals(Bands,Current,Rows),3),
     First=case Choices of [] -> null;[H|_] -> H end,
-    #{candidates => length(Rows),proposal => First,choices => Choices,
-      slots => swarm_neighbour_policy:free_slots(S),busy => swarm_load:busy(),
-      eligible => Eligible,better => Better};
-observe(_,_) -> #{candidates => 0,proposal => null,choices => []}.
+    (links(S))#{candidates => length(Rows),proposal => First,choices => Choices,
+      contacts => [P || #{peer := P} <- Rows],eligible => Eligible,better => Better};
+observe(Bands,S) ->
+    %% Too few neighbours to change any, but another Device's swap may involve this one.
+    Eligible=[P || P <- maps:keys(Bands),not is_map_key(P,maps:get(active,S)),
+                   not swarm_exclusions:neighbour_blocked(P)],
+    (links(S))#{candidates => 0,proposal => null,choices => [],contacts => [],
+                eligible => Eligible,better => []}.
+
+links(#{active := Active}=S) ->
+    #{active => maps:keys(Active),outside => swarm_outside_link:peer(S),
+      slots => swarm_neighbour_policy:free_slots(S),busy => swarm_load:busy()}.

@@ -169,6 +169,9 @@ for the remaining places. Counts do not change the search target.
    No extra reads or wire fields. Sharing preferences or candidate facts
    would need a separate negotiated protocol.
 4. **Consider changing a full neighbourhood only after repair works.**
+   [Offline four-party swaps](SWARM-COMPARISON.md#four-party-swaps) improve
+   locality without costing anyone a link, but only if each participant may
+   hold one temporary extra link during setup.
    Repair alone cannot improve a stable full view. Study [X-BOT](https://asc.di.fct.unl.pt/~jleitao/pdf/X-BOT.pdf)
    before trying one coordinated replacement at a time. Require sustained
    improvement, protect the outside link and in-use relationships, establish

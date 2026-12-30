@@ -21,16 +21,13 @@ rebar3 compile
 python3 tests/Swarm/control/neighbour-comparison.py --choices --total 61 --target 7
 ```
 
-Look at `swarm_tman:proposals/3`, `swarm_neighbourhoods:observe/2`,
-`swarm_neighbour_policy:free_slots/1` and Python `fallback_choices`.
-Only aggregate results are retained. The final four snapshots gave 4, 6,
-7 greedy disjoint pairs through ranks one, two, three. Maximum matching
-gave 4, 7, 7. Seven possible links involve 14 Devices. No evidence yet
-that dropping the old links would help the whole Swarm.
+The run saves `snapshots.jsonl` beside its results. Replay them again with
+`python3 tests/Swarm/control/neighbour_swaps.py <snapshots.jsonl>`.
 
-Once the owner agrees, study X-BOT and replay
-four-party swaps offline alongside the three-choice baseline on the same
-fresh snapshots. Account for both displaced peers, capacity during setup,
-outside links at either end, reciprocal benefit, connectivity and refusal.
-Keep matching in the fixture. Avoid adding a central coordinator to Swarm.
-Do not start live replacements, deploy or push as part of this comparison.
+The [four-party swap results](SWARM-COMPARISON.md#four-party-swaps) are in.
+The open decision is whether a Device may hold one temporary link above its
+limit during a swap. If so, design the exchange next: messages, timeouts,
+refusal, one swap per Device at a time, how d learns its distance to o, and
+protection for links carrying audio. Keep matching and global checks in the
+fixture. No central coordinator in Swarm. Do not start live replacements,
+deploy or push without the owner asking.
