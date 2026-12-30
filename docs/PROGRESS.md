@@ -6408,3 +6408,11 @@ loopback only, with simulated distances and no provider protection test.
 found one feasible bilateral improvement out of 51 after ten seconds.
 Dependency check, 39 focused tests and synthetic replay checks passed.
 One silent local Session only. No live requests or replacements.
+
+## Second and third neighbour choices
+
+[One read-only local trial](SWARM-COMPARISON.md#second-and-third-choices)
+found four, six and seven disjoint pairs respectively after 30 seconds.
+The dependency check, 40 focused EUnit tests and synthetic offline matching
+checks passed. No changes to live formation, repair or links. No WAN, audio
+or X-BOT test. See the [handover](HANDOVER.md).

@@ -204,7 +204,35 @@ def reciprocal(views, offers):
                 bilateral_links=len(improving), disjoint_pairs=len(paired)//2)
 
 
-def observe_locations(home, regions):
+def fallback_choices(views):
+    """One new link per endpoint. Compare rank-first offers with an offline upper bound."""
+    import networkx as nx
+
+    available, feasible = nx.Graph(), nx.Graph()
+    paired, result = set(), []
+    for rank in range(3):
+        offered = 0
+        for sender, view in views.items():
+            if len(view["choices"]) <= rank:
+                continue
+            offered += 1
+            target = view["choices"][rank]["to"]
+            receiver = views[target]
+            if sender not in receiver.get("better", []) or receiver["busy"]:
+                continue
+            available.add_edge(sender, target)
+            if not view["slots"] or not receiver["slots"]:
+                continue
+            feasible.add_edge(sender, target)
+            if sender not in paired and target not in paired:
+                paired.update((sender, target))
+        result.append(dict(rank=rank+1, offered=offered, beneficial=available.number_of_edges(),
+                           feasible=feasible.number_of_edges(), greedy=len(paired)//2,
+                           maximum=len(nx.max_weight_matching(feasible, maxcardinality=True))))
+    return result
+
+
+def observe_locations(home, regions, compare_choices):
     def read(n):
         view = local_read(home / f"device-{n}" / "running.json", "neighbourhoods")
         assert not view["exchange"] and not view["ranking"]
@@ -229,6 +257,8 @@ def observe_locations(home, regions):
                                 peak=max(demand.values(), default=0),
                                 nearby=sum(p["new_band"] == 0 for _, p in offers),
                                 gain=sum(p["old_band"]-p["new_band"] for _, p in offers)))
+            if compare_choices:
+                samples[-1]["choices"] = fallback_choices(by_peer)
             previous = pairs
     return samples
 
@@ -323,7 +353,7 @@ def trial(args, mode, home, output, folder, regions):
                 row["ranking"] = {k: v - prior.get(k, 0) for k, v in counters().items()}
             if args.formation and row["settled"]:
                 if args.observe:
-                    row["observations"] = observe_locations(home, regions)
+                    row["observations"] = observe_locations(home, regions, args.choices)
                 else:
                     row["ranking"] = counters([f"device-{n}" for n in range(1, total)])
                 if regions:
@@ -372,9 +402,13 @@ def main():
     parser.add_argument("--rounds", type=int, default=1, help="rotate the modes each round")
     parser.add_argument("--formation", action="store_true", help="compare initial join only, control and ranked")
     parser.add_argument("--proximity", action="store_true", help="compare formation with five simulated regions")
+    parser.add_argument("--choices", action="store_true", help="compare up to three mutual choices offline (requires NetworkX)")
     parser.add_argument("--observe", action="store_true", help="sample local proximity proposals for one minute after ordinary join")
     parser.add_argument("--reverse", action="store_true")
     args = parser.parse_args()
+    if args.choices:
+        import networkx  # Verify the optional analysis dependency before launching Devices.
+        args.observe = True
     if args.observe:
         args.proximity = True
     if args.proximity:

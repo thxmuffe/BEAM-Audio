@@ -503,3 +503,28 @@ successful paths and uses numbered order with no credit for dropping links.
 Readings are asynchronous. No admission, provider check or replacement
 was attempted. Potential improvement describes the two endpoints only.
 It says nothing about the old neighbours or connectivity after a swap.
+
+## Second and third choices
+
+One fresh [local observation run](../tests/Swarm/control/README.md) with
+`--choices --total 61 --target 7`. Ordinary join, no spare exchange,
+60 silent Devices in five simulated regions plus a Monitor. All 60 were
+connected without the Monitor. Compare rank limits within each snapshot.
+Each cell gives greedy pairs / maximum disjoint pairs, with free slots at
+both ends and strict proximity improvement for both. No old link is freed.
+
+| Seconds after settlement | First only | First two | First three |
+| --- | ---: | ---: | ---: |
+| 0 | 6 / 7 | 9 / 11 | 9 / 11 |
+| 10 | 5 / 5 | 8 / 9 | 8 / 9 |
+| 20 | 4 / 4 | 7 / 8 | 7 / 8 |
+| 30, 40, 50, 60 | 4 / 4 | 6 / 7 | 7 / 7 |
+
+At 60 seconds, 51 Devices had a first choice, 42 a second and 35 a third.
+The 128 distinct beneficial candidate pairs left 15 with free slots at
+both ends. Only seven could be chosen without sharing endpoints. Third
+choices helped the greedy ordering reach the same ceiling already possible
+with two. This does not imply the same pairs or equal distance gains.
+These repeated samples are one Session. Different runs have different spare
+capacity. No links were requested or replaced. The displaced neighbours,
+transport success and playback consequences remain untested.

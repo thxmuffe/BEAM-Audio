@@ -31,8 +31,10 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    lost the locality gain. Keep ordinary formation as the default.
    Recipient recommendations are opt-in. [Read-only proposals](SWARM-COMPARISON.md#ongoing-proximity-observations)
    persisted but concentrated on a few targets. [Capacity](SWARM-COMPARISON.md#reciprocal-preferences-and-capacity)
-   blocked almost all first choices. Next replay second choices with room
-   at both ends. Protect providers before any live replacement.
+   blocked almost all first choices in one run. [Three choices](SWARM-COMPARISON.md#second-and-third-choices)
+   improved disjoint pairing in a fresh run. Next compare coordinated
+   X-BOT-style swaps offline with the three-choice baseline. Protect outside
+   links and providers before any live replacement. See [handover](HANDOVER.md).
    Keep [memory-only sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
    separate. Include [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
    when comparing changed topologies.

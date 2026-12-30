@@ -403,3 +403,15 @@ pass within the same loop counts unique `feasible_links` consuming a place
 at each end, `bilateral_links` that also benefit both and greedy
 `disjoint_pairs` using each endpoint at most once. Neither replay frees old
 places, establishes connectivity or predicts a maximum matching.
+
+For the first three choices use
+`python3 tests/Swarm/control/neighbour-comparison.py --choices --total 61 --target 7`.
+This implies `--observe` and uses NetworkX (tested with 3.6.1) only in the
+offline analysis. Each sample's `choices` lists the number of offers at
+that exact rank and cumulative counts through that rank. `beneficial`
+counts distinct pairs passing reverse preference and receiver load checks,
+`feasible` also requires free places at both ends. `greedy` processes
+ranks in order, then Device numbers, keeping earlier pairs. `maximum`
+recomputes a maximum-cardinality matching. Both allow at most one new
+pair per Device, count crossed choices once and never release old links.
+These are independent snapshot estimates. Do not sum across samples.

@@ -142,9 +142,11 @@ observe(Bands,#{active := Active,target := Target,startup := done}=S)
     %% in our own contact list. Never use these IDs for outgoing discovery.
     Eligible=[P || P <- maps:keys(Bands),not is_map_key(P,Active),
                    not swarm_exclusions:neighbour_blocked(P)],
-    Better=[P || P <- Eligible,R <- [swarm_peer_metrics:get(P)],not swarm_topology:defer(R),
-                 swarm_tman:propose(Bands,Current,[R])=/=null],
-    #{candidates => length(Rows),proposal => swarm_tman:propose(Bands,Current,Rows),
+    Incoming=[R || P <- Eligible,R <- [swarm_peer_metrics:get(P)],not swarm_topology:defer(R)],
+    Better=[P || #{to := P} <- swarm_tman:proposals(Bands,Current,Incoming)],
+    Choices=lists:sublist(swarm_tman:proposals(Bands,Current,Rows),3),
+    First=case Choices of [] -> null;[H|_] -> H end,
+    #{candidates => length(Rows),proposal => First,choices => Choices,
       slots => swarm_neighbour_policy:free_slots(S),busy => swarm_load:busy(),
       eligible => Eligible,better => Better};
-observe(_,_) -> #{candidates => 0,proposal => null}.
+observe(_,_) -> #{candidates => 0,proposal => null,choices => []}.

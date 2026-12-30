@@ -92,7 +92,9 @@ it stops. An empty object disables ranking and restores the startup
   as preferences. Use the same distance bands as `proximity`. Each
   `neighbourhoods` read returns `observation` with a candidate count and
   either a null proposal or `from`, `to`, `old_band` and `new_band`. This
-  local calculation neither probes nor replaces peers. It excludes the
+  local calculation neither probes nor replaces peers. The `choices` list
+  contains up to three strictly closer alternatives in preference order,
+  including the first proposal. Each would replace the same incumbent. It excludes the
   outside link. For a settled full neighbourhood the view also gives free
   `slots`, `busy`, eligible non-neighbours in the supplied map (`eligible`)
   and the subset improving on a replaceable neighbour (`better`). These

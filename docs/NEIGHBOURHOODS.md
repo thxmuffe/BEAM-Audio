@@ -135,7 +135,7 @@ for the remaining places. Counts do not change the search target.
 * **Ongoing optimization (read-only).** For a full, idle neighbourhood
   with observation enabled, compare located incumbents except the outside
   link with local contacts outside the active set. Skip blocked or deferred
-  alternatives. Suggest at most one strictly closer peer on each local read.
+  alternatives. Rank up to three strictly closer alternatives for one incumbent per local read.
   No connection changes. [Silent observations](SWARM-COMPARISON.md#ongoing-proximity-observations)
   do not test provider protection. Require application input about in-use
   links before considering any live swap.

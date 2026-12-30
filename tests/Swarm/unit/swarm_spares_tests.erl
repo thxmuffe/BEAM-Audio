@@ -183,3 +183,12 @@ observe_only_test() ->
     ?assertMatch(#{observation := #{proposal := null}},swarm_neighbourhoods:view(Next#{target := 3})),
     ?assertEqual(null,swarm_tman:propose(Bands#{Alternative := 2},[Current],[#{peer => Alternative}])),
     ?assertMatch({reply,{error,_},_},swarm_neighbourhoods:configure(Input#{<<"recommend">> => true},S)).
+
+ranked_alternatives_test() ->
+    [Current,A,B,C,D,E]=[id(N) || N <- lists:seq(1,6)],
+    S=(state())#{contacts := [A,B,C,D,E]},
+    Bands=#{Current => 2,A => 1,B => 0,C => 1,D => 1,E => 2},
+    {reply,{ok,View},_}=swarm_neighbourhoods:configure(#{<<"observe_proximity">> => Bands},S),
+    #{observation := #{choices := [First|_]=Choices,proposal := First,better := Better}}=View,
+    ?assertEqual([B,A,C],[P || #{to := P} <- Choices]),
+    ?assertEqual([B,A,C,D],Better).
