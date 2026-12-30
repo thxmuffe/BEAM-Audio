@@ -327,10 +327,13 @@ ordered root changes versus each Device's original list (`roots_changed`).
 It skips warm-up, shrink and regrowth.
 
 To compare application-supplied proximity run
-`python3 tests/Swarm/control/neighbour-comparison.py --proximity --total 61 --target 7 --rounds 2`.
+`python3 tests/Swarm/control/neighbour-comparison.py --proximity --total 61 --target 7 --rounds 3`.
 The fixture assigns numbered Devices to five interleaved regions on a ring.
-Each pair of trials reuses the numbered identities in fresh temporary homes.
-Only the ranked arm receives distance bands in startup settings. The 64-peer
+Each round reuses the numbered identities in fresh temporary homes across
+three modes. Control keeps Reception order. Both ranked modes receive the
+same distance bands. The full role ranks all three roots. `one_nearby`
+sets the proximity role count to one, leaving the other two in ordinary
+order. Use target seven for three branches. Three rounds balance run order. The 64-peer
 preference limit allows 65 numbered Devices plus one unlocated Monitor.
 After settlement, `locality.bands` counts mutually admitted pairs in the same,
 adjacent and distant regions. `with_local` counts Devices with a same-region

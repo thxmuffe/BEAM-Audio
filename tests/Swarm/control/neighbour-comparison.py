@@ -182,28 +182,31 @@ def trial(args, mode, home, output, folder, regions):
 
     try:
         load["write_local_settings"](settings, sntp.port, True, mode != "control")
-        if mode in ("tman", "recommend", "formation"):
+        formation = mode in ("formation", "one_nearby")
+        places = 1 if mode == "one_nearby" else args.target
+        if mode in ("tman", "recommend") or formation:
             roles = ('neighbourhoods => #{<<"roles">> => [#{<<"name">> => <<"responsive">>,'
                      '<<"count">> => TARGET,<<"prefer">> => [<<"reliability">>,<<"responsiveness">>]}]}')
-            if mode == "formation":
+            if formation:
                 roles = roles.replace('<<"roles">>', '<<"formation_only">> => true,<<"roles">>')
             if mode == "recommend":
                 roles = roles.replace('<<"roles">>', '<<"recommend">> => true,<<"roles">>')
-            settings.write_text(settings.read_text().replace("spare_exchange => true", roles.replace("TARGET", str(args.target))))
+            settings.write_text(settings.read_text().replace("spare_exchange => true", roles.replace("TARGET", str(places))))
         settings.write_text(settings.read_text().replace("neighbour_target => 4", f"neighbour_target => {args.target}"))
         if regions:
-            prepare_locations(home, folder, regions, settings, mode == "formation")
+            prepare_locations(home, folder, regions, settings, formation)
         before = reception_counts(counts)
         monitor = cli("monitor", "--createsession", "--reception", url, "--timeout", wait)["device"]
         survivors = [monitor] + [f"device-{n}" for n in range(1, args.keep)]
 
         def ranking(name):
             view = cli("neighbours", "--devicename", name)
-            assert view["exchange"] == (mode not in ("control", "formation"))
-            assert bool(view["preferences"]) == (mode in ("tman", "recommend", "formation"))
-            assert view["preferences"].get("formation_only", False) == (mode == "formation")
+            assert view["exchange"] == (mode != "control" and not formation)
+            assert bool(view["preferences"]) == (mode in ("tman", "recommend") or formation)
+            assert view["preferences"].get("formation_only", False) == formation
             assert view["preferences"].get("recommend", False) == (mode == "recommend")
-            if regions and mode == "formation":
+            if regions and formation:
+                assert view["preferences"]["roles"][0]["count"] == places
                 assert len(view["preferences"]["proximity"]) == len(regions) - 1
             return view["ranking"]
 
@@ -307,6 +310,8 @@ def main():
     modes = [args.only] if args.only else ["control", "spares", "tman", "recommend"]
     if args.formation:
         modes = ["control", "formation"]
+        if args.proximity:
+            modes.append("one_nearby")
     if args.reverse:
         modes.reverse()
     for _ in range(args.rounds):

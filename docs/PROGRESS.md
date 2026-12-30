@@ -6387,3 +6387,10 @@ tests passed. Supplied preferences tested in isolation only. No WAN or audio.
 settled. In the two pairs with mutual membership measurements, proximity
 improved locality. Join speed was inconsistent and often worse. Fixture
 only, no runtime changes, real location data, playback or WAN test.
+
+## One nearby root
+
+[Three formation modes](SWARM-COMPARISON.md#one-nearby-root) used existing
+role counts. All nine local Sessions settled and 13 focused tests passed.
+One nearby root lost the locality advantage. No runtime change, physical
+network or playback test.

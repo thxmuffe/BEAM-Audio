@@ -152,3 +152,15 @@ formation_only_test() ->
     ?assertEqual(Retry,swarm_neighbourhoods:formation(1,Retry)),
     ?assertEqual({Peers,Retry},swarm_neighbourhoods:order(Peers,Retry,[])),
     ?assertMatch({reply,{error,_},_},swarm_neighbourhoods:configure(Input#{<<"recommend">> => true},Control)).
+
+one_nearby_root_test() ->
+    [A,B,C,D,E]=Peers=[id(I) || I <- lists:seq(1,5)],
+    S=(?P:initial(7))#{id => id(0)},
+    Control=?P:contacts(Peers,1,?P:start(join,0,S)),
+    Pref=#{<<"formation_only">> => true,
+           <<"roles">> => [#{<<"name">> => <<"nearby">>,<<"count">> => 1,
+                             <<"prefer">> => [<<"proximity">>]}],
+           <<"proximity">> => #{A => 2,B => 2,C => 1,D => 1,E => 0}},
+    {reply,{ok,_},Configured}=swarm_neighbourhoods:configure(Pref,Control),
+    Ranked=swarm_neighbourhoods:formation(1,Configured),
+    ?assertEqual({[{E,2},{A,1},{B,1}],[C,D]},?P:initial_groups(1,Ranked)).

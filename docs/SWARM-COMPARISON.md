@@ -434,3 +434,27 @@ The sample is small and the slowest Devices varied widely. This measures
 synthetic locality, not network latency savings or playback quality. Keep
 the control. Next try one proximity-selected root and two ordinary roots
 to limit concentration while retaining locality.
+
+## One nearby root
+
+Three rotated rounds of `neighbour-comparison.py --proximity --total 61
+--target 7 --rounds 3 --reverse`. Each round reused numbered identities
+across three fresh Sessions with the five regions above. The existing
+proximity role with count one promotes one contact to the first branch
+(two callback places). The other roots follow ordinary eligible order.
+All nine Sessions settled and each mutual graph connected all 60 numbered
+Devices without the Monitor.
+
+| Policy | Local / adjacent / distant pairs | Local share | Devices with local peer | Full p50 / p95 ms | Settlement s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Ordinary | 199 / 374 / 418 | 20.1% | 170/180 | 227 / 4011 | 17.65 |
+| One nearby | 199 / 404 / 416 | 19.5% | 164/180 | 177 / 3022 | 17.91 |
+| Fully ranked | 236 / 451 / 325 | 23.3% | 169/180 | 176 / 7016 | 17.81 |
+
+Counts pool the three trials per mode. Times are medians of the three
+per-run statistics. Individual time to target excludes the Monitor. No
+full times were missing. One nearby had a lower p50 than ordinary in
+each round but did not retain the locality gain. Full ranking increased
+local share in all three rounds. Its slowest joins warrant attention.
+Three rounds on loopback cannot establish equivalent join speed. Keep
+the default and avoid adding new formation policies on this evidence.

@@ -1,5 +1,22 @@
 # BEAM Audio, Device and Swarm plan
 
+## Realtime Torrent
+
+Realtime Torrent is the proposed framework for applications where Devices
+cooperate directly. **Swarms** connect peers and distribute instructions.
+**Streams** deliver time-sensitive payloads. **Devices** decide what work to
+accept and perform using their local capabilities.
+
+BEAM Audio is a Realtime Torrent audio engine. It adds audio encoding,
+processing and scheduled playback. A Session acts as one instrument. The
+application specifies what to play, where and when. Each Device does its
+part. Playback should never depend on collecting a complete graph.
+
+This describes the intended boundaries. Stream building still lives in Audio.
+Reception helps peers find each other. [Protocol comparisons](SWARM-COMPARISON.md)
+distinguish implemented mechanisms from research references. A million
+Devices remains a scale target.
+
 ## Now
 
 The [largest live Session](PROGRESS.md#largest-live-session-azure-in-two-subscriptions--2026-12-29),
@@ -10,7 +27,8 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    found no fresh evidence for spare IDs. Try one ranking function for
    formation, repair and ongoing optimization. [Cold joins](SWARM-COMPARISON.md#initial-formation) lack evidence too.
    [Proximity](SWARM-COMPARISON.md#application-proximity-at-join) improved locality
-   but often slowed joins. Next compare one nearby root plus two ordinary roots.
+   but often slowed joins. [One nearby root](SWARM-COMPARISON.md#one-nearby-root)
+   lost the locality gain. Keep ordinary formation as the default.
    Recipient recommendations are opt-in. Later evaluate full neighbourhoods
    without dropping links. Protect the outside link and in-use providers.
    Keep [memory-only sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
