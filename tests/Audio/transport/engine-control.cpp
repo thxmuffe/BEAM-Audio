@@ -81,7 +81,8 @@ void two_sessions(int fd, TestAdapter &adapter, int leaving) {
         call(id, {{"op","start_speaker"}, {"owner","same"}, {"ssrc",43}, {"rate",48000}, {"key",key},
                   {"packet_index",0}, {"position",0}, {"delay_ms",id == 1 ? 150 : 3000}});
     }
-    call(1, {{"op","output_correction"}, {"ns",5000000}});
+    // The controllers give the Device's correction to every Session.
+    for (int id : {1, 2}) call(id, {{"op","output_correction"}, {"ns",5000000}});
     capture_events.clear();
     float samples[2 * 192] = {};
     auto feed = [&] {

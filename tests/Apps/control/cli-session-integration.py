@@ -99,7 +99,6 @@ def main():
         run('wait', 'device', '--devicename', 'CLI', '--until', 'admitted', '--timeout', '20s')
         observer = run('inspect', 'device', '--devicename', observer_name)
         assert observer['managed']['observer'] and not any(observer['consent'].values())
-        # Foreground monitoring can be interrupted without ending membership.
         # A shell's background jobs ignore Ctrl-C; the view must not inherit that.
         signal.signal(signal.SIGINT, signal.default_int_handler)
         view = subprocess.Popen([str(CLI), 'monitor', '--all', '--json', '--interval', '500',
@@ -121,11 +120,14 @@ def main():
             if ' | test1 | ' in (row.get('name') or '') or ' | test2 | ' in (row.get('name') or ''):
                 assert row['state'] == 'ok' and 'instance' in row['capabilities'], row
                 assert 'audio_diagnostics' not in row['capabilities'], row
-        view.send_signal(signal.SIGINT)
-        view.wait(timeout=5)
         assert run('inspect', 'device', '--devicename', observer_name)['session']['state'] == 'authorized'
         invitation_file.unlink()
         assert monitor()['state'] == 'authorized', 'active membership required another invitation'
+        # The monitored Device stops when its live view ends.
+        view.send_signal(signal.SIGINT)
+        view.wait(timeout=5)
+        cli.wait('The monitored Device did not stop', 15,
+                 lambda: cli.attempt('inspect', 'device', '--devicename', observer_name).returncode, lambda code: code != 0)
         # Leave one Session by its ID or link, or all of them.
         def sessions(name):
             return [tab['session'] for tab in cli.api(name, 'list_sessions')['sessions'] if tab['session']]

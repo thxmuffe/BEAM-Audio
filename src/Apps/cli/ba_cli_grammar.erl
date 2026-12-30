@@ -220,7 +220,7 @@ help(Response,Calibration) ->
     "  beamaudio stop all --yes         more than one Device needs --yes\n"
     "  beamaudio devices 5              run 5 numbered Devices (0 stops them)\n"
     "  beamaudio devices 5 --beamvm shared   silent test Devices in one VM\n\n"
-    "  beamaudio neighbours [avoid ID | allow ID | prefer ID | reset]   local neighbour policy\n"
+    "  beamaudio neighbours avoid ID    local neighbour policy (or: allow, prefer, reset)\n"
     "Session:\n"
     "  beamaudio join LINK              join a Session\n"
     "  beamaudio leave LINK             leave one Session, by its link or ID\n"
