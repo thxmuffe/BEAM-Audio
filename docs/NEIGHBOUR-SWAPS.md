@@ -1,6 +1,8 @@
-# Neighbour swaps (design only)
+# Neighbour swaps
 
-A proposal. Nothing here is implemented. It turns the
+The exchange itself is implemented and unit tested in
+[swarm_neighbour_swap](../src/Swarm/session/swarm_neighbour_swap.erl). No running
+Device uses it: nothing carries its messages or opens its paths. It turns the
 [offline four-party swaps](SWARM-COMPARISON.md#four-party-swaps) into messages.
 Opt-in, with no coordinator.
 
@@ -41,8 +43,8 @@ and are set up as any probe is, through Reception.
 | 7 | i → c → d → o | `commit` | Each still holds its reservation and its new path |
 
 On `commit`, i and c start using i–c, then d and o start using d–o. After that
-o sends i `release` and closes i–o, and d does the same with c. A release is
-not a failure: it starts no backoff and no search.
+o sends i `release` and closes i–o, and tells d `done`; only then does d release
+c. A release is not a failure: it starts no backoff and no search.
 
 ## When it goes wrong
 
@@ -50,14 +52,12 @@ not a failure: it starts no backoff and no search.
 | --- | --- |
 | Refusal, or no `yes` within a Device's 20 s | Reservations lapse. New paths close. No link changed |
 | A path to c or o cannot be set up | The Device that probed answers `no` |
-| `commit` is lost part way | Some Devices hold the new link and the old. An extra link with no `release` or traffic from the other end is closed when the reservation ends |
+| `commit` or `done` is lost part way | Some Devices keep the new link and the old. Trimming that extra link is still open |
 | A participant leaves | Its neighbours repair as today |
 | A release is lost | The other end sees the path close and repairs as today |
 
-Lost messages can leave an extra link or one link fewer for a while. The second
-is what losing a neighbour costs today. Unit tests must drop each message of
-the table in turn and check that no Device ends below where it started without
-repair starting.
+Unit tests drop each of the 12 messages in turn: no Device ends with fewer
+links than it started with.
 
 ## Pacing
 
@@ -66,7 +66,7 @@ at a time, after a jittered wait of a minute or more. A candidate that refused
 is left alone for ten minutes, like a failed contact. Only a strictly closer
 distance band counts, so measurement noise does not move links back and forth.
 
-A swap costs two path setups through Reception, and about seven small messages.
+A swap costs two path setups through Reception, and twelve small messages.
 In a large Session the pace decides the Reception load; measure it.
 
 ## Open before building
@@ -81,5 +81,8 @@ In a large Session the pace decides the Reception load; measure it.
 * **Mixed versions.** Offer swaps only to Devices that announced support.
 * **Scale.** The replay had 60 Devices with about 11 links each.
 
-First step when building: the exchange as a pure module with those unit tests,
-then a local opt-in Session compared with the replay. Keep the default off.
+* **Extra links.** After a lost `commit`, `done` or `release`, something must
+  later trim the extra link.
+
+Next when building: carry the messages and paths in a local opt-in Session and
+compare with the replay. Keep the default off.
