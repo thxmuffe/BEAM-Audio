@@ -122,6 +122,22 @@ without role evidence stay in the ordinary pool. Counts are positive and
 describe desired places in the replay. Live repair allocates existing healthy neighbours first and ranks spares
 for the remaining places. Counts do not change the search target.
 
+## One ranker for three decisions
+
+* **Formation (replay only).** Rank eligible contacts before choosing the
+  initial roots. At target seven retain three branches with callback quotas
+  2, 1 and 1. Leave the remaining contacts in control order. With no
+  evidence keep the entire order. Next compare an opt-in join against the
+  current join with the same locally supplied hints. Never wait for scores.
+* **Repair (opt-in).** Rank spare contacts for vacancies. The
+  [three-way comparison](SWARM-COMPARISON.md#repair-with-and-without-ranking)
+  found no usable evidence in this workload. Try recommendations from
+  neighbours that know the candidates before adding any new fields.
+* **Ongoing optimization (replay only).** Set aside the outside link and
+  working providers. Compare replaceable incumbents and alternatives with
+  incumbents first on ties. The replay suggests a better candidate without
+  changing links. Measure proposals over time before trying live replacement.
+
 ## Implementation and decision points
 
 1. **Replay ranking locally (implemented in tests).** Follow [T-Man's ranking model](https://www.cs.unibo.it/~babaoglu/courses/cas06-07/papers/pdf/tman.pdf).
@@ -130,7 +146,7 @@ for the remaining places. Counts do not change the search target.
    cities, nearby busy Devices, missing positions, scarce relays, ties and
    no declaration. Verify unchanged control decisions and independent Devices
    in one VM. No network activity or new messages.
-2. **Repair only (implemented, comparison pending).** Let each Device change roles,
+2. **Repair (implemented and compared locally).** Let each Device change roles,
    proximity bands and preferred IDs in a running Swarm. Reset experiments
    without dropping connections. Forget closes the direct link and saves a
    local avoidance until explicitly allowed or the saved Swarm is forgotten.
@@ -168,7 +184,9 @@ separately before deleting any fallback.
 ## Separate experiment — sticky labels
 
 Could a Device carry recent observations made by its peers, like stamps
-in a passport? Test this offline before specifying a protocol. Forget and
+in a passport? Labels exist **only in memory during the current Swarm
+runtime**. Discard them on shutdown. Never write them to disk, including
+settings, checkpoints, logs, traces and report exports. Test this offline before specifying a protocol. Forget and
 Avoid are private choices and never produce ratings. A deliberate test
 separation says nothing about either Device's performance.
 

@@ -6358,3 +6358,11 @@ scale tests. No evidence yet that ranked repair improves live performance.
 No usable evidence on 82 candidate appearances during eight ranked repairs.
 The first two choices always matched the same random input. Keep the default
 unchanged. Counters are local totals without peer IDs. No Azure or playback test.
+
+### Formation and optimization replay
+
+The same ranker selected the initial three roots from synthetic distance
+bands, retained branch quotas and left the fallback queue in control order.
+A full-view replay protected two links and suggested a change only for
+better evidence. All 18 focused replay and spare tests passed. Neither
+decision runs live. Sticky labels remain a memory-only proposal.

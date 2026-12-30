@@ -146,3 +146,31 @@ audio_seven_places_test() ->
     {Control,Ranked}=compare(Bands,Rows,Audio,#{}),
     ?assertEqual([far,r1,r2,1,2,3,4],lists:sublist(queue(Control),7)),
     ?assertEqual([r2,r1,1,2,3,4,5],lists:sublist(queue(Ranked),7)).
+
+%% Formation replay: keep Reception's order without evidence. With local
+%% observations, rank before splitting the initial seven places across roots.
+formation_replay_test() ->
+    Peers=[a,b,c,d,e],
+    Search=?P:start(join,0,(initial())#{target := 7}),
+    #{startup := Start}=Control=?P:contacts(Peers,1,Search),
+    Rows=[#{peer => P} || P <- queue(Control)],
+    Roots=fun(Bands) ->
+        Order=swarm_tman:rank(Bands,Rows,[nearby(3)]),
+        ?P:initial_groups(1,Control#{startup := Start#{queue := Order}})
+    end,
+    ?assertEqual(?P:initial_groups(1,Control),Roots(#{})),
+    ?assertEqual({[{e,2},{d,1},{c,1}],[a,b]},Roots(#{a=>5,b=>4,c=>3,d=>2,e=>1})).
+
+%% Full view: only compare replaceable places. No admission or eviction.
+%% Existing contacts come first so ties favour keeping the working link.
+optimisation_replay_test() ->
+    Current=[outside,playing,a,b],
+    Eligible=Current--[outside,playing],
+    Rows=[#{peer => P} || P <- Eligible++[c]],
+    Suggest=fun(Bands) ->
+        Ranked=swarm_tman:rank(Bands,Rows,[nearby(2)]),
+        lists:sublist(Ranked,length(Eligible))--Eligible
+    end,
+    ?assertEqual([],Suggest(#{})),
+    ?assertEqual([],Suggest(#{a=>1,b=>2,c=>2})),
+    ?assertEqual([c],Suggest(#{a=>1,b=>3,c=>2})).

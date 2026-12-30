@@ -6,12 +6,15 @@ The [largest live Session](PROGRESS.md#largest-live-session-azure-in-two-subscri
 about 330 Devices, sets the order. Work from the top, one change at a time.
 
 1. **[T-Man and application-defined neighbourhoods](NEIGHBOURHOODS.md).**
-   Runtime repair ranking and local avoidance are implemented. Compare repair
-   with exchange off, random and ranked before recipient recommendations or
-   coordinated replacement. Keep [sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
-   as a separate offline experiment. Keep random exchange as a control and
-   protect the outside link. Include [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
-   in comparisons. The original seven misses did not recur in the controls.
+   [Repair trials](SWARM-COMPARISON.md#repair-with-and-without-ranking)
+   found no fresh evidence for spare IDs. Try one ranking function for
+   formation, repair and ongoing optimization. Next compare initial contact
+   order with and without local hints, preserving the current join fallback.
+   Then try recipient recommendations and evaluate full neighbourhoods
+   without dropping links. Protect the outside link and in-use providers.
+   Keep [memory-only sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
+   separate. Include [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
+   when comparing changed topologies.
 2. **A large report says nothing about most Devices** (80 of 353). Get a little from
    every Device before much from a few.
 3. **Automatic response time fell to 200 ms**, which did not play. Not reproduced or
@@ -42,8 +45,8 @@ their own sections. Keep changes reviewable one step at a time.
    media delivery separate. Later interfaces remain proposals.
 2. **Assessment and topology.** 2a implemented and replayed locally.
    2b implemented locally with provisional decay and freshness thresholds.
-   T-Man ranking is opt-in on repair. Next compare repair against random sampling
-   before trying recipient-specific Vicinity recommendations. Preserve the outside link. Study X-BOT before replacing
+   T-Man ranking is opt-in on repair. Formation and optimization have offline
+   replays only. Compare formation before Vicinity recommendations. Preserve the outside link. Study X-BOT before replacing
    live neighbours. Keep experimental spare exchange optional.
 3. **Audio distribution.** Separate provider eligibility, path comparison and
    switching. Compare independent backup paths and upstream timeliness before
