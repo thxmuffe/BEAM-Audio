@@ -393,3 +393,13 @@ are saved. `repeated` counts identical swaps since the previous sample and
 destinations, `peak` the most proposals for one destination, `nearby`
 same-region proposals and `gain` the total proposed reduction in distance
 bands. Traffic and locality describe the join before observation.
+
+Each `--observe` sample includes a `reciprocal` replay in numbered Device
+order. `preferred` counts proposals strictly closer than an eligible incumbent
+at both ends. `crossed` counts directed proposals where each picked the other.
+`receiver_accepts` consumes recipient slots only and `preferred_admissions`
+counts beneficial ones. `no_receiver_slot` includes competition. A separate
+pass within the same loop counts unique `feasible_links` consuming a place
+at each end, `bilateral_links` that also benefit both and greedy
+`disjoint_pairs` using each endpoint at most once. Neither replay frees old
+places, establishes connectivity or predicts a maximum matching.

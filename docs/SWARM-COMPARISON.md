@@ -480,3 +480,26 @@ persistence. Ties follow contact order, which can concentrate choices.
 These are independent local suggestions. They cannot be added to the
 mutual graph as realized gains. Candidate reachability, acceptance, capacity,
 reverse preferences and in-use audio links were not tested.
+
+## Reciprocal preferences and capacity
+
+Repeated the ordinary join and seven local samples with `--observe --total
+61 --target 7`. The previous 52 proposals were saved only as aggregates.
+This fresh silent loopback Session produced 51 proposals at each sample.
+Both ends benefit here if the new peer is strictly closer than at least
+one located incumbent other than the outside link. The recipient may
+evaluate an incoming offer even if it did not discover the sender itself.
+
+| Seconds | Proposals | Distinct recipients | Both prefer | Receiver has room | Both have room and prefer |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 51 | 23 | 51 | 4 | 3 |
+| 10–60, every 10 s | 51 | 22 | 51 | 1 | 1 |
+
+No two Devices chose each other first. At 60 seconds 48 exact proposals
+had persisted throughout. The admission limit is twice the target (14),
+including outstanding reservations. After competing requests consumed
+available places, 50 of 51 could not fit at the recipient. Replay assumes
+successful paths and uses numbered order with no credit for dropping links.
+Readings are asynchronous. No admission, provider check or replacement
+was attempted. Potential improvement describes the two endpoints only.
+It says nothing about the old neighbours or connectivity after a swap.

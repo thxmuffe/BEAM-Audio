@@ -165,6 +165,45 @@ def locality(graph, regions):
                 with_local=sum(any(regions[p] == regions[q] for q in v) for p, v in links.items()))
 
 
+def reciprocal(views, offers):
+    """Dry run in Device order. No credit for links that might be dropped later."""
+    remaining = {peer: v.get("slots", 0) for peer, v in views.items()}
+    incoming = remaining.copy()
+    admitted = preferred_admissions = mutual = reverse = full = 0
+    links, improving, paired = set(), set(), set()
+    for sender, proposal in offers:
+        target = proposal["to"]
+        receiver = views[target]
+        if sender not in receiver.get("eligible", []):
+            continue
+        better = sender in receiver["better"]
+        mutual += better
+        reverse += (receiver["proposal"] or {}).get("to") == sender
+        if receiver["busy"]:
+            continue
+        if not incoming[target]:
+            full += 1
+        else:
+            incoming[target] -= 1
+            admitted += 1
+            preferred_admissions += better
+        # A new link needs room at both ends before any old link closes.
+        # A crossed request consumes only one slot at each end.
+        edge = frozenset((sender, target))
+        if edge in links or not remaining[sender] or not remaining[target]:
+            continue
+        links.add(edge)
+        remaining[sender] -= 1
+        remaining[target] -= 1
+        if better:
+            improving.add(edge)
+            if paired.isdisjoint(edge):
+                paired.update(edge)
+    return dict(preferred=mutual, crossed=reverse, receiver_accepts=admitted,
+                preferred_admissions=preferred_admissions, no_receiver_slot=full, feasible_links=len(links),
+                bilateral_links=len(improving), disjoint_pairs=len(paired)//2)
+
+
 def observe_locations(home, regions):
     def read(n):
         view = local_read(home / f"device-{n}" / "running.json", "neighbourhoods")
@@ -177,11 +216,13 @@ def observe_locations(home, regions):
         for tick in range(7):
             time.sleep(max(0, start + tick * 10 - time.monotonic()))
             views = list(pool.map(read, range(1, len(regions)+1)))
-            offers = [(n, v["proposal"]) for n, v in enumerate(views) if v["proposal"]]
+            by_peer = dict(zip(regions, views))
+            offers = [(peer, v["proposal"]) for peer, v in by_peer.items() if v["proposal"]]
             pairs = {(n, p["from"], p["to"]) for n, p in offers}
             sustained = pairs if sustained is None else sustained & pairs
             demand = Counter(p["to"] for _, p in offers)
             samples.append(dict(seconds=round(time.monotonic()-start, 2),
+                                reciprocal=reciprocal(by_peer, offers),
                                 candidates=sum(v["candidates"] for v in views),
                                 proposals=len(pairs), repeated=len(previous & pairs),
                                 sustained=len(sustained), targets=len(demand),

@@ -1,7 +1,7 @@
 %% Pure decisions over the Session owner's neighbour state. The caller
 %% checks exclusions and link health and performs the selected action.
 -module(swarm_neighbour_policy).
--export([target/1,initial/1,available/2,reply/6,admit/3,present/2,path_down/2]).
+-export([target/1,initial/1,available/2,free_slots/1,reply/6,admit/3,present/2,path_down/2]).
 
 -export([start/3,advance/4,contacts/3,initial_groups/2,split/3,allows_callback/4,
          candidate/4,path_up/3,ready/2,offer/3,unused/1,finish/3]).
@@ -34,10 +34,14 @@ initial(Target) ->
 %% Leave room for incoming neighbours after our own search ends. Crossed
 %% requests for the same peer share one slot, even at capacity.
 -spec available(binary(),map()) -> boolean().
-available(Peer,#{active := Active,target := Target,startup := Start}) ->
+available(Peer,#{active := Active,startup := Start}=S) ->
     Requested=case Start of #{requested := R} -> R;_ -> #{} end,
     is_map_key(Peer,Active) orelse is_map_key(Peer,Requested) orelse
-        map_size(Active)+map_size(Requested)<2*Target.
+        free_slots(S)>0.
+
+free_slots(#{active := Active,target := Target,startup := Start}) ->
+    Requested=case Start of #{requested := R} -> map_size(R);_ -> 0 end,
+    max(0,2*Target-map_size(Active)-Requested).
 
 %% Only an outstanding request in this search can turn a reply into admission.
 reply(Peer,Join,Decision,Now,Connected,#{startup := #{join := Join,requested := Requested,until := Until}}=S)

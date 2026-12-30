@@ -6401,3 +6401,10 @@ network or playback test.
 found 51 persistent suggestions among 60 Devices. No replacement mechanism
 was enabled or added. Dependency check and 39 focused tests passed. Silent
 loopback only, with simulated distances and no provider protection test.
+
+## Reciprocal preferences
+
+[Read-only capacity replay](SWARM-COMPARISON.md#reciprocal-preferences-and-capacity)
+found one feasible bilateral improvement out of 51 after ten seconds.
+Dependency check, 39 focused tests and synthetic replay checks passed.
+One silent local Session only. No live requests or replacements.

@@ -30,8 +30,9 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    but often slowed joins. [One nearby root](SWARM-COMPARISON.md#one-nearby-root)
    lost the locality gain. Keep ordinary formation as the default.
    Recipient recommendations are opt-in. [Read-only proposals](SWARM-COMPARISON.md#ongoing-proximity-observations)
-   persisted but concentrated on a few targets. Next check reciprocal benefit,
-   capacity and protected providers without changing links.
+   persisted but concentrated on a few targets. [Capacity](SWARM-COMPARISON.md#reciprocal-preferences-and-capacity)
+   blocked almost all first choices. Next replay second choices with room
+   at both ends. Protect providers before any live replacement.
    Keep [memory-only sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
    separate. Include [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
    when comparing changed topologies.

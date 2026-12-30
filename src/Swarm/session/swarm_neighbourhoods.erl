@@ -138,5 +138,13 @@ observe(Bands,#{active := Active,target := Target,startup := done}=S)
     Options=[P || P <- swarm_neighbours:contacts(S),not is_map_key(P,Active),
                   is_map_key(P,Bands),not swarm_exclusions:neighbour_blocked(P)],
     Rows=[R || P <- Options,R <- [swarm_peer_metrics:get(P)],not swarm_topology:defer(R)],
-    #{candidates => length(Rows),proposal => swarm_tman:propose(Bands,Current,Rows)};
+    %% Evaluate hypothetical incoming requests even if the sender is not
+    %% in our own contact list. Never use these IDs for outgoing discovery.
+    Eligible=[P || P <- maps:keys(Bands),not is_map_key(P,Active),
+                   not swarm_exclusions:neighbour_blocked(P)],
+    Better=[P || P <- Eligible,R <- [swarm_peer_metrics:get(P)],not swarm_topology:defer(R),
+                 swarm_tman:propose(Bands,Current,[R])=/=null],
+    #{candidates => length(Rows),proposal => swarm_tman:propose(Bands,Current,Rows),
+      slots => swarm_neighbour_policy:free_slots(S),busy => swarm_load:busy(),
+      eligible => Eligible,better => Better};
 observe(_,_) -> #{candidates => 0,proposal => null}.

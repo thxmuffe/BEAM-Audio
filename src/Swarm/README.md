@@ -93,7 +93,10 @@ it stops. An empty object disables ranking and restores the startup
   `neighbourhoods` read returns `observation` with a candidate count and
   either a null proposal or `from`, `to`, `old_band` and `new_band`. This
   local calculation neither probes nor replaces peers. It excludes the
-  outside link but cannot identify application providers or confirm capacity.
+  outside link. For a settled full neighbourhood the view also gives free
+  `slots`, `busy`, eligible non-neighbours in the supplied map (`eligible`)
+  and the subset improving on a replaceable neighbour (`better`). These
+  are local estimates. They reserve no capacity and cannot identify providers.
 * For initial joins only, supply `"formation_only": true` in startup
   neighbourhood preferences alongside roles, preferred IDs or distance
   bands. Only the first eligible Reception list is ranked, before any
