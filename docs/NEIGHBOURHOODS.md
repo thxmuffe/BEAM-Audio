@@ -124,15 +124,14 @@ for the remaining places. Counts do not change the search target.
 
 ## One ranker for three decisions
 
-* **Formation (replay only).** Rank eligible contacts before choosing the
+* **Formation (opt-in).** Rank eligible contacts before choosing the
   initial roots. At target seven retain three branches with callback quotas
   2, 1 and 1. Leave the remaining contacts in control order. With no
-  evidence keep the entire order. Next compare an opt-in join against the
-  current join with the same locally supplied hints. Never wait for scores.
+  evidence keep the entire order. The [cold join comparison](SWARM-COMPARISON.md#initial-formation)
+  uses no supplied hints. Test local proximity bands separately. Never wait for scores.
 * **Repair (opt-in).** Rank spare contacts for vacancies. The
   [three-way comparison](SWARM-COMPARISON.md#repair-with-and-without-ranking)
-  found no usable evidence in this workload. Try recommendations from
-  neighbours that know the candidates before adding any new fields.
+  found no usable evidence in this workload. Recipient recommendations are now optional.
 * **Ongoing optimization (replay only).** Set aside the outside link and
   working providers. Compare replaceable incumbents and alternatives with
   incumbents first on ties. The replay suggests a better candidate without

@@ -1,7 +1,7 @@
 %% Local, per-Swarm experiments. Only the Session owner changes preferences.
 %% Keep caller-supplied names as binaries. No preferences travel on the wire.
 -module(swarm_neighbourhoods).
--export([start/1,configure/2,view/1,order/3]).
+-export([start/1,configure/2,view/1,order/3,formation/2]).
 
 %% The Device can supply the same declaration as an API client. A bad
 %% experiment must not prevent starting a Swarm.
@@ -23,16 +23,18 @@ configure(Input,#{id := Self}=S) ->
         {ok,Config} ->
             Recommend=maps:get(recommend,Config,false),
             Base=case Recommend of true -> S;false -> maps:remove(exchanges,S) end,
-            Next=swarm_spares:configure(Config=/=#{} orelse swarm_settings:app(spare_exchange,false),
+            Repair=Config=/=#{} andalso not maps:get(formation_only,Config,false),
+            Next=swarm_spares:configure(Repair orelse swarm_settings:app(spare_exchange,false),
                                         Base#{preferences => Config,recommend => Recommend}),
             {reply,{ok,view(Next)},Next}
     end.
 
 parse(Input,Self) ->
     try
-        true=maps:without([<<"roles">>,<<"prefer">>,<<"proximity">>,<<"recommend">>],Input)=:=#{},
+        true=maps:without([<<"roles">>,<<"prefer">>,<<"proximity">>,<<"recommend">>,<<"formation_only">>],Input)=:=#{},
         Recommend=maps:get(<<"recommend">>,Input,false),
-        true=is_boolean(Recommend),
+        Formation=maps:get(<<"formation_only">>,Input,false),
+        true=is_boolean(Formation) andalso is_boolean(Recommend) andalso not (Formation andalso Recommend),
         Roles=maps:get(<<"roles">>,Input,[]),
         Prefer=maps:get(<<"prefer">>,Input,[]),
         Bands=maps:get(<<"proximity">>,Input,#{}),
@@ -43,9 +45,9 @@ parse(Input,Self) ->
         true=lists:all(fun(D) -> is_integer(D) andalso D>=0 end,maps:values(Bands)),
         Parsed=[role(R) || R <- Roles],
         true=length(lists:usort([Name || #{name := Name} <- Parsed]))=:=length(Parsed),
-        case {Roles,Prefer,map_size(Bands),Recommend} of
-            {[],[],0,false} -> {ok,#{}};
-            _ -> {ok,#{roles => Parsed,prefer => Prefer,proximity => Bands,recommend => Recommend}}
+        case {Roles,Prefer,map_size(Bands),Recommend,Formation} of
+            {[],[],0,false,false} -> {ok,#{}};
+            _ -> {ok,#{roles => Parsed,prefer => Prefer,proximity => Bands,recommend => Recommend,formation_only => Formation}}
         end
     catch error:_ -> error end.
 
@@ -63,6 +65,26 @@ quality(<<"responsiveness">>) -> responsiveness;
 quality(<<"reliability">>) -> reliability;
 quality(<<"capacity">>) -> capacity.
 
+%% Rank only the first nonempty Reception queue. Preserve the remaining
+%% control order on ties and leave retries and repair to the existing policy.
+formation(Now,#{preferences := #{formation_only := true}=Config,searched := false,
+            active := Active,startup := #{tried := [],queue := [_|_]=Peers,until := Until}=Start}=S)
+        when map_size(Active)=:=0,Now<Until ->
+    Rows=[swarm_peer_metrics:get(P) || P <- Peers],
+    Ranked=swarm_tman:repair([],Rows,Config),
+    N=case swarm_neighbour_policy:initial_groups(Now,S) of
+        none -> 1;
+        {Roots,_} -> length(Roots)
+    end,
+    Selected=lists:sublist(Ranked,N),
+    Stats=observations(Rows,Config,#{}),
+    Changed=lists:sublist(Peers,N)=/=Selected,
+    S#{startup := Start#{queue := Selected++(Peers--Selected)},
+       ranking => #{formations => 1,candidates => length(Peers),known => maps:get(known,Stats),
+                    choices => flag(length(Peers)>1),roots_changed => flag(Changed)}};
+formation(_,S) -> S.
+
+order(Peers,#{preferences := #{formation_only := true}}=S,_) -> {Peers,S};
 order(Peers,#{preferences := Config,active := Active}=S,Hints) when map_size(Config)>0 ->
     Rows=fun(Ids) -> [swarm_peer_metrics:get(P) || P <- Ids] end,
     Candidates=Rows(Peers),
@@ -75,10 +97,14 @@ order(Peers,S,_) -> {Peers,S}.
 
 %% Local counters only. A spare may occur in multiple repair decisions.
 %% Compare the actual probe budget with the same unranked sample.
-evidence(Rows,#{proximity := Bands,prefer := Preferred},Before,After) ->
+evidence(Rows,Config,Before,After) ->
     Initial=#{repairs => 1,candidates => length(Rows),choices => flag(length(Rows)>1),
               first_changed => flag(lists:sublist(Before,1)=/=lists:sublist(After,1)),
-              pair_changed => flag(lists:sort(Before)=/=lists:sort(After)),
+              pair_changed => flag(lists:sort(Before)=/=lists:sort(After))},
+    observations(Rows,Config,Initial).
+
+observations(Rows,#{proximity := Bands,prefer := Preferred},Counts) ->
+    Initial=Counts#{
               health => 0,reply => 0,rating => 0,deferred => 0,known => 0},
     lists:foldl(fun(#{peer := P}=R,A) ->
         Health=maps:get(status,R,unknown)=/=unknown,

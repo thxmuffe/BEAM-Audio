@@ -115,7 +115,8 @@ advance(S) ->
 contact_list({ok,Owners},#{id := Id}=S) ->
     Candidates=[P || P <- Owners,P=/=Id,swarm_hex:valid(P,64),not swarm_exclusions:neighbour_blocked(P)],
     Now=now_ms(),
-    Next=swarm_session:publish(?POLICY:contacts(Candidates,Now,S)),
+    Listed=?POLICY:contacts(Candidates,Now,S),
+    Next=swarm_session:publish(swarm_neighbourhoods:formation(Now,Listed)),
     case ?POLICY:initial_groups(Now,Next) of
         {Roots,Rest} ->
             Branches=[{P,{swarm_hex:random(16),Limit}} || {P,Limit} <- Roots],

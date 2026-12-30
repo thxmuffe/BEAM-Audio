@@ -6373,3 +6373,10 @@ Opt-in ID ordering uses local observations and recent exchanges. Hints stay
 local and expire after 60 seconds. Sticky labels remain separate. Dependency
 check and 36 focused tests passed. [All 16 local Sessions settled](SWARM-COMPARISON.md#recipient-recommendations).
 Choices changed without a clear speed advantage. No audio or WAN trial.
+
+## Initial neighbour formation
+
+Opt-in T-Man ordering of initial Reception contacts keeps repair independent.
+[Four local 100-Device Sessions](SWARM-COMPARISON.md#initial-formation)
+settled with no changes to cold join choices. Dependency check and 37 focused
+tests passed. Supplied preferences tested in isolation only. No WAN or audio.

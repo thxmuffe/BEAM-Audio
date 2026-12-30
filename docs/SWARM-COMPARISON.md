@@ -377,3 +377,25 @@ counts warrant another look, but random exchange matched more admissions per
 selection and recovery was similar. Keep recommendations off by default.
 These silent loopback trials include monitoring and do not test playback,
 geographic preferences, mixed versions or WAN performance.
+
+## Initial formation
+
+Two rotated rounds of `neighbour-comparison.py --formation --total 100 --target 7 --rounds 2`.
+Fresh shared-VM loopback Sessions, local Reception, silent Devices, no spare
+exchange. The experiment ranks by reliability then responsiveness without
+supplied hints. Each row includes 99 joining Devices plus the monitor.
+Full times are per-Device times to target. Settlement includes observation.
+
+| Mode in run order | Full p50 ms | Full p95 ms | Settlement s | Lookups | Reception sends |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control | 382 | 5013 | 16.601 | 153 | 3848 |
+| Formation | 709 | 4220 | 16.417 | 161 | 3907 |
+| Formation | 853 | 4024 | 16.845 | 165 | 3882 |
+| Control | 751 | 5016 | 20.071 | 173 | 3962 |
+
+All four settled. Of 198 ranked queues, 196 offered multiple choices.
+Zero of 1,528 candidate appearances had known evidence. No ordered root
+selection changed relative to its own control list. Timing variation cannot
+establish a ranking benefit. The final fallback-order and expiry guards
+were refined after compiling the trial build. Explicit preferences and
+fallback order were checked separately in unit tests.

@@ -127,9 +127,11 @@ def trial(args, mode, home, output):
 
     try:
         load["write_local_settings"](settings, sntp.port, True, mode != "control")
-        if mode in ("tman", "recommend"):
+        if mode in ("tman", "recommend", "formation"):
             roles = ('neighbourhoods => #{<<"roles">> => [#{<<"name">> => <<"responsive">>,'
                      '<<"count">> => TARGET,<<"prefer">> => [<<"reliability">>,<<"responsiveness">>]}]}')
+            if mode == "formation":
+                roles = roles.replace('<<"roles">>', '<<"formation_only">> => true,<<"roles">>')
             if mode == "recommend":
                 roles = roles.replace('<<"roles">>', '<<"recommend">> => true,<<"roles">>')
             settings.write_text(settings.read_text().replace("spare_exchange => true", roles.replace("TARGET", str(args.target))))
@@ -140,21 +142,24 @@ def trial(args, mode, home, output):
 
         def ranking(name):
             view = cli("neighbours", "--devicename", name)
-            assert view["exchange"] == (mode != "control") and bool(view["preferences"]) == (mode in ("tman", "recommend"))
+            assert view["exchange"] == (mode not in ("control", "formation"))
+            assert bool(view["preferences"]) == (mode in ("tman", "recommend", "formation"))
+            assert view["preferences"].get("formation_only", False) == (mode == "formation")
             assert view["preferences"].get("recommend", False) == (mode == "recommend")
             return view["ranking"]
 
-        def counters():
+        def counters(names=survivors):
             with ThreadPoolExecutor(4) as pool:
                 totals = {}
-                for stats in pool.map(ranking, survivors):
+                for stats in pool.map(ranking, names):
                     for key, value in stats.items():
                         totals[key] = totals.get(key, 0) + value
                 return totals
 
         previous = {}
-        for phase, total in [("join", args.total), ("warm", args.total),
-                             *[("shrink", args.keep), ("regrow", args.total)] * args.cycles]:
+        phases = [("join", args.total), ("warm", args.total),
+                             *[("shrink", args.keep), ("regrow", args.total)] * args.cycles]
+        for phase, total in phases[:1] if args.formation else phases:
             if phase == "shrink":
                 prior = counters()
                 before = reception_counts(counts)
@@ -179,6 +184,8 @@ def trial(args, mode, home, output):
             if phase == "shrink":
                 row["prior"] = prior
                 row["ranking"] = {k: v - prior.get(k, 0) for k, v in counters().items()}
+            if args.formation and row["settled"]:
+                row["ranking"] = counters([f"device-{n}" for n in range(1, total)])
             if len(graph) == total:
                 row.update(traffic(graph, previous))
             if not row["settled"]:
@@ -221,6 +228,7 @@ def main():
     parser.add_argument("--cycles", type=int, default=1, help="shrink and regrow this many times")
     parser.add_argument("--only", choices=["control", "spares", "tman", "recommend"], help="resume one arm of a comparison")
     parser.add_argument("--rounds", type=int, default=1, help="rotate the modes each round")
+    parser.add_argument("--formation", action="store_true", help="compare initial join only, control and ranked")
     parser.add_argument("--reverse", action="store_true")
     args = parser.parse_args()
     if not (args.rounds >= 1 and 1 <= args.target <= 8 and 5 <= args.keep < args.total <= 4096 and 1 <= args.wait <= 600 and args.warm >= 0):
@@ -231,6 +239,8 @@ def main():
     print(output, flush=True)
     ok = True
     modes = [args.only] if args.only else ["control", "spares", "tman", "recommend"]
+    if args.formation:
+        modes = ["control", "formation"]
     if args.reverse:
         modes.reverse()
     for _ in range(args.rounds):

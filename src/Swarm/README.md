@@ -87,7 +87,14 @@ it stops. An empty object disables ranking and restores the startup
   order. `proximity` maps up to 64 IDs to nonnegative integer distance
   bands, smaller first. Use uppercase hex. Bands are local inputs. No GPS
   lookup, location publication or extra probes occur.
-* Nonempty preferences enable the existing spare exchange. On repair only,
+* For initial joins only, supply `"formation_only": true` in startup
+  neighbourhood preferences alongside roles, preferred IDs or distance
+  bands. Only the first eligible Reception list is ranked, before any
+  neighbours or attempts. At target seven with at least three candidates
+  this selects three roots. Otherwise it selects one. All other contacts
+  retain their relative order. This option leaves the separate spare exchange
+  switch alone and cannot be combined with `recommend: true`.
+* Other nonempty preferences enable the existing spare exchange. On repair only,
   try up to two eligible spares. Explicit preferences precede role ranking
   among healthy candidates. Deferred peers remain available as a last resort.
   Ties keep random order unless recommendations are enabled. No forced connections,

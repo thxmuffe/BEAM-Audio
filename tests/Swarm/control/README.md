@@ -318,6 +318,14 @@ python3 tests/Swarm/control/neighbour-comparison.py --total 100 --keep 10 --warm
 python3 tests/Swarm/control/neighbour-comparison.py --total 1000 --keep 10 --warm 30 --wait 180 --reverse
 ```
 
+For initial formation alone run
+`python3 tests/Swarm/control/neighbour-comparison.py --formation --total 100 --target 7 --rounds 2`.
+This rotates control and ranked joins, with spare exchange off in both.
+After timing stops it checks every numbered Device and sums the initial
+queues ranked (`formations`), candidate appearances, known evidence and
+ordered root changes versus each Device's original list (`roots_changed`).
+It skips warm-up, shrink and regrowth.
+
 Default order is exchange off (`control`), random (`spares`), then
 `tman` with reliability followed by responsiveness, then `recommend` with
 the same preferences plus recipient-specific recommendations. No synthetic attributes.

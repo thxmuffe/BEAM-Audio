@@ -133,3 +133,22 @@ probe_and_admission_counts_test() ->
     Joined=swarm_spares:admitted(P,Sent),
     ?assertEqual(Joined,swarm_spares:admitted(P,Joined)),
     ?assertMatch(#{ranking := #{spare_probes := 1,spare_admissions := 1}},Joined).
+
+formation_only_test() ->
+    [A,B,C,D,E,F]=Peers=[id(I) || I <- lists:seq(1,6)],
+    S=(?P:initial(7))#{id => id(0)},
+    Control=?P:contacts(Peers,1,?P:start(join,0,S)),
+    ?assertEqual(Control,swarm_neighbourhoods:formation(1,Control)),
+    Input=#{<<"formation_only">> => true},
+    {reply,{ok,#{exchange := false}},Unknown}=swarm_neighbourhoods:configure(Input,Control),
+    Unchanged=swarm_neighbourhoods:formation(1,Unknown),
+    ?assertEqual(?P:initial_groups(1,Control),?P:initial_groups(1,Unchanged)),
+    Pref=Input#{<<"prefer">> => [F,E,D,C,B,A]},
+    {reply,{ok,_},Configured}=swarm_neighbourhoods:configure(Pref,Control),
+    Ranked=swarm_neighbourhoods:formation(1,Configured),
+    ?assertEqual({[{F,2},{E,1},{D,1}],[A,B,C]},?P:initial_groups(1,Ranked)),
+    ?assertMatch(#{ranking := #{known := 6,roots_changed := 1}},Ranked),
+    Retry=Configured#{searched := true},
+    ?assertEqual(Retry,swarm_neighbourhoods:formation(1,Retry)),
+    ?assertEqual({Peers,Retry},swarm_neighbourhoods:order(Peers,Retry,[])),
+    ?assertMatch({reply,{error,_},_},swarm_neighbourhoods:configure(Input#{<<"recommend">> => true},Control)).
