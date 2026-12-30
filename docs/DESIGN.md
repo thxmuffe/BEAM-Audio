@@ -307,6 +307,9 @@ plus the Response time.
   listeners must qualify with samples at most 12 seconds old. Missing
   evidence resets the timer. In those two modes single-listener sessions retain the calibrated
   setting unless an increase is needed or the parameter changes.
+- No rule lowers the value, in any mode or right after a parameter change, until
+  every listener heard recently (about two minutes) has a delay at most 12 seconds
+  old. Raising does not wait. A listener never heard is not known to wait for.
 - One Device writes automatic changes: the grant holder with the lowest Device ID, or
   without one the `on_air` holder. When it leaves, the next takes over within a minute.
 

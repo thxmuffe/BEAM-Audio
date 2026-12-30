@@ -45,12 +45,9 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    now reads a little from every Device first, and `report --summary` asks them all
    ([measured](PROGRESS.md#a-summary-answered-by-every-device--2026-12-30) with 100
    local Devices). Neither is measured in a large networked Session.
-3. **Automatic response time fell to 200 ms**, which did not play. Not reproduced or
-   explained. Two things in the code can lower it on little evidence: a changed margin
-   is applied to whatever arrived within 250 ms, and with a margin below 100 one fresh
-   listener is enough to lower it. In a large Session most listeners are unheard by
-   then. Decide with the owner whether a decrease should need the listeners known
-   before, then check it against a report that covers the fall.
+3. **Automatic response time fell to 200 ms**, which did not play. A cause is
+   [fixed](PROGRESS.md#no-lowering-while-a-listener-is-silent--2026-12-30), unit
+   tested only. Check it against a large Session's report.
 4. **The home network's own source is not preferred.** A home Device took audio from
    another continent with its neighbour beside it. By the code, the preference only
    chooses between the two sources a listener already holds, so a local neighbour

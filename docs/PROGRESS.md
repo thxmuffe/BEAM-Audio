@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## No lowering while a listener is silent — 2026-12-30
+
+With 40 listeners known and one quick one heard, the policy asked to go from 3000 ms
+to 217 ms right after a parameter change and to 156 ms in Fast. Which of these, if
+either, happened in the large Session is not known. Now no rule lowers the value
+until every listener heard recently has a fresh delay (owner's choice; lowering is
+slower). Listeners never heard are still not waited for. Unit tests passed; not
+tried on running Devices.
+
 ## A summary answered by every Device — 2026-12-30
 
 `report --summary` and group reads asked 16 Devices at once, though a Device may run
