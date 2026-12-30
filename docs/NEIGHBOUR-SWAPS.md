@@ -69,12 +69,34 @@ distance band counts, so measurement noise does not move links back and forth.
 A swap costs two path setups through Reception, and twelve small messages.
 In a large Session the pace decides the Reception load; measure it.
 
+## Sharing a position (design only)
+
+For ranking by physical distance. Owner's decision (2026-12-30): opt-in only.
+
+* **One Device switch, `share_position`,** off by default and kept across
+  restarts. Off means this Device sends no place and refuses no one for it.
+* **A place** is a frame ID and XYZ in metres rounded to 2 m. The frame is the
+  calibration map the position belongs to. Places are compared only within one
+  frame; otherwise the distance is unknown, and unknown is never closer.
+* **Told over a direct path only,** to the Device at its other end, and only when
+  both have the switch on. It is not gossiped, stored or passed on.
+* **So distance is learned after probing.** i asks c's place over the new path
+  before offering, and d asks o's before agreeing. The exchange module now
+  checks i's distance before it probes, and has to move that check.
+* **Bands, not metres:** within 5 m, or farther. A swap needs a strictly closer
+  band.
+* **Where the position comes from** is the application's: the core keeps and
+  shares it. Calibration is the first source. No GPS or network guess.
+
+This switch does not cover what calibration already does: its signed `spatial`
+record reaches the whole Session with any position set by hand and what the
+reference microphone heard ([calibration](protocols/calibration.md)).
+
 ## Open before building
 
 * **How d and i know distances.** The replay gave everyone a distance to
   everyone. d needs its own distance to o and will refuse when it has none.
-  Physical location is the natural source. Devices report none today, and
-  sharing even a coarse position needs consent
+  [Sharing a position](#sharing-a-position-design-only) proposes the source
   ([location](NEIGHBOURHOODS.md#evidence-and-location)).
 * **Which links carry audio.** Done: an application publishes the peers it uses
   through [swarm_link_use](../src/Swarm/session/swarm_link_use.erl). Audio lists
