@@ -189,6 +189,7 @@ age, incarnation and missing-value semantics. Existing peers must keep working.
 1. **Phase 2a implemented.** The observation adapter and stable ranking
    preserve the existing read and provider decisions in focused replay tests.
 2. Keep the [current control and alternate implementations](SWARM-COMPARISON.md).
+   Follow the [application-defined neighbourhood plan](NEIGHBOURHOODS.md).
    Use [T-Man](https://www.cs.unibo.it/~babaoglu/courses/cas06-07/papers/pdf/tman.pdf)
    for ranking, [Vicinity](https://www.distributed-systems.net/my-data/papers/2007c.cpe.pdf)
    for recommendations and [X-BOT](https://asc.di.fct.unl.pt/~jleitao/pdf/X-BOT.pdf)

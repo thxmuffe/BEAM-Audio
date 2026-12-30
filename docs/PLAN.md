@@ -5,11 +5,11 @@
 The [largest live Session](PROGRESS.md#largest-live-session-azure-in-two-subscriptions--2026-12-29),
 about 330 Devices, sets the order. Work from the top, one change at a time.
 
-1. **Compare T-Man candidate ranking** and recipient-specific recommendations
-   with the existing random spare exchange. Keep the outside link independent.
-   Use [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
-   alongside recovery time and traffic. Track missed reads under churn. The
-   original seven misses did not recur in the controls.
+1. **[T-Man and application-defined neighbourhoods](NEIGHBOURHOODS.md).**
+   Start with offline ranking replay. Then try repair, recommendations and
+   only later coordinated replacement. Keep random exchange as a control and
+   protect the outside link. Include [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
+   in comparisons. The original seven misses did not recur in the controls.
 2. **A large report says nothing about most Devices** (80 of 353). Get a little from
    every Device before much from a few.
 3. **Automatic response time fell to 200 ms**, which did not play. Not reproduced or

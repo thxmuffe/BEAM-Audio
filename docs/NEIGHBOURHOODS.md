@@ -1,0 +1,142 @@
+# Application-defined neighbourhoods
+
+Design proposal. No new API, wire fields or defaults are active.
+
+An application describes useful relationships. Swarm discovers candidates
+and decides when it can safely try them. Device retains control over what it
+offers, accepts and discloses. A neighbour preference cannot grant a right,
+start playback or require a peer to take on work.
+
+For example, a Device in Helsinki might prefer five nearby Devices that
+respond well and two reliable Devices willing to relay. A sixth Helsinki
+contact should not displace its only independent connection to the rest of
+the Swarm. A relay candidate need not be nearby. Audio still decides whom
+to ask for a stream and whether to switch once it plays.
+
+## Proposed application interface
+
+One optional declaration per Device and Swarm, supplied by the embedding
+application through Device configuration. Device passes the resolved data
+to Swarm at startup. Standalone Swarm can take the same data directly.
+No VM-wide preference, application callback in the Session loop or lookup of
+Audio modules from Swarm. The host chooses one declaration where several
+components coexist. Leave automatic merging out of the first implementation.
+
+```erlang
+%% BEAM Audio, illustrated at the default target of seven
+neighbourhoods() ->
+    [#{name => nearby, count => 5, prefer => [proximity, responsiveness]},
+     #{name => relay,  count => 2, prefer => [capacity, reliability]}].
+```
+
+```erlang
+%% A warehouse Device with a target of four
+neighbourhoods() ->
+    [#{name => nearby, count => 3, prefer => [proximity]},
+     #{name => pickup, count => 1, requires => [pickup],
+       prefer => [responsiveness]}].
+```
+
+Names are local labels. A relationship may serve multiple purposes over one
+connection. Counts are preferences within the ordinary outgoing target.
+For a smaller Audio target reserve one relay preference when possible and
+use the balance for nearby peers. Count distinct Devices once, fill the
+scarcer role first and return unused places to ordinary selection. An
+unconfirmed required capability does not qualify for that role. The same
+peer can still be an ordinary neighbour. Spare incoming capacity and the
+existing outside link remain under Swarm control.
+
+The application names qualities, never unicast, multicast, IP addresses,
+ports, ICE or link backends. A physical neighbour can be slow. A faraway
+Device can be an excellent relay. Only the transport needs to know how to
+reach either one.
+
+## Evidence and location
+
+Use recent local evidence to defer busy or repeatedly unresponsive peers
+before ranking. Within each role compare preferences in order using coarse
+bands. For example, among equally near peers prefer the responsive one.
+Keep ties stable. Give unknown contacts an opportunity through random
+sampling. If there is no useful evidence, retain the current ordering.
+Never interpret silence as a refusal or a low load rating as a promise of
+relay capacity. Keep willingness, observed performance and available
+capacity distinct. A peer can decline when asked.
+
+Proposed local Device state, independent of any particular speaker or stream:
+
+```erlang
+#{position => #{latitude => 60.1699, longitude => 24.9384,
+                altitude => 12.5, accuracy_m => 8, source => estimated},
+  orientation => #{heading => 0, pitch => 0, roll => 0, source => default}}.
+```
+
+Latitude and longitude are WGS 84 degrees. Altitude is optional, in metres
+above the WGS 84 ellipsoid. Use vertical separation only when both heights
+have compatible references and useful accuracy. Heading is clockwise in
+degrees from true north. Devices face north and level by default. Orientation
+does not affect the first ranking experiment. Position defaults to unknown.
+Track observation age separately. Overlapping uncertainty should produce
+ties. A room calibration in local coordinates needs a shared frame before
+comparison. Never substitute network locality for physical distance.
+
+Keep precise coordinates local by default. First use synthetic positions
+in replay. Later compare consented coarse regions or distance bands before
+considering any exchange of coordinates. Limit disclosure to its purpose
+and audience. No assumption that position or a recommendation may be
+forwarded to others.
+
+## What already exists and what to simplify
+
+| Today | Proposed change |
+| --- | --- |
+| [swarm_neighbours](../src/Swarm/session/swarm_neighbours.erl) runs search, introductions, probes and admission. [swarm_neighbour_policy](../src/Swarm/session/swarm_neighbour_policy.erl) orders failed contacts last and offers ready contacts in order. | Insert ranking within eligible candidates. Keep failure ordering, join diversity, deadlines and admission in one place. |
+| [swarm_spares](../src/Swarm/session/swarm_spares.erl) optionally retains 30 contacts for two minutes, sends up to five IDs every 10–15 seconds and tries up to two spares on repair. | Share the list, expiry, exclusions, timer and message. Vary selection only. No second neighbour manager. |
+| [swarm_peer_metrics](../src/Swarm/session/swarm_peer_metrics.erl) samples local health, route and reported availability. [swarm_topology](../src/Swarm/session/swarm_topology.erl) already ranks stably and discounts old evidence. | Reuse both. A reply time includes processing. Local route evidence says nothing definite about coordinates. Avoid a universal peer score. |
+| [swarm_outside_link](../src/Swarm/session/swarm_outside_link.erl) separately seeks a random contact through Reception. | Protect this independent opportunity for connectivity. Neither relay quality nor proximity guarantees diversity. |
+| [Audio endpoints](../src/Audio/playback/reports/ba_audio_endpoints.erl) report a null location. [Audio routing](../src/Audio/streams/ba_stream_routing.erl) chooses providers. | Give Device one optional physical description. Keep endpoint placement, playback and provider switching in Audio. |
+
+The most useful simplification is a single pure selection operation over a
+bounded list. For example, `rank(Base, Candidates, Preferences)` returns
+ordered candidates. The caller supplies immutable observations, the eligible
+set and the budget. It owns timers and effects. The same function can rank
+for self or for another Device when sufficient shareable evidence exists.
+A recommendation remains a hint. Never treat the sender's latency to a
+candidate as the recipient's latency.
+
+## Implementation and decision points
+
+1. **Replay ranking locally.** Follow [T-Man's ranking model](https://www.cs.unibo.it/~babaoglu/courses/cas06-07/papers/pdf/tman.pdf).
+   Extend [neighbour replay](../tests/Swarm/unit/swarm_neighbour_replay_tests.erl)
+   with the same candidates for current and proposed selection. Cover two
+   cities, nearby busy Devices, missing positions, scarce relays, ties and
+   no declaration. Verify unchanged control decisions and independent Devices
+   in one VM. No network activity or new messages.
+2. **Try the declaration on repair only.** Pass per-Device preferences through
+   the existing startup configuration. With the experiment enabled, order
+   eligible spares for the existing two attempts. Do not delay a join to
+   collect evidence. Compare with exchange off and random exchange on. If
+   most spare IDs have unknown evidence, record that before adding fields.
+3. **Recommend for the recipient.** Following [Vicinity](https://www.distributed-systems.net/my-data/papers/2007c.cpe.pdf),
+   select a bounded sample useful to the recipient, retaining random
+   exploration. Start with IDs only where the recipient's preferences and
+   candidate facts are already known. Otherwise sample randomly. If needed,
+   separately specify a negotiated, expiring description of preferences and
+   shareable facts. Old peers keep their existing behaviour. No extra reads
+   per candidate. This is a T-Man-inspired experiment, not wire compatibility.
+4. **Consider changing a full neighbourhood only after repair works.**
+   Repair alone cannot improve a stable full view. Study [X-BOT](https://asc.di.fct.unl.pt/~jleitao/pdf/X-BOT.pdf)
+   before trying one coordinated replacement at a time. Require sustained
+   improvement, protect the outside link and in-use relationships, establish
+   the alternative first and keep the original on refusal or failure.
+5. **Decide what to keep.** Replay identical candidate and failure sequences,
+   then compare local Sessions with the same target, exchange budget and
+   workload. Measure useful neighbours per role, connected groups, recovery
+   time, churn, Reception calls, bytes per Device and fixed-roster read
+   coverage and latency. Include missing evidence and mixed versions.
+   Reject improvements that isolate cities or overload popular relays.
+   Keep the default until larger trials justify changing it. Remove redundant
+   selection logic only after equivalent behaviour is demonstrated.
+
+Keep read recovery, proxy collection, media routing and the Iroh comparison
+independent. Better neighbours may simplify them later. Measure that
+separately before deleting any fallback.
