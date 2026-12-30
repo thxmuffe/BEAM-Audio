@@ -289,8 +289,8 @@ neighbour policy is used:
    stuck Device may not report itself, so measuring comes first and the rating is a hint.
 2. **Say no early. Implemented locally.** [Admission under load](SWARM.md#admission-under-load)
    protects existing slots and return paths. Verify playback under real load.
-3. **Implemented locally.** [Per-peer setup backoff](SWARM.md#failed-link-setup)
-   and staggered Azure lab restarts. Verify recovery and setup rates on Azure.
+3. **Tested on Azure** (owner, 2026-12-30): [per-peer setup backoff](SWARM.md#failed-link-setup)
+   and staggered Azure lab restarts work. No recovery or setup rates recorded.
 4. **Implemented locally.** [Per-neighbour limits](SWARM.md#per-neighbour-limits)
    on direct datagrams, queued work and requests. Check legitimate large
    report bursts and playback under load before adopting the initial rates.
