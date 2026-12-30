@@ -164,7 +164,9 @@ selected_route(#{ice_agent := #{selected_pair_id := Id,checklist := Pairs,
             case {maps:get(L,Locals,undefined),maps:get(R,Remotes,undefined)} of
                 {#{base := #{type := relay}},_} -> server;
                 {_,#{type := relay}} -> server;
-                {#{base := #{type := host,address := A}},#{type := host,address := B}} ->
+                %% prflx: an address first learned from the peer's own check.
+                {#{base := #{type := host,address := A}},#{type := RT,address := B}}
+                        when RT=:=host; RT=:=prflx ->
                     host_route(A,B);
                 {#{base := #{type := LT}},#{type := RT}}
                         when (LT=:=host orelse LT=:=srflx orelse LT=:=prflx),

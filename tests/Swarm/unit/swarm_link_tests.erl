@@ -14,6 +14,17 @@ gossip_route_uses_the_selected_pair_not_available_turn_candidates_test() ->
         local_cands := #{10 => #{base => #{type => relay}}}}})),
     ?assertEqual(unknown,swarm_link:selected_route(#{ice_agent => Ice#{selected_pair_id := undefined}})).
 
+same_network_is_local_however_the_address_was_learned_test() ->
+    Route=fun(Type,Address) ->
+        swarm_link:selected_route(#{ice_agent => #{selected_pair_id => 1,
+            checklist => #{1 => #{local_cand_id => 1,remote_cand_id => 2}},
+            local_cands => #{1 => #{base => #{type => host,address => {192,168,1,2}}}},
+            remote_cands => #{2 => #{type => Type,address => Address}}}})
+    end,
+    ?assertEqual(local,Route(host,{192,168,1,3})),
+    ?assertEqual(local,Route(prflx,{192,168,1,3})),
+    ?assertEqual(direct,Route(prflx,{203,0,113,7})).
+
 late_public_candidate_survives_many_local_interfaces_test() ->
     Hosts=[iolist_to_binary(io_lib:format("~B 1 UDP ~B fe80::~B 50000 typ host",[N,2130000000-N,N]))
            || N <- lists:seq(1,8)],
