@@ -64,6 +64,26 @@ summary_parallel_answers_are_preserved_test() ->
     D=#{id => <<"a">>},
     ?assertEqual([{D,{ok,42}}],swarm_session_report:parallel(fun(_) -> {ok,42} end,[D])).
 
+%% However the Devices are split among helpers, the report is the direct one.
+parts_add_up_to_the_direct_report_test() ->
+    Answer=fun(N) ->
+        Rows=[run(1000*N,1000*N+500,<<"missing_frames">>,N rem 5)],
+        {ok,#{<<"now">> => null,<<"join">> => null,<<"levels">> => null,<<"older_history_lost">> => [],
+              <<"playback">> => ba_device_summary:playback(Rows,0,100000),
+              <<"changes">> => ba_device_summary:changes([#{<<"at_ms">> => 1+N rem 7,<<"action">> => <<"promote">>,
+                                                           <<"reason">> => <<"stalled">>,<<"details">> => #{}}],0)}}
+    end,
+    Device=fun(N) -> Id=integer_to_binary(1000+N),#{name => Id,id => Id} end,
+    Answers=[{Device(N),case N rem 11 of 0 -> {error,timeout};_ -> Answer(N) end} || N <- lists:seq(1,90)],
+    Direct=swarm_session_report:finish(swarm_session_report:part(Answers),90,0,100000),
+    Parts=fun(Sizes) ->
+        {Split,[]}=lists:mapfoldl(fun(Size,Left) -> lists:split(Size,Left) end,lists:reverse(Answers),Sizes),
+        swarm_session_report:finish(swarm_session_report:combine([swarm_session_report:part(P) || P <- Split]),90,0,100000)
+    end,
+    ?assertEqual(Direct,Parts([32,32,26])),
+    ?assertEqual(Direct,Parts([1,0,89])),
+    ?assertMatch(#{devices_answered := 82,devices_left_out := 66,not_answered_count := 8,faults_left_out := 52,changes_left_out := 52},Direct).
+
 %% Reads past what may run at once would be refused as busy, so none are started.
 summary_asks_every_device_a_few_at_a_time_test() ->
     Test=self(),Devices=[#{id => N} || N <- lists:seq(1,8)],

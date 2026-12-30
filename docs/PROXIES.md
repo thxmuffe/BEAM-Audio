@@ -1,6 +1,8 @@
 # Proxies: a few Devices working for one
 
-Design only, 2026-12-30. Nothing here is built.
+Designed 2026-12-30. Built so far: step 1, parts of a summary that merge
+(`swarm_session_report:part/1`, `combine/1`, `finish/4`, unit tested). No Device
+helps another yet.
 
 A Device that needs something from many others asks a few helpers to each take a
 part. The first job is a Session report: today the asker reads every Device

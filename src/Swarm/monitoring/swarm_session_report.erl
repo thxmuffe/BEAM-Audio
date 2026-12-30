@@ -3,7 +3,7 @@
 %% /ai assistant, the MCP server and `beamaudio report --summary` all use it.
 %% Each Device's Inspect setting decides whether it answers.
 -module(swarm_session_report).
--export([collect/1,ask/2,clocks/1]).
+-export([collect/1,ask/2,clocks/1,part/1,combine/1,finish/4]).
 -ifdef(TEST).
 -export([merge/4,parallel/2]).
 -endif.
@@ -68,25 +68,48 @@ ask(Read,Only) ->
 parallel(Ask,Devices) ->
     swarm_parallel:map(fun(#{id := Id}) -> Ask(Id) end,Devices,swarm_collection_limits:limit(history)).
 
-merge(Answers,Known,From,To) ->
+merge(Answers,Known,From,To) -> finish(part(Answers),Known,From,To).
+
+%% A report is made in parts, so that the answers of some Devices can be put
+%% together apart from the others (docs/PROXIES.md). part/1 keeps only what the
+%% report will use; combine/1 gives the same for any split of the same answers.
+part(Answers) ->
     Good=[{Name,Id,V} || {#{name := Name,id := Id},{ok,V}} <- Answers],
-    Bad=[#{name => Name,id => Id,error => Reason} || {#{name := Name,id := Id},{error,Reason}} <- Answers],
-    Rows=lists:sort(fun(A,B) -> trouble(A)>=trouble(B) end,Good),
-    Faults=[F#{<<"device">> => Name} || {Name,_,#{<<"playback">> := #{<<"faults">> := L}}} <- Good,F <- L],
-    Changes=[C#{<<"device">> => Name} || {Name,_,#{<<"changes">> := #{<<"latest">> := L}}} <- Good,C <- L],
-    Worst=lists:sublist(lists:sort(fun(A,B) -> maps:get(<<"missing_frames">>,A)>=maps:get(<<"missing_frames">>,B) end,Faults),?LISTED),
-    Latest=lists:sublist(lists:sort(fun(A,B) -> maps:get(<<"at_ms">>,A)>=maps:get(<<"at_ms">>,B) end,Changes),?LISTED),
-    Count=fun(Part,Key) -> lists:sum([maps:get(Key,maps:get(Part,V)) || {_,_,V} <- Good,maps:get(Part,V)=/=null]) end,
-    #{note => ?NOTE,from => clock(From),to => clock(To),devices_known => Known,devices_answered => length(Good),
+    cut(#{answered => length(Good),rows => Good,
+      bad => [#{name => Name,id => Id,error => Reason} || {#{name := Name,id := Id},{error,Reason}} <- Answers],
+      faults => [F#{<<"device">> => Name} || {Name,_,#{<<"playback">> := #{<<"faults">> := L}}} <- Good,F <- L],
+      faults_count => count(<<"playback">>,<<"faults_count">>,Good),
+      changes => [C#{<<"device">> => Name} || {Name,_,#{<<"changes">> := #{<<"latest">> := L}}} <- Good,C <- L],
+      changes_count => count(<<"changes">>,<<"count">>,Good)}).
+combine(Parts) ->
+    Sum=fun(Key) -> lists:sum([maps:get(Key,P) || P <- Parts]) end,
+    All=fun(Key) -> lists:append([maps:get(Key,P) || P <- Parts]) end,
+    cut(#{answered => Sum(answered),rows => All(rows),bad => All(bad),
+          faults => All(faults),faults_count => Sum(faults_count),
+          changes => All(changes),changes_count => Sum(changes_count)}).
+%% The worst rows and faults and the latest changes; equal ones in a fixed order.
+cut(#{rows := Rows,faults := Faults,changes := Changes}=P) ->
+    P#{rows := top(fun({_,Id,_}=Row) -> {trouble(Row),Id} end,?DETAILED,Rows),
+       faults := top(fun(F) -> maps:get(<<"missing_frames">>,F) end,?LISTED,Faults),
+       changes := top(fun(C) -> maps:get(<<"at_ms">>,C) end,?LISTED,Changes)}.
+top(Key,N,List) -> [X || {_,X} <- lists:sublist(lists:reverse(lists:sort([{Key(X),X} || X <- List])),N)].
+count(Part,Key,Good) -> lists:sum([maps:get(Key,maps:get(Part,V)) || {_,_,V} <- Good,maps:get(Part,V)=/=null]).
+
+%% The report of Known Devices from the parts put together.
+finish(Part,Known,From,To) ->
+    #{answered := Answered,rows := Rows,bad := Bad,faults := Faults,faults_count := FaultsCount,
+      changes := Changes,changes_count := ChangesCount}=combine([Part]),
+    Requested=Answered+length(Bad),
+    #{note => ?NOTE,from => clock(From),to => clock(To),devices_known => Known,devices_answered => Answered,
       coverage => #{expected_devices => null,discovered_devices => Known,
-                    devices_requested => length(Answers),devices_answered => length(Good),
+                    devices_requested => Requested,devices_answered => Answered,
                     note => <<"Discovery is partial. Answers do not establish full Session or history coverage.">>},
-      not_answered => lists:sublist(Bad,?LISTED),not_answered_count => length(Bad),
-      not_answered_left_out => max(0,length(Bad)-?LISTED),
-      devices => [device(R,Known) || R <- lists:sublist(Rows,?DETAILED)],devices_left_out => max(0,length(Rows)-?DETAILED),
-      faults => [times(F) || F <- lists:sort(fun(A,B) -> maps:get(<<"from_ms">>,A)=<maps:get(<<"from_ms">>,B) end,Worst)],
-      faults_left_out => Count(<<"playback">>,<<"faults_count">>)-length(Worst),
-      changes => [times(C) || C <- lists:reverse(Latest)],changes_left_out => Count(<<"changes">>,<<"count">>)-length(Latest)}.
+      not_answered => lists:sublist(lists:sort(fun(#{id := A},#{id := B}) -> A=<B end,Bad),?LISTED),
+      not_answered_count => length(Bad),not_answered_left_out => max(0,length(Bad)-?LISTED),
+      devices => [device(R,Known) || R <- Rows],devices_left_out => Answered-length(Rows),
+      faults => [times(F) || F <- lists:sort(fun(A,B) -> maps:get(<<"from_ms">>,A)=<maps:get(<<"from_ms">>,B) end,Faults)],
+      faults_left_out => FaultsCount-length(Faults),
+      changes => [times(C) || C <- lists:reverse(Changes)],changes_left_out => ChangesCount-length(Changes)}.
 
 %% Unknown playback first, then the most missing frames and changes.
 trouble({_,_,#{<<"playback">> := null}}) -> {1,0,0};
