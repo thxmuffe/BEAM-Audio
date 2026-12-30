@@ -89,7 +89,9 @@ not pass it on, so plain Devices must know all of them.
 ## Sounds and volume
 
 - The sweep takes 4 s, from 20 Hz to 20 kHz. The solfeggio run holds the notes of four octaves from
-  500 Hz to 8 kHz, rising within 1 s, each sliding into the next. It is added to the music. Only a microphone on
+  500 Hz to 8 kHz, rising within 1 s, each sliding into the next. It is added to the music. What else
+  that app plays fades 7 dB down over 1 s, 0.5 s before its first run, and back over 1 s, 0.5 s after
+  its last. Only a microphone on
   air is silent while runs sound: its listeners would play them again.
 - Both are made at one level (-12 dBFS), then turned down by the Session's volume
   (`ba_session_volume`). Each Device's own knob applies after that and is never moved.

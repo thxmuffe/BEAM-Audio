@@ -22,6 +22,8 @@ class LocalMeasurement {
     // The round: its first start, when each slot starts (ms after that, and
     // when the last one ends), and which slot is this Device's first.
     std::atomic<uint64_t> first_{0}, sounding_until_{0};
+    // Over music: while other sound makes room for this Device's own runs.
+    std::atomic<uint64_t> duck_from_{0}, duck_until_{0};
     std::vector<unsigned> starts_ms_;
     size_t own_ = 0;
     std::atomic<bool> over_music_{false};
@@ -86,7 +88,7 @@ class LocalMeasurement {
         if (analysis_.valid() && analysis_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             fail("calibration analysis still running");
         owns_output_ = !running_rate, over_music_ = over_music;
-        first_ = sounding_until_ = 0;
+        first_ = sounding_until_ = duck_from_ = duck_until_ = 0;
         group_count_ = 0, outputs_ = 0, onboard_ = 0, bluetooth_ = 0, active_ = 0;
         inputs_list_.clear();
         outputs_info_ = json::array();
@@ -201,7 +203,13 @@ class LocalMeasurement {
                 g.clip = signals::round_sound(over_music_.load(), g.rate).samples;
                 for (float &sample : g.clip) sample *= gain;
             }
-            sounding_until_ = first_ + starts_ms_.back() * 1000000ull + groups_[0].clip.size() * 1000000000ull / groups_[0].rate;
+            const uint64_t length = groups_[0].clip.size() * 1000000000ull / groups_[0].rate;
+            sounding_until_ = first_ + starts_ms_.back() * 1000000ull + length;
+            if (over_music_.load()) {
+                // Down over 1 s and then 0.5 s before the first own run; up 0.5 s after the last.
+                duck_from_ = scheduled_ - 1500000000ull;
+                duck_until_ = first_ + starts_ms_[own_ + playing_ - 1] * 1000000ull + length + 500000000ull;
+            }
         } else {
             if (ms < 1 || ms > 60000) fail("invalid clip duration");
             Group &g = groups_[0];
@@ -319,6 +327,8 @@ class LocalMeasurement {
         if (!open.load()) return false;
         return !over_music_.load() || (microphone && host >= first_.load() && host < sounding_until_.load());
     }
+
+    bool ducks(uint64_t host) const { return open.load() && host >= duck_from_.load() && host < duck_until_.load(); }
 
     // The engine has zeroed both channels, or mixed the music. Leave half a second on
     // either side of each local clip. Timestamp its first frame on the host clock.

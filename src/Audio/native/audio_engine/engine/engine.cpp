@@ -212,6 +212,11 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
         }
         if (audible) ++playing;
     }
+    bool ducked = false;
+    for (auto &slot : ba::sessions)
+        if (auto *e = slot.load()) ducked |= e->measurement.ducks(host_time_ns);
+    static ba::Duck duck;
+    if (rate && frames <= ba::MaxCallback) duck.apply(out, frames, ba::Channels, ducked, rate);
     for (auto &slot : ba::sessions)
         if (auto *e = slot.load(); e && e->measurement.over_music()) {
             rate = e->measurement.output_rate();

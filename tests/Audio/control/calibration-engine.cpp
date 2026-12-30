@@ -135,6 +135,9 @@ int main() {
         measurement.play({{"path", "music.wav"}, {"first_host_ns", first}, {"starts_ms", {0, 300, 600, 2100, 2400, 2700}}, {"falls_from", 3}, {"own_slot", 2}, {"channels", 2}});
         require(measurement.mutes(first, true) && !measurement.mutes(first, false), "the wrong source is muted");
         require(!measurement.mutes(first - 1, true) && !measurement.mutes(first + 3700000000, true), "muted while no run sounds");
+        // Own runs are slots 2 and 3, at 0.6 and 2.1 s, each 1 s long.
+        require(!measurement.ducks(first - 901000000) && measurement.ducks(first - 899000000) &&
+                measurement.ducks(first + 3599000000) && !measurement.ducks(first + 3601000000), "wrong room for own runs");
         const auto run = signals::solfeggio_run(48000);
         bool added = true;
         for (unsigned tick = 0; tick < 120; ++tick) {

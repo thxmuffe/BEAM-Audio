@@ -49,5 +49,15 @@ int main() {
     std::printf("after: %.4f (expected 0.5)\n", after);
     assert(std::fabs(after - 0.5f) < 0.5f * 0.12f);
     (void)one_max, (void)after_max;
+    // The room made for a round's runs: 7 dB down over a second, and back.
+    ba::Duck duck;
+    std::vector<float> other(Rate * Channels, 1.0f);
+    duck.apply(other.data(), Rate / 2, Channels, true, Rate);
+    assert(std::fabs(20 * std::log10(other[Rate - 1]) + 3.5f) < 0.05f);
+    duck.apply(other.data() + Rate, Rate / 2, Channels, true, Rate);
+    assert(std::fabs(20 * std::log10(other.back()) + 7) < 0.05f);
+    std::fill(other.begin(), other.end(), 1.0f);
+    duck.apply(other.data(), Rate, Channels, false, Rate);
+    assert(std::fabs(other.back() - 1) < 1e-3f);
     std::puts("PASS: one stream untouched; four get an equal-power half each; in-phase sums held at -1 dBFS; released after");
 }

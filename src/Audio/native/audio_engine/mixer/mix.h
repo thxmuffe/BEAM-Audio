@@ -54,4 +54,25 @@ private:
     float share_ = 1.0f, envelope_ = 0.0f, deepest_ = 1.0f, release_ = 0.0f;
     uint32_t release_rate_ = 0;
 };
+
+// Makes room for a round's runs: what else plays goes 7 dB down and back, over
+// one second each way. Only this output; no volume is touched.
+class Duck {
+public:
+    static constexpr float Depth = 7;  // dB
+    static constexpr double Seconds = 1;
+
+    void apply(float *out, uint32_t frames, uint32_t channels, bool down, uint32_t rate) {
+        if (!down && db_ == 0) return;
+        const float step = Depth / float(rate * Seconds);
+        for (uint32_t f = 0; f < frames; ++f) {
+            db_ = down ? std::max(-Depth, db_ - step) : std::min(0.f, db_ + step);
+            const float gain = std::pow(10.f, db_ / 20);
+            for (uint32_t k = 0; k < channels; ++k) out[size_t(f) * channels + k] *= gain;
+        }
+    }
+
+private:
+    float db_ = 0;
+};
 }  // namespace ba
