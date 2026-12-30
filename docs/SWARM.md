@@ -59,9 +59,8 @@ swarm_gossip:promise(Topic,#{<<"group">> => Id,...}).
 
 A topic of kind `group_promise` reaches only the group's members. Each member
 passes a new record on to its neighbours in the group, and refuses one from or
-by anyone else. The group knows nothing about its use: a calibration round or a
-graph-collecting proxy can each be one. Each member declares the group itself;
-declaring it sends that member's own records again.
+by anyone else. The group knows nothing about its use; a calibration round is one.
+Each member declares the group itself.
 
 Every 10 s a member tells one member neighbour the fingerprints of the records
 it holds, and that neighbour asks for those it lacks, so a lost datagram, a late

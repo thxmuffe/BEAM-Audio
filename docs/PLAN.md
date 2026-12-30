@@ -88,7 +88,8 @@ their own sections. Keep changes reviewable one step at a time.
    GossipSub and iroh-gossip, then audit audience, retention and greeting costs.
 6. **Distributed services.** Negotiate proxy collection, bounded assignments,
    coverage and summaries. Reuse group snapshots for spatial selection and
-   calibration without giving a proxy additional rights.
+   calibration without giving a proxy additional rights. Report collection has a
+   [design](PROXIES.md), not built.
 
 Keep [Device extraction](#device-extraction), the
 [phone retry check](SWARM-ROUTING.md#phone-test-of-the-retry-27-december-2026)
