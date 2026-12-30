@@ -6248,3 +6248,11 @@ come from relays with no way to the target (`dead_end`, about 45 a run, about 20
 copies each), which replace the floods the retries used to make. Healthy Devices
 flood almost nothing either way. Not measured: how many reads were answered, or a
 larger Session.
+
+### Routed reads at a dead end
+
+A stranded relay now tries one connected neighbour and keeps the read routed.
+The origin's fallback and the return path are unchanged. All 85 gossip server
+EUnit tests passed, including healthy neighbour preference, loop suppression
+and keeping the guessed hop out of learned routes. Report coverage, latency
+and total traffic under failures remain unmeasured with this change.

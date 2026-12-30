@@ -8,7 +8,10 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
 1. **Reads that cannot be routed are flooded.** The retry change of 30 December made
    [no measurable difference](PROGRESS.md#the-retry-change-measured-locally--no-gain-at-40-devices)
    with 40 local Devices: the floods moved to relays that have no way to the target.
-   Decide what a relay does there, and measure how many reads are answered.
+   Relays now try one neighbour there.
+   Repeat the 40-Device comparison with zero and eight frozen. Count distinct
+   reachable Devices answering, latency and all forwarded copies per answer,
+   including routed hops. Check coverage before scaling up.
 2. **A large report says nothing about most Devices** (80 of 353). Get a little from
    every Device before much from a few.
 3. **Automatic response time fell to 200 ms**, which did not play. Not reproduced or
@@ -283,9 +286,17 @@ experimental spare exchange. A fuller HyParView policy remains open.
 Resume 5d–g with Iroh, broadcast comparison and topic costs, changing one
 component at a time. Keep the existing implementation as control.
 
-Then design a negotiated collection protocol for one or more temporary proxies.
+Design a negotiated collection protocol for one or more temporary proxies.
 Divide a request into bounded assignments, return summaries and coverage first,
 and fetch details on demand. Preserve consent, deadlines and duplicate handling.
+
+Try a BitTorrent-style report snapshot. Proxies collect disjoint subsets and
+publish small manifests of immutable, hashed pieces for one round. Merge coverage
+by Device ID, show missing Devices and reassign unfinished work when a proxy
+leaves. Fetch selected pieces from authorised holders before expiry. Measure
+collector traffic and peak memory as well as total work. Downloading every piece
+at one collector still costs the full report. Compare against direct reports
+before deciding whether to reuse a file transfer protocol.
 
 ## Before the next scale test
 

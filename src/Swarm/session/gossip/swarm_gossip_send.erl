@@ -48,9 +48,9 @@ send_addressed(To,Topic,Value,Packet,S) ->
 
 %% Only the small question can branch. Never send a relay back to its sender
 %% or through Reception when an intermediate Device reaches a dead end.
-%% A routed question (How routed) goes to one neighbour, the next hop toward
-%% its Device, and branches only where no hop is known. A relayed one is the
-%% fallback: it branches everywhere, whatever this Device knows.
+%% Keep a routed read on one path even at a dead end. A new neighbour
+%% may know the way. The request store suppresses loops. Only an explicit
+%% fallback from the origin branches.
 forward_read(From,To,Packet,How,#{peers := Peers}=S) ->
     case try_direct(To,seal(control(Packet),S)) of
         ok -> ok;
@@ -59,10 +59,15 @@ forward_read(From,To,Packet,How,#{peers := Peers}=S) ->
             case Hop of
                 {ok,Via} -> routed(Via,To,Packet,S);
                 none when How=:=discovery -> ok;
+                none when How=:=routed ->
+                    swarm_gossip_heard:kind_count(<<"relay">>,<<"dead_end">>,1,0),
+                    case detours(Peers,From,To) of
+                        [] -> ok;
+                        Choices -> routed(any(Choices),To,Packet,S)
+                    end;
                 none ->
                     Wire=seal(relay(To,Packet),S),
-                    Cause=case How of relayed -> <<"passed_on">>;routed -> <<"dead_end">> end,
-                    swarm_gossip_heard:kind_count(<<"relay">>,Cause,1,0),
+                    swarm_gossip_heard:kind_count(<<"relay">>,<<"passed_on">>,1,0),
                     relay_copies(Wire,[P || P <- Peers,P=/=From,P=/=To,swarm_direct_path:connected(P)])
             end
     end.
@@ -72,11 +77,14 @@ forward_read(From,To,Packet,How,#{peers := Peers}=S) ->
 %% neighbour, which knows its own way. Without a way there is nothing to turn.
 reroute(To,#{peers := Peers}) ->
     case swarm_gossip_heard:way(To) of
-        {ok,Way} ->
-            Others=[P || P <- Peers,P=/=Way,P=/=To,swarm_direct_path:connected(P)],
-            turn(To,case [P || P <- Others,preferred({ok,P})] of [] -> Others;Good -> Good end);
+        {ok,Way} -> turn(To,detours(Peers,Way,To));
         none -> ok
     end.
+
+detours(Peers,Exclude,To) ->
+    Others=[P || P <- Peers,P=/=Exclude,P=/=To,swarm_direct_path:connected(P)],
+    case [P || P <- Others,preferred({ok,P})] of [] -> Others;Good -> Good end.
+
 turn(_,[]) -> ok;
 turn(To,Choices) ->
     Next=case swarm_gossip_heard:alternate(To) of

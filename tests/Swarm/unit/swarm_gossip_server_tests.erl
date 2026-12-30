@@ -1088,6 +1088,16 @@ reads_follow_the_way_the_targets_records_came_test() ->
         ?assertEqual(lists:sort([{Prev,<<"relay">>},{Next,<<"relay">>},{Other,<<"relay">>}]),
                      lists:sort(Own(binary:copy(<<"2">>,32),Lost))),
         ?assertMatch(#{<<"no_route">> := [_,0]},maps:get(<<"relay">>,swarm_gossip_heard:kind_stats())),
+        %% A stranded relay tries one healthy neighbour without teaching
+        %% itself a guessed route. A loop stops on the same request ID.
+        swarm_neighbour_health:observe(Other,timeout),
+        swarm_neighbour_health:observe(Other,timeout),
+        Stranded=Read(<<"route">>,binary:copy(<<"3">>,32)),
+        {noreply,Detour}=info({datagram,Prev,Stranded},Lost),
+        ?assertMatch([{[Next],#{<<"kind">> := <<"route">>}}],pushed()),
+        ?assertEqual(none,swarm_gossip_heard:way(Target)),
+        {noreply,_}=info({datagram,Other,Stranded},Detour),
+        ?assertEqual([],pushed()),
         %% An answer teaches the way again, though Target published nothing new.
         Answer=Sign(Target,TK,Reader,<<"answer:",(binary:copy(<<"B">>,32))/binary,":0">>,#{<<"data">> => <<"ok">>,<<"more">> => false}),
         {noreply,Taught}=info({datagram,Other,seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(Reader)},

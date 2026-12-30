@@ -343,16 +343,21 @@ gossip bytes: every read of a distant Device reached everyone.
 
 A Device now remembers, per other Device, the neighbour its newest shared record
 or read answer came from (`swarm_gossip_heard:learn_way/2`). A read goes there
-in a `route` message. A Device that knows no way, or whose next hop is gone,
-relays it to all neighbours as before.
+in a `route` message. Only the requester starts a flood when it lacks a usable
+next hop. Explicitly flooded reads still branch at relays.
 
 An unanswered read was tried again by forgetting the way, which flooded it. A busy
 target looks like a broken route, so overload made floods, and floods made overload.
 Since 30 December the second try turns to another neighbour and lets that one route
-it. Floods now start only where no way is known. A route broken farther along can
-now cost a read its answer instead of being found by flooding. `gossip_kinds.relay`
-counts what started each flood: `no_route` at the origin, `dead_end` on a routed
-path and `passed_on` for a flooded copy sent further.
+it. A relay with no usable hop now tries one connected
+neighbour other than the sender or target, preferring healthy candidates. It
+keeps the question routed and does not save the guess. Duplicate suppression
+stops loops. This bounds fan-out per hop, with no fixed hop limit. A detour
+can miss a reachable target. Protocol discovery still stops at a dead end.
+
+In `gossip_kinds.relay`, `dead_end` counts stranded routed reads, including
+those with no candidate. Detours count as `routed`. Floods start at `no_route`
+and continue as `passed_on`. Older relays can still flood at a dead end.
 
 Local run, 24 silent Devices in one VM, the same Device reading all of them:
 
