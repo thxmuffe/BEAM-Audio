@@ -52,8 +52,11 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    another continent with its neighbour beside it. By the code, the preference only
    chooses between the two sources a listener already holds, so a local neighbour
    that was not one of them is never tried. Graphs show local paths as `direct`, so
-   they cannot say whether the path was recognised. Next: let a listener with no local
-   source ask a local neighbour and try it, keeping the current source until it plays.
+   they cannot say whether the path was recognised. **Implemented, unit tested only:**
+   a listener with no local source asks its local neighbours, trades the standby for
+   one and switches when its copies arrive within 50 ms of the current ones. Of two
+   without a local source only the higher ID takes from the lower. Verify with a
+   Session that spans two networks.
 5. **Some Devices do not join a large Session.** In several Azure regions the last one
    to five of 14 had no path after ten minutes. Cause unknown.
 6. **The pages:** the graph crashes with this many Devices and lists stay stale. The

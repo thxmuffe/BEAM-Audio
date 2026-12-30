@@ -1,5 +1,12 @@
 # Current implementation and validation
 
+## A local source for a listener that has none — 2026-12-30
+
+A listener whose two sources are both outside its network now asks its local
+neighbours, trades the standby for one, and switches when 16 of its copies
+arrive within 50 ms of the current ones. The playing connection stays until
+then. Stream unit tests passed. Not tried across two networks or heard.
+
 ## Experimental spare exchange, step 5b
 
 The default policy remains the control. [Opt-in peer sampling](SWARM-COMPARISON.md#5b-experimental-spare-exchange)

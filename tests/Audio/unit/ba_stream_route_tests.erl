@@ -240,6 +240,31 @@ preferred_provider_must_deliver_test() ->
     {Recovered,_}=ba_stream_route:stalled(1,5100,Trial),
     ?assertNot(maps:is_key(trial,Recovered)).
 
+local_provider_need_only_keep_up_test() ->
+    Inputs=#{1 => {a,key,one},2 => {b,key,two}},
+    Rank=fun(a) -> 1; (b) -> 0 end,
+    {Ready,[]}=ba_stream_route:standby_inputs(Inputs,#{2 => 10},10,ba_stream_route:new(1)),
+    {Watching,[]}=ba_stream_route:prefer(Ready,10,Rank),
+    {Trial,_}=ba_stream_route:prefer(Watching,5010,Rank),
+    Copies=fun(LateNs) ->
+        [#{ssrc => 1,conn => 2,first_conn => 1,sequence => N,first_timely => true,reason => <<"replay">>,
+           first_arrival_ns => N*20000000,arrival_ns => N*20000000+LateNs} || N <- lists:seq(1,16)]
+    end,
+    {Slow,[]}=ba_stream_route:observe(Copies(80000000),5100,Trial),
+    ?assertEqual(1,maps:get(primary,Slow)),
+    {Switched,[{resume,{b,key,two}},{hold,{a,key,one}}]}=ba_stream_route:observe(Copies(3000000),5100,Trial),
+    ?assertEqual(2,maps:get(primary,Switched)).
+
+local_source_is_taken_in_one_direction_test() ->
+    Rank=fun(<<"far",_/binary>>) -> 1;(_) -> 0 end,
+    Source=fun(Self,Connected,Candidates) ->
+        ba_stream_routing:local_source(Self,<<"origin">>,Connected,Candidates,Rank)
+    end,
+    ?assertEqual(<<"a">>,Source(<<"b">>,[<<"far1">>],[<<"far2">>,<<"a">>])),
+    ?assertEqual(none,Source(<<"a">>,[<<"far1">>],[<<"b">>])),
+    ?assertEqual(<<"origin">>,Source(<<"a">>,[<<"far1">>],[<<"origin">>])),
+    ?assertEqual(none,Source(<<"b">>,[<<"c">>],[<<"a">>])).
+
 healthy_local_first_test() ->
     G=ets:new(swarm_gossip,[named_table,set]),
     D=ets:new(swarm_direct_path,[named_table,set]),

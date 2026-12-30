@@ -20,7 +20,7 @@
          sync_neighbours/1,restores/1,restore_one/2,restore_due/2,retry_due/3,
          refused/5,connection_down/4,standby_down/4,standby_opened/4,set_fresh/3]).
 -ifdef(TEST).
--export([source_path/2,prune_inputs/5,prioritize/3,after_exit/4]).
+-export([source_path/2,prune_inputs/5,prioritize/3,after_exit/4,local_source/5]).
 -endif.
 
 -define(NS_PER_MS,1000000).
@@ -29,6 +29,8 @@
 -define(VERIFY_MS,300).
 -define(SILENT_MS,200).
 -define(SHARED_DEADLINE_PERCENT,80).
+%% How often a standby may be traded for the same local neighbour.
+-define(LOCAL_RETRY_MS,30000).
 
 observe(Rows,S) -> update_feeds(fun(F,At) -> ba_stream_route:observe(Rows,At,F) end,S).
 probe(S) -> schedule_feed_probe(update_feeds(fun probe_route/2,maps:remove(feed_probe,S))).
@@ -568,7 +570,13 @@ fill_paths(Id,R,Pub,Peers,S) ->
     Available=[Peer || Peer <- Confirmed--Connected,not maps:is_key({Id,Peer},Retry)],
     Candidates=prioritize(Id,Available,S),
     Missing=?UPSTREAM_LIMIT-length(Connected),
-    ToSeek=case length(Candidates)<Missing of true -> Peers--Confirmed--Connected;false -> [] end,
+    Rank=fun(P) -> preference(swarm_peer_metrics:get(P)) end,
+    Wanting=HasPrimary andalso not lists:any(fun(P) -> Rank(P)=:=0 end,Connected),
+    ToSeek=case length(Candidates)<Missing of
+        true -> Peers--Confirmed--Connected;
+        %% Both places are taken, neither from this network: ask who is in it.
+        false -> [P || Wanting,P <- Peers--Confirmed--Connected,Rank(P)=:=0]
+    end,
     Next=ensure_search(Pub,ToSeek,S),
     case {HasPrimary,maps:get(state,R),Missing,Candidates} of
         {false,_,_,[Primary|_]} ->
@@ -582,7 +590,39 @@ fill_paths(Id,R,Pub,Peers,S) ->
                 {ok,Opening} -> Opening;
                 error -> retry_path(Id,Standby,Next)
             end;
+        {true,active,0,_} -> try_local(Id,R,Pub,Standbys,Candidates,Rank,Next);
         _ -> Next
+    end.
+
+%% Trade the standby for a neighbour in this network. The playing connection
+%% stays until that one has been seen to deliver (ba_stream_route:prefer).
+try_local(Id,R,{Origin,_,_},[Standby],Candidates,Rank,#{self_id := Self}=S) ->
+    Now=now_ms(),
+    Tried=maps:filter(fun(_,Until) -> Until>Now end,maps:get(local_tried,S,#{})),
+    Connected=[ba_stream_builder:upstream(R),Standby],
+    case local_source(Self,Origin,Connected,[P || P <- Candidates,not is_map_key({Id,P},Tried)],Rank) of
+        none -> S;
+        Peer ->
+            ba_stream_history:path(select,local_neighbour,maps:remove(attempt,R),#{peer => Peer,replaces => Standby}),
+            Dropped=drop_provider(Id,Standby,local_neighbour,S#{local_tried => Tried#{{Id,Peer} => Now+?LOCAL_RETRY_MS}}),
+            case ba_stream_builder:open_path(Id,Peer,R,Dropped) of
+                {ok,Opening} -> Opening;
+                error -> retry_path(Id,Peer,Dropped)
+            end
+    end;
+try_local(_,_,_,_,_,_,S) -> S.
+
+%% The neighbour to take over from, when nothing connected is in this network.
+%% Of two that have no local source only the higher ID takes from the lower, so
+%% that they cannot take from each other. The publisher itself always will do.
+local_source(Self,Origin,Connected,Candidates,Rank) ->
+    case lists:any(fun(P) -> Rank(P)=:=0 end,Connected) of
+        true -> none;
+        false ->
+            case [P || P <- Candidates,Rank(P)=:=0,P=:=Origin orelse P<Self] of
+                [Peer|_] -> Peer;
+                [] -> none
+            end
     end.
 %% ---- What the builder reported ----------------------------------------------
 %% A neighbour refused this Device's `listen:` (ba_stream_builder:answered/4

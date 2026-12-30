@@ -6,6 +6,10 @@
 -export([path_usable/3,new/1,inputs/3,standby_inputs/4,stalled/3,starved/1,prefer/3,observe/3,probe/2]).
 
 -define(PROBE_MS,5000).
+%% A local copy this soon after the first is in time. It need not win: a local
+%% neighbour fed from the same far source always comes a little after it.
+-define(CLOSE_NS,50000000).
+-define(CLOSE_COPIES,16).
 
 new(Ssrc) -> #{ssrc => Ssrc,inputs => #{},primary => undefined,held => #{},runs => #{},probe_at => undefined}.
 
@@ -88,7 +92,8 @@ prefer(#{mode := standby,primary := Primary,inputs := Inputs,held := Held}=S,Now
         {true,Since} when Now-Since<5000 -> {S#{preferred_since => Since},[]};
         _ ->
             Sample=(new(maps:get(ssrc,S)))#{inputs := Inputs},
-            Next=maps:remove(preferred_since,S),
+            Next0=maps:without([preferred_since,close_copies],S),
+            Next=case Rank(Candidate) of 0 -> Next0#{close_copies => 0};_ -> Next0 end,
             {Next#{trial => {Other,Now+1500,Sample},prefer_after => Now+30000},
              [{resume,maps:get(Other,Inputs)}]}
     end;
@@ -97,7 +102,18 @@ prefer(S,_,_) -> {S,[]}.
 observe(Rows,Now,#{trial := {Other,Until,Sample},primary := Primary}=S) when Now<Until ->
     case ba_stream_routing_optimizer:suggest(Rows,Sample) of
         {_,Other,[Primary]} -> switch_to_standby(maps:remove(trial,S),Now);
-        {Next,_,_} -> {S#{trial := {Other,Until,Next}},[]}
+        {Next,_,_} ->
+            Trying=S#{trial := {Other,Until,Next}},
+            case Trying of
+                #{close_copies := Seen} ->
+                    Ssrc=maps:get(ssrc,S),
+                    case Seen+length([ok || #{ssrc := I,conn := C,first_conn := F,arrival_ns := A,first_arrival_ns := B,
+                                              first_timely := true} <- Rows,I=:=Ssrc,C=:=Other,F=:=Primary,A-B=<?CLOSE_NS]) of
+                        N when N>=?CLOSE_COPIES -> switch_to_standby(maps:without([trial,close_copies],S),Now);
+                        N -> {Trying#{close_copies := N},[]}
+                    end;
+                _ -> {Trying,[]}
+            end
     end;
 observe(_,_,#{mode := standby}=S) -> {S,[]};
 observe(Rows,Now,S) ->
