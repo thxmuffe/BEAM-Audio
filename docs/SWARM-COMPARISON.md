@@ -458,3 +458,25 @@ each round but did not retain the locality gain. Full ranking increased
 local share in all three rounds. Its slowest joins warrant attention.
 Three rounds on loopback cannot establish equivalent join speed. Keep
 the default and avoid adding new formation policies on this evidence.
+
+## Ongoing proximity observations
+
+One silent loopback Session using `--observe --total 61 --target 7`.
+Ordinary formation, spare exchange off, five fixed simulated regions.
+All 60 numbered Devices formed one connected component without the Monitor.
+At settlement 63 of 339 mutual links were within a region. The observer
+made no changes and ran only on local diagnostic reads.
+
+| Seconds after settlement | Proposals | Same pair at every sample so far | Same-region destinations | Unique targets | Peak demand |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 52 | 52 | 36 | 25 | 6 |
+| 10 | 52 | 52 | 36 | 25 | 6 |
+| 20 through 60, every 10 s | 52 | 51 | 36 | 25 | 6 |
+
+Each sample had 253 candidate appearances and 87 proposed bands of improvement
+across 52 choices. With a maximum gain of two this means 35 two-band and
+17 one-band improvements. Static locations and stable contact sets favour
+persistence. Ties follow contact order, which can concentrate choices.
+These are independent local suggestions. They cannot be added to the
+mutual graph as realized gains. Candidate reachability, acceptance, capacity,
+reverse preferences and in-use audio links were not tested.

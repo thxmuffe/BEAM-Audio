@@ -1,5 +1,6 @@
 """Matched local silent recovery checks. Population includes the Monitor."""
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -27,17 +28,20 @@ def reception_counts(path):
     raise RuntimeError("Reception counter unavailable")
 
 
+def local_read(record, method):
+    run = json.loads(record.read_text())
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(20)
+        sock.connect(run["socket"])
+        sock.sendall(json.dumps(dict(method=method, instance=run["instance"])).encode() + b"\n")
+        reply = json.loads(sock.makefile("rb").readline())
+    return reply.get("result", reply)
+
+
 def own_view(record):
-    """What one Device says of itself, asked directly and not through the Session."""
     name = record.parent.name
     try:
-        run = json.loads(record.read_text())
-        with socket.socket(socket.AF_UNIX) as sock:
-            sock.settimeout(20)
-            sock.connect(run["socket"])
-            sock.sendall(json.dumps(dict(method="snapshot", instance=run["instance"])).encode() + b"\n")
-            reply = json.loads(sock.makefile("rb").readline())
-        view = reply.get("result", reply)
+        view = local_read(record, "snapshot")
         return name, {k: view.get(k) for k in ("device", "session", "connected_neighbours", "direct", "receptions", "error")}
     except (OSError, ValueError, KeyError) as error:
         return name, dict(unreadable=repr(error))
@@ -125,15 +129,18 @@ def distance(a, b):
     return min(abs(a-b), 5-abs(a-b))
 
 
-def prepare_locations(home, folder, regions, settings, ranked):
+def prepare_locations(home, folder, regions, settings, ranked, observe):
     for n, (peer, region) in enumerate(regions.items(), 1):
         device = home / f"device-{n}"
         device.mkdir(mode=0o700)
         shutil.copy(folder / device.name / "identity.seed", device)
         config = settings.read_text()
-        if ranked:
+        if ranked or observe:
             bands = ",".join(f'<<"{p}">> => {distance(region, r)}'
                              for p, r in regions.items() if p != peer)
+            if observe:
+                config = config.replace("neighbour_target =>", 'neighbourhoods => #{<<"observe_proximity">> => #{' + bands + '}},neighbour_target =>')
+        if ranked:
             config = config.replace('<<"roles">>', '<<"proximity">> => #{' + bands + '},<<"roles">>')
             config = config.replace('<<"reliability">>,<<"responsiveness">>', '<<"proximity">>')
         (device / "user.device.config").write_text(config)
@@ -156,6 +163,33 @@ def locality(graph, regions):
     return dict(bands=bands, unilateral=sum(map(len, active.values())) - 2*sum(bands),
                 components=list(map(len, components)),
                 with_local=sum(any(regions[p] == regions[q] for q in v) for p, v in links.items()))
+
+
+def observe_locations(home, regions):
+    def read(n):
+        view = local_read(home / f"device-{n}" / "running.json", "neighbourhoods")
+        assert not view["exchange"] and not view["ranking"]
+        return view["observation"]
+
+    samples, previous, sustained = [], set(), None
+    start = time.monotonic()
+    with ThreadPoolExecutor(4) as pool:
+        for tick in range(7):
+            time.sleep(max(0, start + tick * 10 - time.monotonic()))
+            views = list(pool.map(read, range(1, len(regions)+1)))
+            offers = [(n, v["proposal"]) for n, v in enumerate(views) if v["proposal"]]
+            pairs = {(n, p["from"], p["to"]) for n, p in offers}
+            sustained = pairs if sustained is None else sustained & pairs
+            demand = Counter(p["to"] for _, p in offers)
+            samples.append(dict(seconds=round(time.monotonic()-start, 2),
+                                candidates=sum(v["candidates"] for v in views),
+                                proposals=len(pairs), repeated=len(previous & pairs),
+                                sustained=len(sustained), targets=len(demand),
+                                peak=max(demand.values(), default=0),
+                                nearby=sum(p["new_band"] == 0 for _, p in offers),
+                                gain=sum(p["old_band"]-p["new_band"] for _, p in offers)))
+            previous = pairs
+    return samples
 
 
 def trial(args, mode, home, output, folder, regions):
@@ -194,7 +228,7 @@ def trial(args, mode, home, output, folder, regions):
             settings.write_text(settings.read_text().replace("spare_exchange => true", roles.replace("TARGET", str(places))))
         settings.write_text(settings.read_text().replace("neighbour_target => 4", f"neighbour_target => {args.target}"))
         if regions:
-            prepare_locations(home, folder, regions, settings, formation)
+            prepare_locations(home, folder, regions, settings, formation, args.observe)
         before = reception_counts(counts)
         monitor = cli("monitor", "--createsession", "--reception", url, "--timeout", wait)["device"]
         survivors = [monitor] + [f"device-{n}" for n in range(1, args.keep)]
@@ -247,7 +281,10 @@ def trial(args, mode, home, output, folder, regions):
                 row["prior"] = prior
                 row["ranking"] = {k: v - prior.get(k, 0) for k, v in counters().items()}
             if args.formation and row["settled"]:
-                row["ranking"] = counters([f"device-{n}" for n in range(1, total)])
+                if args.observe:
+                    row["observations"] = observe_locations(home, regions)
+                else:
+                    row["ranking"] = counters([f"device-{n}" for n in range(1, total)])
                 if regions:
                     row["locality"] = locality(report["graph"], regions)
             if len(graph) == total:
@@ -294,8 +331,11 @@ def main():
     parser.add_argument("--rounds", type=int, default=1, help="rotate the modes each round")
     parser.add_argument("--formation", action="store_true", help="compare initial join only, control and ranked")
     parser.add_argument("--proximity", action="store_true", help="compare formation with five simulated regions")
+    parser.add_argument("--observe", action="store_true", help="sample local proximity proposals for one minute after ordinary join")
     parser.add_argument("--reverse", action="store_true")
     args = parser.parse_args()
+    if args.observe:
+        args.proximity = True
     if args.proximity:
         if not 11 <= args.total <= 66:
             parser.error("proximity requires 11–66 Devices including the Monitor")
@@ -312,6 +352,8 @@ def main():
         modes = ["control", "formation"]
         if args.proximity:
             modes.append("one_nearby")
+    if args.observe:
+        modes = ["control"]
     if args.reverse:
         modes.reverse()
     for _ in range(args.rounds):

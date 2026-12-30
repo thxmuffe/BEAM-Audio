@@ -1,6 +1,6 @@
 %% Pure ranking. The caller supplies eligible rows in control order.
 -module(swarm_tman).
--export([rank/3,repair/3]).
+-export([rank/3,repair/3,propose/3]).
 
 %% Allocate existing neighbours first. Do not keep trying to fill a role
 %% already covered, or count one neighbour towards several quotas.
@@ -48,3 +48,20 @@ quality(capacity,_,#{capacity := Band}) when is_integer(Band) -> -Band;
 quality(reliability,_,#{reliability := Band}) when is_integer(Band) -> -Band;
 quality(reliability,_,#{replies := R,timeouts := T}) when R+T>0 -> -(10*R div (R+T));
 quality(_,_,_) -> unknown.
+
+%% One strict proximity improvement among eligible, located peers.
+%% Incumbents come first so ties keep the working link.
+propose(_,[],_) -> null;
+propose(_,_,[]) -> null;
+propose(Bands,Current,Candidates) ->
+    Rows=[#{peer => P} || P <- Current]++Candidates,
+    Ranked=rank(Bands,Rows,[#{count => length(Rows),prefer => [proximity]}]),
+    case Ranked--Current of
+        [To|_] ->
+            From=lists:last([P || P <- Ranked,lists:member(P,Current)]),
+            Old=maps:get(From,Bands),New=maps:get(To,Bands),
+            case New<Old of
+                true -> #{from => From,to => To,old_band => Old,new_band => New};
+                false -> null
+            end
+    end.

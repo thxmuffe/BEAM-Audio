@@ -6394,3 +6394,10 @@ only, no runtime changes, real location data, playback or WAN test.
 role counts. All nine local Sessions settled and 13 focused tests passed.
 One nearby root lost the locality advantage. No runtime change, physical
 network or playback test.
+
+## Ongoing neighbourhood observation
+
+[One minute of local reads](SWARM-COMPARISON.md#ongoing-proximity-observations)
+found 51 persistent suggestions among 60 Devices. No replacement mechanism
+was enabled or added. Dependency check and 39 focused tests passed. Silent
+loopback only, with simulated distances and no provider protection test.

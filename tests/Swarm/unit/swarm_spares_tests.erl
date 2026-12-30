@@ -164,3 +164,19 @@ one_nearby_root_test() ->
     {reply,{ok,_},Configured}=swarm_neighbourhoods:configure(Pref,Control),
     Ranked=swarm_neighbourhoods:formation(1,Configured),
     ?assertEqual({[{E,2},{A,1},{B,1}],[C,D]},?P:initial_groups(1,Ranked)).
+
+observe_only_test() ->
+    [Outside,Current,Alternative,Unknown]=[id(N) || N <- lists:seq(1,4)],
+    S=(state())#{outside => #{peer => Outside},target := 2,
+                 active := #{Outside => true,Current => true},contacts := [Alternative]},
+    Bands=#{Outside => 3,Current => 2,Alternative => 1,Unknown => 0},
+    Input=#{<<"observe_proximity">> => Bands},
+    {reply,{ok,View},Next}=swarm_neighbourhoods:configure(Input,S),
+    ?assertMatch(#{exchange := false,observation := #{candidates := 1,
+                   proposal := #{from := Current,to := Alternative,old_band := 2,new_band := 1}}},View),
+    ?assertEqual(View,swarm_neighbourhoods:view(Next)),
+    ?assertEqual(Next,swarm_neighbourhoods:formation(1,Next)),
+    ?assertEqual({[Current,Alternative],Next},swarm_neighbourhoods:order([Current,Alternative],Next,[])),
+    ?assertMatch(#{observation := #{proposal := null}},swarm_neighbourhoods:view(Next#{target := 3})),
+    ?assertEqual(null,swarm_tman:propose(Bands#{Alternative := 2},[Current],[#{peer => Alternative}])),
+    ?assertMatch({reply,{error,_},_},swarm_neighbourhoods:configure(Input#{<<"recommend">> => true},S)).

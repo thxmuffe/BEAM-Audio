@@ -29,8 +29,9 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    [Proximity](SWARM-COMPARISON.md#application-proximity-at-join) improved locality
    but often slowed joins. [One nearby root](SWARM-COMPARISON.md#one-nearby-root)
    lost the locality gain. Keep ordinary formation as the default.
-   Recipient recommendations are opt-in. Later evaluate full neighbourhoods
-   without dropping links. Protect the outside link and in-use providers.
+   Recipient recommendations are opt-in. [Read-only proposals](SWARM-COMPARISON.md#ongoing-proximity-observations)
+   persisted but concentrated on a few targets. Next check reciprocal benefit,
+   capacity and protected providers without changing links.
    Keep [memory-only sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
    separate. Include [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
    when comparing changed topologies.
@@ -65,7 +66,7 @@ their own sections. Keep changes reviewable one step at a time.
 2. **Assessment and topology.** 2a implemented and replayed locally.
    2b implemented locally with provisional decay and freshness thresholds.
    T-Man ranking is opt-in on repair. Formation has a separate opt-in mode.
-   Optimization has offline replay only. Preserve the outside link. Study X-BOT before replacing
+   Optimization has read-only local observations. Preserve the outside link. Study X-BOT before replacing
    live neighbours. Keep experimental spare exchange optional.
 3. **Audio distribution.** Separate provider eligibility, path comparison and
    switching. Compare independent backup paths and upstream timeliness before

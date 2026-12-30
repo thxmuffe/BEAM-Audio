@@ -87,6 +87,13 @@ it stops. An empty object disables ranking and restores the startup
   order. `proximity` maps up to 64 IDs to nonnegative integer distance
   bands, smaller first. Use uppercase hex. Bands are local inputs. No GPS
   lookup, location publication or extra probes occur.
+* To observe proximity without ranking joins or repairs, use
+  `{"observe_proximity":{"<full Device ID>":0,"<another ID>":2}}` alone
+  as preferences. Use the same distance bands as `proximity`. Each
+  `neighbourhoods` read returns `observation` with a candidate count and
+  either a null proposal or `from`, `to`, `old_band` and `new_band`. This
+  local calculation neither probes nor replaces peers. It excludes the
+  outside link but cannot identify application providers or confirm capacity.
 * For initial joins only, supply `"formation_only": true` in startup
   neighbourhood preferences alongside roles, preferred IDs or distance
   bands. Only the first eligible Reception list is ranked, before any

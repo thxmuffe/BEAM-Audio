@@ -132,10 +132,13 @@ for the remaining places. Counts do not change the search target.
 * **Repair (opt-in).** Rank spare contacts for vacancies. The
   [three-way comparison](SWARM-COMPARISON.md#repair-with-and-without-ranking)
   found no usable evidence in this workload. Recipient recommendations are now optional.
-* **Ongoing optimization (replay only).** Set aside the outside link and
-  working providers. Compare replaceable incumbents and alternatives with
-  incumbents first on ties. The replay suggests a better candidate without
-  changing links. Measure proposals over time before trying live replacement.
+* **Ongoing optimization (read-only).** For a full, idle neighbourhood
+  with observation enabled, compare located incumbents except the outside
+  link with local contacts outside the active set. Skip blocked or deferred
+  alternatives. Suggest at most one strictly closer peer on each local read.
+  No connection changes. [Silent observations](SWARM-COMPARISON.md#ongoing-proximity-observations)
+  do not test provider protection. Require application input about in-use
+  links before considering any live swap.
 
 ## Implementation and decision points
 

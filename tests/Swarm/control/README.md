@@ -383,3 +383,13 @@ It removes temporary Device homes on exit.
 * Random peer selection and OS scheduling vary. Compare repeated rounds.
   The two counter reads are outside settlement timing. Gossip includes
   background activity across graph boundaries.
+
+For read-only suggestions after ordinary formation use
+`python3 tests/Swarm/control/neighbour-comparison.py --observe --total 61 --target 7`.
+The harness reads the numbered Devices' local neighbourhood views every
+ten seconds for one minute after settlement. Only aggregate observations
+are saved. `repeated` counts identical swaps since the previous sample and
+`sustained` since the first without interruption. `targets` counts distinct
+destinations, `peak` the most proposals for one destination, `nearby`
+same-region proposals and `gain` the total proposed reduction in distance
+bands. Traffic and locality describe the join before observation.

@@ -13,7 +13,11 @@ start(S) ->
             swarm_spares:configure(swarm_settings:app(spare_exchange,false),S)
     end.
 
-view(S) ->
+view(#{preferences := #{observe_proximity := Bands}}=S) ->
+    (summary(S))#{observation => observe(Bands,S)};
+view(S) -> summary(S).
+
+summary(S) ->
     #{avoid => swarm_exclusions:avoided(),exchange => is_map_key(spares,S),
       preferences => maps:get(preferences,S,#{}),ranking => maps:get(ranking,S,#{})}.
 
@@ -23,12 +27,17 @@ configure(Input,#{id := Self}=S) ->
         {ok,Config} ->
             Recommend=maps:get(recommend,Config,false),
             Base=case Recommend of true -> S;false -> maps:remove(exchanges,S) end,
-            Repair=Config=/=#{} andalso not maps:get(formation_only,Config,false),
+            Repair=Config=/=#{} andalso not is_map_key(observe_proximity,Config) andalso not maps:get(formation_only,Config,false),
             Next=swarm_spares:configure(Repair orelse swarm_settings:app(spare_exchange,false),
                                         Base#{preferences => Config,recommend => Recommend}),
             {reply,{ok,view(Next)},Next}
     end.
 
+parse(#{<<"observe_proximity">> := Bands}=Input,Self) when map_size(Input)=:=1 ->
+    case parse(#{<<"proximity">> => Bands},Self) of
+        {ok,#{proximity := Bands}} -> {ok,#{observe_proximity => Bands}};
+        _ -> error
+    end;
 parse(Input,Self) ->
     try
         true=maps:without([<<"roles">>,<<"prefer">>,<<"proximity">>,<<"recommend">>,<<"formation_only">>],Input)=:=#{},
@@ -84,6 +93,7 @@ formation(Now,#{preferences := #{formation_only := true}=Config,searched := fals
                     choices => flag(length(Peers)>1),roots_changed => flag(Changed)}};
 formation(_,S) -> S.
 
+order(Peers,#{preferences := #{observe_proximity := _}}=S,_) -> {Peers,S};
 order(Peers,#{preferences := #{formation_only := true}}=S,_) -> {Peers,S};
 order(Peers,#{preferences := Config,active := Active}=S,Hints) when map_size(Config)>0 ->
     Rows=fun(Ids) -> [swarm_peer_metrics:get(P) || P <- Ids] end,
@@ -119,3 +129,14 @@ observations(Rows,#{proximity := Bands,prefer := Preferred},Counts) ->
 
 flag(true) -> 1;
 flag(false) -> 0.
+
+%% A diagnostic read only. The distance map describes contacts, never discovers them.
+observe(Bands,#{active := Active,target := Target,startup := done}=S)
+        when map_size(Active)>=Target ->
+    Outside=swarm_outside_link:peer(S),
+    Current=[P || P <- maps:keys(Active),P=/=Outside,is_map_key(P,Bands)],
+    Options=[P || P <- swarm_neighbours:contacts(S),not is_map_key(P,Active),
+                  is_map_key(P,Bands),not swarm_exclusions:neighbour_blocked(P)],
+    Rows=[R || P <- Options,R <- [swarm_peer_metrics:get(P)],not swarm_topology:defer(R)],
+    #{candidates => length(Rows),proposal => swarm_tman:propose(Bands,Current,Rows)};
+observe(_,_) -> #{candidates => 0,proposal => null}.
