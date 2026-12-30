@@ -6366,3 +6366,10 @@ bands, retained branch quotas and left the fallback queue in control order.
 A full-view replay protected two links and suggested a change only for
 better evidence. All 18 focused replay and spare tests passed. Neither
 decision runs live. Sticky labels remain a memory-only proposal.
+
+## Recipient-specific repair recommendations
+
+Opt-in ID ordering uses local observations and recent exchanges. Hints stay
+local and expire after 60 seconds. Sticky labels remain separate. Dependency
+check and 36 focused tests passed. [All 16 local Sessions settled](SWARM-COMPARISON.md#recipient-recommendations).
+Choices changed without a clear speed advantage. No audio or WAN trial.

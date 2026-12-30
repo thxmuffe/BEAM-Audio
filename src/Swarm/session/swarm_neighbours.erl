@@ -82,7 +82,7 @@ info({departed,Peer},S) ->
     swarm_direct_path:close(Peer),
     info({path_down,Peer},S);
 info({path_down,Peer},S) ->
-    {Released,Action}=?POLICY:path_down(Peer,S),
+    {Released,Action}=?POLICY:path_down(Peer,swarm_recommendations:forget(Peer,S)),
     Next=refresh(Released),
     {noreply,case Action of
         advance -> advance(offer_neighbours(Next));
@@ -104,7 +104,7 @@ advance(S) ->
     case ?POLICY:advance(now_ms(),fun swarm_exclusions:neighbour_blocked/1,fun swarm_direct_path:connected/1,S) of
         {Next,wait} -> Next;
         {Next,finish} -> finish_startup(Next);
-        {Next,{probe,Peer}} -> probe(Peer,swarm_spares:remove(Peer,Next));
+        {Next,{probe,Peer}} -> probe(Peer,swarm_spares:probe(Peer,swarm_spares:remove(Peer,Next)));
         {Next,{introduce,Peer,Join}} -> swarm_gossip:introduce(Peer,Join),Next;
         {#{startup := #{join := Join},cap := Cap}=Next,{lookup,URL}} ->
             Self=self(),
@@ -191,7 +191,7 @@ admission(_,{S,offer}) -> offer_neighbours(S);
 admission(Peer,{#{session := Session}=S,{activate,Action}}) ->
     swarm_direct_path:activate(Peer),
     swarm_sessions:remember_peer(Session,Peer),
-    Ready=refresh(encounter(Peer,swarm_spares:remove(Peer,S))),
+    Ready=refresh(encounter(Peer,swarm_spares:admitted(Peer,swarm_spares:remove(Peer,S)))),
     case Action of
         finish -> finish_startup(Ready);
         offer -> offer_neighbours(Ready)

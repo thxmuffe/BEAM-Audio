@@ -348,3 +348,32 @@ Keep exchange off by default. Try ranking with known local preferences, then
 compare recipient-specific suggestions by peers with direct observations.
 Check how often a suggestion changes an actual attempt and results in a
 useful link. These trials do not establish which policy wins at scale.
+
+## Recipient recommendations
+
+Four rotated rounds of the [local comparison](../tests/Swarm/control/README.md)
+with `--total 100 --keep 10 --warm 30 --rounds 4 --reverse`. Each mode ran
+once in each position. All 64 phases settled. Shrink medians across four
+fresh Sessions per mode, except the last column which sums counts.
+
+| Mode | Last change s | Settlement s | Reception lookups | Reception sends | Survivor gossip bytes sent | Admissions / spare selections |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Off | 3.02 | 5.78 | 8.5 | 56 | 335684 | — |
+| Random | 2.90 | 5.76 | 6.5 | 65.5 | 361069 | 6 / 26 |
+| Local ranking | 3.51 | 5.77 | 8.5 | 90.5 | 336064 | 3 / 39 |
+| Recommendations | 2.99 | 5.76 | 5.5 | 42.5 | 304943 | 4 / 22 |
+
+Among survivors, recipient history changed 40 of 181 outgoing samples before
+shrink and 8 of 19 during shrink compared with sender ranking alone. A change
+can be order only. Neither ranked mode saw first-hand evidence during shrink
+(281 local and 143 recommendation candidate appearances). Nine appearances
+had hints. Compared with the same shuffle, recommendations changed the first
+choice 8 of 13 times and the first pair 7 times. Local ranking changed neither
+in 20 decisions.
+
+Admissions match selected IDs within a search and can include inbound links.
+The modes encounter different candidates. Lower median traffic and Reception
+counts warrant another look, but random exchange matched more admissions per
+selection and recovery was similar. Keep recommendations off by default.
+These silent loopback trials include monitoring and do not test playback,
+geographic preferences, mixed versions or WAN performance.

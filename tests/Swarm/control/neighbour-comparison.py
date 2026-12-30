@@ -127,9 +127,11 @@ def trial(args, mode, home, output):
 
     try:
         load["write_local_settings"](settings, sntp.port, True, mode != "control")
-        if mode == "tman":
+        if mode in ("tman", "recommend"):
             roles = ('neighbourhoods => #{<<"roles">> => [#{<<"name">> => <<"responsive">>,'
                      '<<"count">> => TARGET,<<"prefer">> => [<<"reliability">>,<<"responsiveness">>]}]}')
+            if mode == "recommend":
+                roles = roles.replace('<<"roles">>', '<<"recommend">> => true,<<"roles">>')
             settings.write_text(settings.read_text().replace("spare_exchange => true", roles.replace("TARGET", str(args.target))))
         settings.write_text(settings.read_text().replace("neighbour_target => 4", f"neighbour_target => {args.target}"))
         before = reception_counts(counts)
@@ -138,7 +140,8 @@ def trial(args, mode, home, output):
 
         def ranking(name):
             view = cli("neighbours", "--devicename", name)
-            assert view["exchange"] == (mode != "control") and bool(view["preferences"]) == (mode == "tman")
+            assert view["exchange"] == (mode != "control") and bool(view["preferences"]) == (mode in ("tman", "recommend"))
+            assert view["preferences"].get("recommend", False) == (mode == "recommend")
             return view["ranking"]
 
         def counters():
@@ -174,6 +177,7 @@ def trial(args, mode, home, output):
                        **timings(report["graph"], start_ms),
                        **{k: after[k]-before[k] for k in after})
             if phase == "shrink":
+                row["prior"] = prior
                 row["ranking"] = {k: v - prior.get(k, 0) for k, v in counters().items()}
             if len(graph) == total:
                 row.update(traffic(graph, previous))
@@ -215,8 +219,8 @@ def main():
     parser.add_argument("--wait", type=int, default=120)
     parser.add_argument("--target", type=int, default=4, help="neighbours each Device looks for (the apps use 7)")
     parser.add_argument("--cycles", type=int, default=1, help="shrink and regrow this many times")
-    parser.add_argument("--only", choices=["control", "spares", "tman"], help="resume one arm of a comparison")
-    parser.add_argument("--rounds", type=int, default=1, help="rotate the three modes each round")
+    parser.add_argument("--only", choices=["control", "spares", "tman", "recommend"], help="resume one arm of a comparison")
+    parser.add_argument("--rounds", type=int, default=1, help="rotate the modes each round")
     parser.add_argument("--reverse", action="store_true")
     args = parser.parse_args()
     if not (args.rounds >= 1 and 1 <= args.target <= 8 and 5 <= args.keep < args.total <= 4096 and 1 <= args.wait <= 600 and args.warm >= 0):
@@ -226,7 +230,7 @@ def main():
     output = Path(tempfile.mkdtemp(prefix="neighbour-comparison-", dir=folder)) / "results.jsonl"
     print(output, flush=True)
     ok = True
-    modes = [args.only] if args.only else ["control", "spares", "tman"]
+    modes = [args.only] if args.only else ["control", "spares", "tman", "recommend"]
     if args.reverse:
         modes.reverse()
     for _ in range(args.rounds):

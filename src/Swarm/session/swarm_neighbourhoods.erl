@@ -1,7 +1,7 @@
 %% Local, per-Swarm experiments. Only the Session owner changes preferences.
 %% Keep caller-supplied names as binaries. No preferences travel on the wire.
 -module(swarm_neighbourhoods).
--export([start/1,configure/2,view/1,order/2]).
+-export([start/1,configure/2,view/1,order/3]).
 
 %% The Device can supply the same declaration as an API client. A bad
 %% experiment must not prevent starting a Swarm.
@@ -21,14 +21,18 @@ configure(Input,#{id := Self}=S) ->
     case parse(Input,Self) of
         error -> {reply,{error,invalid_neighbourhoods},S};
         {ok,Config} ->
+            Recommend=maps:get(recommend,Config,false),
+            Base=case Recommend of true -> S;false -> maps:remove(exchanges,S) end,
             Next=swarm_spares:configure(Config=/=#{} orelse swarm_settings:app(spare_exchange,false),
-                                        S#{preferences => Config}),
+                                        Base#{preferences => Config,recommend => Recommend}),
             {reply,{ok,view(Next)},Next}
     end.
 
 parse(Input,Self) ->
     try
-        true=maps:without([<<"roles">>,<<"prefer">>,<<"proximity">>],Input)=:=#{},
+        true=maps:without([<<"roles">>,<<"prefer">>,<<"proximity">>,<<"recommend">>],Input)=:=#{},
+        Recommend=maps:get(<<"recommend">>,Input,false),
+        true=is_boolean(Recommend),
         Roles=maps:get(<<"roles">>,Input,[]),
         Prefer=maps:get(<<"prefer">>,Input,[]),
         Bands=maps:get(<<"proximity">>,Input,#{}),
@@ -39,9 +43,9 @@ parse(Input,Self) ->
         true=lists:all(fun(D) -> is_integer(D) andalso D>=0 end,maps:values(Bands)),
         Parsed=[role(R) || R <- Roles],
         true=length(lists:usort([Name || #{name := Name} <- Parsed]))=:=length(Parsed),
-        case {Roles,Prefer,map_size(Bands)} of
-            {[],[],0} -> {ok,#{}};
-            _ -> {ok,#{roles => Parsed,prefer => Prefer,proximity => Bands}}
+        case {Roles,Prefer,map_size(Bands),Recommend} of
+            {[],[],0,false} -> {ok,#{}};
+            _ -> {ok,#{roles => Parsed,prefer => Prefer,proximity => Bands,recommend => Recommend}}
         end
     catch error:_ -> error end.
 
@@ -59,14 +63,15 @@ quality(<<"responsiveness">>) -> responsiveness;
 quality(<<"reliability">>) -> reliability;
 quality(<<"capacity">>) -> capacity.
 
-order(Peers,#{preferences := Config,active := Active}=S) when map_size(Config)>0 ->
+order(Peers,#{preferences := Config,active := Active}=S,Hints) when map_size(Config)>0 ->
     Rows=fun(Ids) -> [swarm_peer_metrics:get(P) || P <- Ids] end,
     Candidates=Rows(Peers),
-    Ranked=swarm_tman:repair(Rows(maps:keys(Active)),Candidates,Config),
+    {Suggested,Rest}=lists:partition(fun(#{peer := P}) -> lists:member(P,Hints) end,Candidates),
+    Ranked=swarm_tman:repair(Rows(maps:keys(Active)),Suggested++Rest,Config),
     Stats=evidence(Candidates,Config,lists:sublist(Peers,2),lists:sublist(Ranked,2)),
-    Total=maps:merge_with(fun(_,A,B) -> A+B end,maps:get(ranking,S,#{}),Stats),
+    Total=maps:merge_with(fun(_,A,B) -> A+B end,maps:get(ranking,S,#{}),Stats#{hints => length(Suggested)}),
     {Ranked,S#{ranking => Total}};
-order(Peers,S) -> {Peers,S}.
+order(Peers,S,_) -> {Peers,S}.
 
 %% Local counters only. A spare may occur in multiple repair decisions.
 %% Compare the actual probe budget with the same unranked sample.

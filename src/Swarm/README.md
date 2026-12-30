@@ -90,8 +90,14 @@ it stops. An empty object disables ranking and restores the startup
 * Nonempty preferences enable the existing spare exchange. On repair only,
   try up to two eligible spares. Explicit preferences precede role ranking
   among healthy candidates. Deferred peers remain available as a last resort.
-  Unknowns and ties keep the random input order. No forced connections,
+  Ties keep random order unless recommendations are enabled. No forced connections,
   replacement of live neighbours or changes to playback.
+* Add `"recommend": true` to the neighbourhood preferences to tailor outgoing
+  samples and break repair ties. The sender favours healthy live peers and
+  avoids repeating IDs recently exchanged with this neighbour when possible.
+  Only the first ID in a recent sample gets a tie break. Older senders may
+  choose it randomly. No preferences, scores or new messages go on the wire.
+  Removing the option clears exchange history.
 * `forget_device` and `avoid_device` with `avoid: true` close the path and
   remember the Device ID locally for this Swarm. This survives rejoining
   and restarting a persistent Device. `avoid_device` with `avoid: false`

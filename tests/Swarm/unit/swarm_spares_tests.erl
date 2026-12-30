@@ -89,10 +89,47 @@ ranking_evidence_test() ->
     [A,B,C]=[id(N) || N <- [2,3,4]],
     Config=#{roles => [],prefer => [],proximity => #{}},
     S=(state())#{preferences => Config},
-    {[A,B,C],First}=swarm_neighbourhoods:order([A,B,C],S),
+    {[A,B,C],First}=swarm_neighbourhoods:order([A,B,C],S,[]),
     ?assertMatch(#{ranking := #{repairs := 1,candidates := 3,known := 0,
                                first_changed := 0,pair_changed := 0}},First),
-    {[C,A,B],Next}=swarm_neighbourhoods:order([A,B,C],First#{preferences := Config#{prefer := [C]}}),
+    {[C,A,B],Next}=swarm_neighbourhoods:order([A,B,C],First#{preferences := Config#{prefer := [C]}},[]),
     ?assertMatch(#{ranking := #{repairs := 2,candidates := 6,known := 1,
                                first_changed := 1,pair_changed := 1}},Next),
-    ?assertEqual({[A,B],state()},swarm_neighbourhoods:order([A,B],state())).
+    ?assertEqual({[A,B],state()},swarm_neighbourhoods:order([A,B],state(),[])).
+
+recipient_specific_recommendations_test() ->
+    [A,B,C,D,E,F]=[id(N) || N <- lists:seq(2,7)],
+    Rows=[#{peer => A,availability => busy,availability_ms_ago => 10},
+          #{peer => B,heard_ms_ago => 200},#{peer => C,availability => free,availability_ms_ago => 10},
+          #{peer => D,heard_ms_ago => 300}],
+    ?assertEqual([C,B,A,E,F],swarm_recommendations:select(Rows,[E,F],[])),
+    ?assertEqual([B,D,A,F,E],swarm_recommendations:select(Rows,[E,F],[C,E])),
+    %% Same shuffled inputs, two recipients with different previous samples.
+    S=swarm_recommendations:received(id(8),[A],0,state()),
+    {[B,C,A,E,F],Sent}=swarm_recommendations:sample(id(8),[A,B,C],[E,F],1,S),
+    {[A,B,C,E,F],_}=swarm_recommendations:sample(id(9),[A,B,C],[E,F],1,Sent),
+    {[A,B,C,E,F],_}=swarm_recommendations:sample(id(8),[A,B,C],[E,F],60001,Sent),
+    ?assertMatch(#{ranking := #{recipient_changed := 1}},Sent).
+
+recommendation_lifetime_test() ->
+    [A,B,C]=[id(N) || N <- [2,3,4]],
+    {reply,{ok,_},On}=swarm_neighbourhoods:configure(#{<<"recommend">> => true},state()),
+    S=swarm_spares:received(id(1),[C,A,B],0,fun none/1,On),
+    Hints=swarm_recommendations:hints(1,S),
+    ?assertEqual([C],Hints),
+    {[C,A,B],Ranked}=swarm_neighbourhoods:order([A,B,C],S,Hints),
+    ?assertMatch(#{ranking := #{hints := 1,pair_changed := 1}},Ranked),
+    ?assertEqual([],swarm_recommendations:hints(60000,S)),
+    ?assertEqual([],swarm_recommendations:hints(1,swarm_recommendations:forget(id(1),S))),
+    {reply,{ok,_},Reset}=swarm_neighbourhoods:configure(#{},S),
+    ?assertNot(is_map_key(exchanges,Reset)).
+
+probe_and_admission_counts_test() ->
+    P=id(2),
+    S=repair(swarm_spares:learn([P],-1,fun none/1,(state())#{spares => []})),
+    ?assertEqual(S,swarm_spares:admitted(P,S)),
+    Sent=swarm_spares:probe(P,S),
+    ?assertEqual(Sent,swarm_spares:probe(P,Sent)),
+    Joined=swarm_spares:admitted(P,Sent),
+    ?assertEqual(Joined,swarm_spares:admitted(P,Joined)),
+    ?assertMatch(#{ranking := #{spare_probes := 1,spare_admissions := 1}},Joined).

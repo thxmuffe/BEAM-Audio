@@ -314,12 +314,13 @@ Session. It stops numbered Devices in descending order, using normal CLI
 shutdown, then starts the same numbered Devices again.
 
 ```sh
-python3 tests/Swarm/control/neighbour-comparison.py --total 100 --keep 10 --warm 30 --rounds 3 --reverse
+python3 tests/Swarm/control/neighbour-comparison.py --total 100 --keep 10 --warm 30 --rounds 4 --reverse
 python3 tests/Swarm/control/neighbour-comparison.py --total 1000 --keep 10 --warm 30 --wait 180 --reverse
 ```
 
 Default order is exchange off (`control`), random (`spares`), then
-`tman` with reliability followed by responsiveness. No synthetic attributes.
+`tman` with reliability followed by responsiveness, then `recommend` with
+the same preferences plus recipient-specific recommendations. No synthetic attributes.
 `--reverse` reverses the initial order. Each round rotates it by one.
 `--only tman` runs just that mode. Each arm checks settlement after joining, after the warm-up,
 after shrinking and after regrowth. A failed settlement ends that arm.
@@ -349,7 +350,13 @@ It removes temporary Device homes on exit.
   appearances, including repeats. `choices` counts lists of at least two.
   `first_changed` compares the first choice to the same shuffled list.
   `pair_changed` compares the unordered first two. Neither proves admission.
-  Other modes skip ranking so have no evidence counters.
+  `prior` holds the survivors’ cumulative counters before shrink.
+  `known` counts first-hand evidence and `hints` counts suggested candidate
+  appearances. Of `samples` sent, `sender_changed` differs from the same
+  shuffle and `recipient_changed` differs from the same sender ranking
+  without recipient history, including changes in order alone.
+  `spare_probes` counts selections for probing. `spare_admissions` matches
+  admissions by ID in the same search, regardless of which side initiated.
 * Random peer selection and OS scheduling vary. Compare repeated rounds.
   The two counter reads are outside settlement timing. Gossip includes
   background activity across graph boundaries.

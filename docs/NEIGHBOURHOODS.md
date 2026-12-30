@@ -156,13 +156,16 @@ for the remaining places. Counts do not change the search target.
    eligible spares for the existing two attempts. Do not delay a join to
    collect evidence. Compare with exchange off and random exchange on. If
    most spare IDs have unknown evidence, record that before adding fields.
-3. **Recommend for the recipient.** Following [Vicinity](https://www.distributed-systems.net/my-data/papers/2007c.cpe.pdf),
-   select a bounded sample useful to the recipient, retaining random
-   exploration. Start with IDs only where the recipient's preferences and
-   candidate facts are already known. Otherwise sample randomly. If needed,
-   separately specify a negotiated, expiring description of preferences and
-   shareable facts. Old peers keep their existing behaviour. No extra reads
-   per candidate. This is a T-Man-inspired experiment, not wire compatibility.
+3. **Recommend for the recipient (opt-in).** Inspired by [Vicinity](https://www.distributed-systems.net/my-data/papers/2007c.cpe.pdf),
+   use the last sample sent and received per neighbour for 60 seconds as a
+   clue to which IDs it may know. Discard history on disconnect. For two
+   live places defer busy or repeatedly missed peers, favour unfamiliar
+   IDs and then fresh availability or recent contact. Keep one random live
+   pick and fill to five with shuffled spares, unfamiliar first.
+   A receiver uses the first ID only to break ties in its own repair ranking.
+   Random legacy samples work unchanged. Recipient preferences remain private.
+   No extra reads or wire fields. Sharing preferences or candidate facts
+   would need a separate negotiated protocol.
 4. **Consider changing a full neighbourhood only after repair works.**
    Repair alone cannot improve a stable full view. Study [X-BOT](https://asc.di.fct.unl.pt/~jleitao/pdf/X-BOT.pdf)
    before trying one coordinated replacement at a time. Require sustained

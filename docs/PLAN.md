@@ -10,7 +10,7 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    found no fresh evidence for spare IDs. Try one ranking function for
    formation, repair and ongoing optimization. Next compare initial contact
    order with and without local hints, preserving the current join fallback.
-   Then try recipient recommendations and evaluate full neighbourhoods
+   Recipient recommendations are opt-in. Later evaluate full neighbourhoods
    without dropping links. Protect the outside link and in-use providers.
    Keep [memory-only sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
    separate. Include [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
@@ -46,7 +46,7 @@ their own sections. Keep changes reviewable one step at a time.
 2. **Assessment and topology.** 2a implemented and replayed locally.
    2b implemented locally with provisional decay and freshness thresholds.
    T-Man ranking is opt-in on repair. Formation and optimization have offline
-   replays only. Compare formation before Vicinity recommendations. Preserve the outside link. Study X-BOT before replacing
+   replays only. Compare formation separately from repair recommendations. Preserve the outside link. Study X-BOT before replacing
    live neighbours. Keep experimental spare exchange optional.
 3. **Audio distribution.** Separate provider eligibility, path comparison and
    switching. Compare independent backup paths and upstream timeliness before
