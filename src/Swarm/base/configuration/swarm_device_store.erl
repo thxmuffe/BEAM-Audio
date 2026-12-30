@@ -70,8 +70,8 @@ forget_session(Session) ->
              end || Name <- [session_audio,session_alignment]],ok;
         _ -> ok
     end,
-    Delays=swarm_settings:get(output_delays,#{}),
-    [swarm_settings:update(output_delays,fun(All) -> maps:remove(Session,All) end,#{}) || is_map_key(Session,Delays)],
+    [swarm_settings:update(Key,fun(All) -> maps:remove(Session,All) end,#{}) ||
+        Key <- [output_delays,avoided_neighbours],is_map_key(Session,swarm_settings:get(Key,#{}))],
     Saved=load(held_privileges,#{}),
     case maps:is_key(Session,Saved) of
         true -> ok=save(held_privileges,maps:remove(Session,Saved));
@@ -94,7 +94,7 @@ path(Name) ->
 %% Live records never read/write device files, including old Session snapshots.
 transient(Name) ->
     lists:member(Name,[session_authority,session_member,receptions,session_time_policy,
-                      session_time_cache,audio_subscriptions,session_exclusions]).
+                      session_time_cache,audio_subscriptions,session_exclusions,session_avoid]).
 
 write_json(Path,Map) ->
     case file:open(Path,[write,binary,exclusive]) of

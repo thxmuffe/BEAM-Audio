@@ -7,7 +7,7 @@
 -export([normalize/1,help/2]).
 %% Verbs that take the noun `device` when none is given.
 -define(DEVICE_VERBS,["stop","set","call","wait","history","undo","redo"]).
--define(VERBS,["new","stop","kill","join","leave","forget","set","call","wait","history","undo","redo",
+-define(VERBS,["neighbours","new","stop","kill","join","leave","forget","set","call","wait","history","undo","redo",
                "status","get","list","statistics","measure","responsetime","calibrate","inspect","monitor","config","devices","control","web",
                "ui","url","graph","air","report","speaker","microphone"]).
 %% A product adds commands (cli_commands) and which of them follow this grammar
@@ -66,6 +66,7 @@ flag_verb(["--"++Name=Flag|Rest],Seen) ->
 flag_verb([A|Rest],Seen) -> flag_verb(Rest,[A|Seen]).
 
 %% Short names of longer commands.
+command("neighbours",Before,After) -> ["neighbours"|Before++After];
 command("ui",Before,After) -> command("web",Before,After);
 command("url",Before,After) -> command("get",Before,["web"|After]);
 command("graph",Before,After) -> command("monitor",Before,["graph"|After]);
@@ -219,6 +220,7 @@ help(Response,Calibration) ->
     "  beamaudio stop all --yes         more than one Device needs --yes\n"
     "  beamaudio devices 5              run 5 numbered Devices (0 stops them)\n"
     "  beamaudio devices 5 --beamvm shared   silent test Devices in one VM\n\n"
+    "  beamaudio neighbours [avoid ID | allow ID | prefer ID | reset]   local neighbour policy\n"
     "Session:\n"
     "  beamaudio join LINK              join a Session\n"
     "  beamaudio leave LINK             leave one Session, by its link or ID\n"

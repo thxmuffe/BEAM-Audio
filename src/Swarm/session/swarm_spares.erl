@@ -1,23 +1,26 @@
 %% Experimental HyParView-style passive view. Only the Session owner keeps it.
 %% A sample is a hint, never a membership, route or permission.
 -module(swarm_spares).
--export([enable/1,tick/1,valid/1,learn/4,prepare/2,remove/2,sample/2]).
+-export([configure/2,tick/1,valid/1,learn/4,prepare/2,remove/2,sample/2]).
 
 -define(LIMIT,30).
 -define(LIFE_MS,120000).
 -define(SAMPLE,5).
 
-enable(S) ->
-    erlang:send_after(rand:uniform(5000),self(),exchange_spares),
-    S#{spares => []}.
+configure(true,#{spares := _}=S) -> S;
+configure(true,S) -> schedule(rand:uniform(5000),S#{spares => []});
+configure(false,#{spare_timer := Ref}=S) ->
+    erlang:cancel_timer(Ref),maps:without([spare_timer,spares],S);
+configure(false,S) -> S.
+
+schedule(Ms,S) -> S#{spare_timer => erlang:start_timer(Ms,self(),exchange_spares)}.
 
 tick(#{spares := _,present := Present}=S) ->
-    erlang:send_after(10000+rand:uniform(5000),self(),exchange_spares),
-    Next=prune(erlang:monotonic_time(millisecond),S),
-    Allowed=[P || P <- Present,not swarm_exclusions:blocked(P)],
+    Next=schedule(10000+rand:uniform(5000),prune(erlang:monotonic_time(millisecond),S)),
+    Allowed=[P || P <- Present,not swarm_exclusions:neighbour_blocked(P)],
     case pick(1,Allowed) of
         [To] ->
-            Spare=[P || {P,_} <- maps:get(spares,Next),not swarm_exclusions:blocked(P)],
+            Spare=[P || {P,_} <- maps:get(spares,Next),not swarm_exclusions:neighbour_blocked(P)],
             case sample(Allowed--[To],Spare) of
                 [] -> ok;
                 Ids -> swarm_gossip:spares(To,Ids)
@@ -51,7 +54,8 @@ prune(Now,#{active := Active,spares := Old,failed := Failed}=S) ->
 %% admission and the original deadline, then performs the usual lookup.
 prepare(Now,#{searched := true,spares := _,startup := Start}=S) ->
     #{spares := Spare}=Next=prune(Now,S),
-    Queue=pick(2,[P || {P,_} <- Spare]),
+    Random=pick(length(Spare),[P || {P,_} <- Spare]),
+    Queue=lists:sublist(swarm_neighbourhoods:order(Random,Next),2),
     Next#{startup := Start#{queue := Queue}};
 prepare(_,S) -> S.
 

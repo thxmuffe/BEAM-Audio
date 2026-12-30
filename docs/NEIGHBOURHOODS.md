@@ -1,6 +1,8 @@
 # Application-defined neighbourhoods
 
-Step 1 runs offline only. No new runtime API, wire fields or defaults are active.
+Step 2 is opt-in. The [runtime API](../src/Swarm/README.md#runtime-neighbour-preferences)
+orders spare contacts for repair. No new wire fields. Local avoidance is
+always enforced, including when spare exchange is disabled.
 
 An application describes useful relationships. Swarm discovers candidates
 and decides when it can safely try them. Device retains control over what it
@@ -106,8 +108,7 @@ candidate as the recipient's latency.
 ## Running the offline comparison
 
 Run `rebar3 eunit --module=swarm_neighbour_replay_tests,swarm_spares_tests`.
-The [experimental ranker](../tests/Swarm/unit/swarm_tman_replay.erl) lives
-only in the test profile. The control is the actual contact queue from
+The [ranker](../src/Swarm/session/swarm_tman.erl) is shared with live repair. The control is the actual contact queue from
 `swarm_neighbour_policy:contacts/3`. The replay reorders only contacts outside
 the failure cooldown and runs the same policy for probes. Neither branch
 runs a live exchange.
@@ -118,8 +119,8 @@ band. Capacity and reliability are synthetic bands, larger first. Reply times
 use provisional 25 ms bands. The role with the fewest eligible candidates per
 requested place goes first, with declaration order breaking ties. Applicants
 without role evidence stay in the ordinary pool. Counts are positive and
-describe desired places in the replay. Before live repair, calculate missing
-places from current neighbours so the same scarce role does not always win.
+describe desired places in the replay. Live repair allocates existing healthy neighbours first and ranks spares
+for the remaining places. Counts do not change the search target.
 
 ## Implementation and decision points
 
@@ -129,7 +130,12 @@ places from current neighbours so the same scarce role does not always win.
    cities, nearby busy Devices, missing positions, scarce relays, ties and
    no declaration. Verify unchanged control decisions and independent Devices
    in one VM. No network activity or new messages.
-2. **Try the declaration on repair only.** Pass per-Device preferences through
+2. **Repair only (implemented, comparison pending).** Let each Device change roles,
+   proximity bands and preferred IDs in a running Swarm. Reset experiments
+   without dropping connections. Forget closes the direct link and saves a
+   local avoidance until explicitly allowed or the saved Swarm is forgotten.
+   Apply avoidance to both directions independently of ranking and keep
+   indirect communication available. Pass per-Device preferences through
    the existing startup configuration. With the experiment enabled, order
    eligible spares for the existing two attempts. Do not delay a join to
    collect evidence. Compare with exchange off and random exchange on. If
@@ -158,3 +164,25 @@ places from current neighbours so the same scarce role does not always win.
 Keep read recovery, proxy collection, media routing and the Iroh comparison
 independent. Better neighbours may simplify them later. Measure that
 separately before deleting any fallback.
+
+## Separate experiment — sticky labels
+
+Could a Device carry recent observations made by its peers, like stamps
+in a passport? Test this offline before specifying a protocol. Forget and
+Avoid are private choices and never produce ratings. A deliberate test
+separation says nothing about either Device's performance.
+
+Compare local observations alone with a small expiring set of independently
+attributed observations carried by the subject. Record the responsibility,
+conditions, sample size, successes and misses over a stated window. For
+example, a good relay may be a slow inspector. Treat one reporter's repeats
+as updates, cap its influence and expire old evidence. A carrier can omit
+reports. A signature identifies the reporter without proving the observation.
+Missing history is unknown. Do not publish a travel history or coordinates.
+
+Replay a healthy population, universal congestion, recovery, new arrivals,
+selective omission and conflicting reports. Rank relatively among eligible
+peers. Even the lowest ranked can fill a vacancy when everyone is struggling.
+Compare connectivity, recovery, unfair concentration, bytes and storage
+against local evidence alone. Keep admission, permissions, bans and explicit
+avoidance independent. No labels are exchanged today.

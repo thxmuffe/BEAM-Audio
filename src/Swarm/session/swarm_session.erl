@@ -8,7 +8,7 @@
 %% deliver/1); nothing here waits for another Device.
 -module(swarm_session).
 -behaviour(gen_server).
--export([start_link/0,status/0,published_status/0,published_privileges/0,current/0,membership_view/0,invite/1,ban/2,forget/1,resend_chat/0,media_connected/1]).
+-export([start_link/0,status/0,published_status/0,published_privileges/0,current/0,membership_view/0,invite/1,ban/2,forget/1,avoid/2,neighbourhoods/0,set_neighbourhoods/1,resend_chat/0,media_connected/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% Shared Session view and persistence, called within this process.
 -export([changed/1,publish/1]).
@@ -19,8 +19,11 @@ membership_view() ->
 current() -> gen_server:call(swarm_session_scope:ref(?MODULE),current).
 invite(TTL) -> gen_server:call(swarm_session_scope:ref(?MODULE),{invite,TTL}).
 ban(Device,Banned) -> gen_server:call(swarm_session_scope:ref(?MODULE),{ban,Device,Banned}).
-%% Forget a Device on this Device only: no privilege and no record.
-forget(Device) -> gen_server:call(swarm_session_scope:ref(?MODULE),{forget,Device}).
+neighbourhoods() -> gen_server:call(swarm_session_scope:ref(?MODULE),neighbourhoods).
+set_neighbourhoods(Prefs) -> gen_server:call(swarm_session_scope:ref(?MODULE),{set_neighbourhoods,Prefs}).
+avoid(Peer,Flag) -> gen_server:call(swarm_session_scope:ref(?MODULE),{avoid,Peer,Flag}).
+%% Forget is a local decision. Never publish it to the Swarm.
+forget(Device) -> avoid(Device,true).
 resend_chat() -> gen_server:cast(swarm_session_scope:ref(?MODULE),resend_chat).
 media_connected(Peer) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{media_connected,Peer}).
 
@@ -57,7 +60,8 @@ start(Link,I,Primary,#{id := Id}=S) ->
         _ when Id=:=Creator -> swarm_privileges:creator();
         _ -> []
     end,
-    Ready = (maps:merge(S,swarm_neighbours:initial()))#{envelope => swarm_authentication:envelope_key(Secret),invitation => Invitation,
+    ok=swarm_exclusions:restore(Session),
+    Ready = (swarm_neighbourhoods:start(maps:merge(S,swarm_neighbours:initial())))#{envelope => swarm_authentication:envelope_key(Secret),invitation => Invitation,
         join => swarm_authentication:join(Session,Id,InvitationKey),link => Link,session => Session,authority => Creator,
         cap => swarm_invitation:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
         held => Held,settings => #{},state => authorized},
@@ -137,9 +141,14 @@ on_call({ban,Device,Banned},_,#{id := Id}=S) when is_boolean(Banned) ->
         {true,false} -> {reply,{error,ban_privilege_required},S};
         {true,true} -> {reply,swarm_gossip:observe(Device,<<"ban">>,#{<<"banned">> => Banned}),S}
     end;
-on_call({forget,Device},_,#{id := Id}=S) ->
+on_call(neighbourhoods,_,S) -> {reply,{ok,swarm_neighbourhoods:view(S)},S};
+on_call({set_neighbourhoods,Input},_,S) -> swarm_neighbourhoods:configure(Input,S);
+on_call({avoid,Device,Flag},_,#{id := Id,session := Session}=S) when is_boolean(Flag) ->
     case Device=/=Id andalso swarm_hex:valid(Device,64) of
-        true -> {reply,ok,swarm_neighbours:forget(Device,S)};
+        true ->
+            ok=swarm_exclusions:avoid(Session,Device,Flag),
+            Next=case Flag of true -> swarm_neighbours:forget(Device,S);false -> S end,
+            {reply,ok,Next};
         false -> {reply,{error,unknown_device},S}
     end;
 %% ---- Privileges (swarm_privileges) ----------------------------------------------------------
@@ -193,7 +202,7 @@ on_cast({introduction,Peer,Search},#{state := authorized}=S) ->
 on_cast({neighbour_callback,Peer,Search,Value},#{state := authorized}=S) ->
     {noreply,swarm_neighbours:callback(Peer,Search,Value,S)};
 on_cast({spares,Peer,Ids},#{state := authorized,spares := _,active := Active}=S) when is_map_key(Peer,Active) ->
-    Blocked=fun swarm_exclusions:blocked/1,
+    Blocked=fun swarm_exclusions:neighbour_blocked/1,
     case swarm_direct_path:connected(Peer) andalso not Blocked(Peer) of
         true -> {noreply,swarm_spares:learn(Ids,erlang:monotonic_time(millisecond),Blocked,S)};
         false -> {noreply,S}

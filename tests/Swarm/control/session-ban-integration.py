@@ -22,7 +22,22 @@ def main():
         denied=api('target','ban_device',device=ids['banner'],banned=True)
         assert denied['error']=='This Device may not ban Devices.'
         # Forget needs no privilege and stays on this Device.
+        until('target',lambda s:ids['banner'] in s['connected_neighbours'])
         assert not api('target','forget_device',device=ids['banner'])['error']
+        until('target',lambda s:ids['banner'] not in s['connected_neighbours'])
+        assert cli.call('banner','neighbourhoods')['avoid']==[]
+        def neighbours(*args):
+            return cli.run('neighbours',*args,'--devicename','target')
+        assert neighbours()['avoid']==[ids['banner']]
+        assert api('target','snapshot')['avoided_neighbours']==[ids['banner']]
+        prefs={'roles':[{'name':'nearby','count':2,'prefer':['proximity','responsiveness']}],
+               'proximity':{ids['independent']:1}}
+        assert cli.call('target','set_neighbourhoods',preferences=prefs)['exchange']
+        assert neighbours('prefer',ids['banner'])['exchange']
+        reset=neighbours('reset')
+        assert reset['avoid']==[ids['banner']] and not reset['exchange']
+        assert ids['banner'] not in api('target','snapshot')['connected_neighbours']
+        assert neighbours('allow',ids['banner'][:12])['avoid']==[]
         assert api('banner','snapshot')['session']['state']=='authorized'
         assert not api('creator','grant_privilege',device=ids['banner'],privilege='ban')['error']
         until('banner',lambda s:'ban' in s['session']['privileges'])

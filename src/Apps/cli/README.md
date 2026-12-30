@@ -23,6 +23,25 @@ A launcher with a response controller can also select `automatic` or
 
 Use `beamaudio /ai QUESTION` to [ask an AI about a Device](../assistant/README.md).
 
+## Neighbour experiments
+
+```sh
+beamaudio neighbours --devicename Mac
+beamaudio neighbours avoid iPhone --devicename Mac
+beamaudio neighbours allow iPhone --devicename Mac
+beamaudio neighbours prefer iPhone --devicename Mac
+beamaudio neighbours reset --devicename Mac
+```
+
+Use a unique name visible in the local snapshot or a Device ID. After
+Forget, use the saved ID printed by `neighbours` if the name is gone.
+An unambiguous ID prefix also works. Avoid disconnects this pair and persists
+in this Swarm until Allow. Allow permits future admission without forcing
+a link. Prefer sets a single preferred spare for repair. Reset clears
+experimental preferences for this run and leaves avoidance intact.
+For multiple roles or proximity bands use [set_neighbourhoods](../../Swarm/README.md#runtime-neighbour-preferences)
+through `beamaudio call device`.
+
 ## Shared VM tests
 
 Use `--beamvm shared` on `new device` or `devices` to run silent Swarm

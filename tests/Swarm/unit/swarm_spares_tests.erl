@@ -55,3 +55,32 @@ sample_test() ->
     ?assertEqual(2,length(Sample--Active)),
     ?assertEqual(ok,swarm_spares:valid(Sample)),
     [?assertException(error,_,swarm_spares:valid(Bad)) || Bad <- [[],Ids,[id(1),id(1)],[<<"bad">>]]].
+
+ranked_repair_test() ->
+    [A,B,C]=[id(N) || N <- [2,3,4]],
+    Role=#{<<"name">> => <<"nearby">>,<<"count">> => 1,<<"prefer">> => [<<"proximity">>]},
+    Config=#{<<"roles">> => [Role],<<"proximity">> => #{A => 3,B => 1,C => 2}},
+    S=state(),
+    {reply,{ok,#{exchange := true}},On}=swarm_neighbourhoods:configure(Config,S),
+    {reply,{error,_},On}=swarm_neighbourhoods:configure(Config#{<<"roles">> := [Role#{<<"count">> := 0}]},On),
+    More=swarm_spares:learn([A,B,C],-1,fun none/1,On),
+    ?assertMatch(#{startup := #{queue := [B,AorC]}} when AorC=:=A orelse AorC=:=C,repair(More)),
+    {reply,{ok,_},Changed}=swarm_neighbourhoods:configure(Config#{<<"prefer">> => [A]},More),
+    ?assertEqual(maps:get(spare_timer,On),maps:get(spare_timer,Changed)),
+    ?assertMatch(#{startup := #{queue := [A,B]}},repair(Changed)),
+    {reply,{ok,#{preferences := #{}}},Off}=swarm_neighbourhoods:configure(#{},Changed),
+    ?assertEqual(swarm_settings:app(spare_exchange,false),maps:is_key(spares,Off)).
+
+filled_roles_test() ->
+    Prefs=#{roles => [#{count => 1,prefer => [capacity]},#{count => 1,prefer => [proximity]}],
+            prefer => [],proximity => #{near => 0}},
+    Spare=[#{peer => relay,capacity => 2},#{peer => near}],
+    ?assertEqual([relay,near],swarm_tman:repair([],Spare,Prefs)),
+    ?assertEqual([near,relay],swarm_tman:repair([#{peer => existing,capacity => 1}],Spare,Prefs)).
+
+poor_evidence_does_not_exclude_test() ->
+    Rows=[#{peer => a,availability => busy,availability_ms_ago => 1},
+          #{peer => b,status => timeout,miss_ages_ms => [10,20]}],
+    Config=#{roles => [],prefer => [a],proximity => #{}},
+    ?assertEqual([a,b],swarm_tman:repair([],Rows,Config)),
+    ?assertEqual([c,a,b],swarm_tman:repair([],Rows++[#{peer => c}],Config)).

@@ -1,25 +1,35 @@
-%% Offline only. Rows are unique eligible contacts in control order.
-%% The application supplies coarse distance bands relative to the base Device.
-%% No contact exchange, live measurements or changes to membership.
--module(swarm_tman_replay).
--export([rank/3]).
+%% Pure ranking. The caller supplies eligible rows in control order.
+-module(swarm_tman).
+-export([rank/3,repair/3]).
+
+%% Allocate existing neighbours first. Do not keep trying to fill a role
+%% already covered, or count one neighbour towards several quotas.
+repair(Active,Rows,#{roles := Roles,prefer := Preferred,proximity := Base}) ->
+    {_,Missing}=allocate(Base,healthy(Active),Roles),
+    {Deferred,Ready}=lists:partition(fun swarm_topology:defer/1,Rows),
+    {Order,_}=allocate(Base,Ready,Missing),
+    First=[P || P <- Preferred,lists:member(P,Order)],
+    First ++ (Order--First) ++ ids(Deferred).
+
+healthy(Rows) -> [R || R <- Rows,not swarm_topology:defer(R)].
 
 rank(_,Rows,[]) -> ids(Rows);
 rank(Base,Rows,Preferences) ->
-    {Deferred,Ready}=lists:partition(fun swarm_topology:defer/1,Rows),
-    select(Base,Ready,Preferences) ++ ids(Deferred).
+    repair([],Rows,#{roles => Preferences,prefer => [],proximity => Base}).
 
 ids(Rows) -> [P || #{peer := P} <- Rows].
 
 %% Allocate the scarcest role first, recalculating after each allocation.
 %% A shortage leaves places for ordinary contacts in their original order.
-select(_,Rows,[]) -> ids(Rows);
-select(Base,Rows,Roles) ->
+allocate(_,Rows,[]) -> {ids(Rows),[]};
+allocate(Base,Rows,Roles) ->
     Options=[{Role,candidates(Base,Rows,Role)} || Role <- Roles],
     [{#{count := N}=Role,Choices}|_]=swarm_topology:rank(Options,
         fun({#{count := Count},Pool}) -> length(Pool)/Count end),
     Chosen=lists:sublist(Choices,N),
-    ids(Chosen) ++ select(Base,Rows--Chosen,Roles--[Role]).
+    {Rest,Missing}=allocate(Base,Rows--Chosen,Roles--[Role]),
+    Left=N-length(Chosen),
+    {ids(Chosen)++Rest,[Role#{count := Left} || Left>0]++Missing}.
 
 candidates(Base,Rows,#{prefer := Keys}=Role) ->
     Required=maps:get(requires,Role,[]),
@@ -36,4 +46,5 @@ quality(proximity,Base,#{peer := Peer}) -> maps:get(Peer,Base,unknown);
 quality(responsiveness,_,#{last_reply_ms := Ms}) when is_integer(Ms) -> Ms div 25;
 quality(capacity,_,#{capacity := Band}) when is_integer(Band) -> -Band;
 quality(reliability,_,#{reliability := Band}) when is_integer(Band) -> -Band;
+quality(reliability,_,#{replies := R,timeouts := T}) when R+T>0 -> -(10*R div (R+T));
 quality(_,_,_) -> unknown.

@@ -46,7 +46,7 @@ contacts(_,_,S) -> S.
 try_next([],#{outside := #{wait := Wait}=O}=S) ->
     arm(S#{outside := O#{wait := min(?CHECK_MAX_MS,2*Wait)}});
 try_next([Peer|Rest],#{outside := O}=S) ->
-    case swarm_exclusions:blocked(Peer) of
+    case swarm_exclusions:neighbour_blocked(Peer) of
         true -> try_next(Rest,S);
         false ->
             Search=swarm_hex:random(16),

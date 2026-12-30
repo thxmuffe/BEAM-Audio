@@ -13,11 +13,7 @@ default_target() -> 7.
 target() -> ?POLICY:target(swarm_settings:app(neighbour_target,default_target())).
 
 initial() ->
-    S=(?POLICY:initial(target()))#{outside => swarm_outside_link:initial()},
-    case swarm_settings:app(spare_exchange,false) of
-        true -> swarm_spares:enable(S);
-        _ -> S
-    end.
+    (?POLICY:initial(target()))#{outside => swarm_outside_link:initial()}.
 
 %% The signed author is a Reception address in this Session. The response
 %% goes to that Device, independently of the gossip hops that found us.
@@ -28,7 +24,7 @@ introduction(Peer,Search,#{active := Active}=S) ->
 callback(Peer,Search,Value,#{startup := #{until := Until}=Start,active := Active}=S) ->
     Now=now_ms(),
     case Now<Until andalso not is_map_key(Peer,Active) andalso
-            ?POLICY:allows_callback(Peer,Search,Start,Now) andalso not swarm_exclusions:blocked(Peer) of
+            ?POLICY:allows_callback(Peer,Search,Start,Now) andalso not swarm_exclusions:neighbour_blocked(Peer) of
         true ->
             swarm_direct_path:setup(Peer,Value),
             Next=?POLICY:candidate(Peer,Search,now_ms(),S),
@@ -37,7 +33,7 @@ callback(Peer,Search,Value,#{startup := #{until := Until}=Start,active := Active
     end;
 callback(_,_,_,S) -> S.
 
-info(exchange_spares,#{spares := _,state := authorized}=S) ->
+info({timeout,Ref,exchange_spares},#{spare_timer := Ref,state := authorized}=S) ->
     {noreply,swarm_spares:tick(S)};
 info(path_ready,#{startup := waiting}=S) -> {noreply,search(swarm_outside_link:arm(S))};
 info(path_ready,S) ->
@@ -63,14 +59,18 @@ info({search_contacts,Search,URL,Result},#{startup := #{join := Search,lookup :=
     {noreply,contact_list(Result,S#{startup := Start#{lookup := undefined}})};
 info({search_tick,Search},#{startup := #{join := Search,requested := Requested,until := Until}}=S) ->
     [swarm_gossip:neighbour(Peer,Search,request) || now_ms()<Until,
-        Peer <- maps:keys(Requested),swarm_direct_path:connected(Peer)],
+        Peer <- maps:keys(Requested),usable(Peer)],
     Next=advance(offer_neighbours(S)),
     [schedule_tick(Search) || is_map(maps:get(startup,Next))],
     {noreply,Next};
 info({look_outside,Ref},S) -> {noreply,swarm_outside_link:look(Ref,S)};
 info({outside_contacts,Ref,Result},S) -> {noreply,swarm_outside_link:contacts(Ref,Result,S)};
 info({outside_unanswered,Search},S) -> {noreply,swarm_outside_link:next(Search,S)};
-info({path_up,Peer},S) -> {noreply,refresh(path_up(Peer,swarm_outside_link:path_up(Peer,S)))};
+info({path_up,Peer},S) ->
+    case swarm_exclusions:neighbour_blocked(Peer) of
+        true -> swarm_direct_path:close(Peer),{noreply,S};
+        false -> {noreply,refresh(path_up(Peer,swarm_outside_link:path_up(Peer,S)))}
+    end;
 %% This path was already accepted before its ICE restart. It counts again
 %% only now that transport works; replacements may have filled the capacity.
 info({path_restored,Peer},S) ->
@@ -101,7 +101,7 @@ search(S) ->
 schedule_tick(Join) -> erlang:send_after(?RETRY_REQUEST_MS,self(),{search_tick,Join}).
 
 advance(S) ->
-    case ?POLICY:advance(now_ms(),fun swarm_exclusions:blocked/1,fun swarm_direct_path:connected/1,S) of
+    case ?POLICY:advance(now_ms(),fun swarm_exclusions:neighbour_blocked/1,fun swarm_direct_path:connected/1,S) of
         {Next,wait} -> Next;
         {Next,finish} -> finish_startup(Next);
         {Next,{probe,Peer}} -> probe(Peer,swarm_spares:remove(Peer,Next));
@@ -113,7 +113,7 @@ advance(S) ->
     end.
 
 contact_list({ok,Owners},#{id := Id}=S) ->
-    Candidates=[P || P <- Owners,P=/=Id,swarm_hex:valid(P,64),not swarm_exclusions:blocked(P)],
+    Candidates=[P || P <- Owners,P=/=Id,swarm_hex:valid(P,64),not swarm_exclusions:neighbour_blocked(P)],
     Now=now_ms(),
     Next=swarm_session:publish(?POLICY:contacts(Candidates,Now,S)),
     case ?POLICY:initial_groups(Now,Next) of
@@ -144,7 +144,7 @@ path_up(Peer,S) ->
 ready(Peer,S) -> offer_neighbours(?POLICY:ready(Peer,S)).
 
 offer_neighbours(#{startup := #{join := Join}}=S) ->
-    {Next,Peers}=?POLICY:offer(now_ms(),fun swarm_direct_path:connected/1,S),
+    {Next,Peers}=?POLICY:offer(now_ms(),fun usable/1,S),
     [swarm_gossip:neighbour(P,Join,request) || P <- Peers],
     Next;
 offer_neighbours(S) -> S.
@@ -169,7 +169,8 @@ neighbour(Peer,Join,Decision,S) ->
                 false -> swarm_direct_path:close(Peer),Next
             end;
         {done,Next} -> Next;
-        none -> admission(Peer,?POLICY:reply(Peer,Join,Decision,now_ms(),fun swarm_direct_path:connected/1,S))
+        none ->
+            admission(Peer,?POLICY:reply(Peer,Join,Decision,now_ms(),fun usable/1,S))
     end.
 
 %% Honour existing and crossed requests. Restoration uses available/2 directly.
@@ -177,8 +178,10 @@ incoming(Peer,#{active := Active,startup := Start}=S) ->
     Reserved=case Start of #{requested := R} -> is_map_key(Peer,R);_ -> false end,
     available(Peer,S) andalso (is_map_key(Peer,Active) orelse Reserved orelse not swarm_load:busy()).
 
+usable(Peer) -> swarm_direct_path:connected(Peer) andalso not swarm_exclusions:neighbour_blocked(Peer).
+
 available(Peer,S) ->
-    not swarm_exclusions:blocked(Peer) andalso ?POLICY:available(Peer,S).
+    not swarm_exclusions:neighbour_blocked(Peer) andalso ?POLICY:available(Peer,S).
 
 accept_neighbour(Peer,S) ->
     admission(Peer,?POLICY:admit(Peer,now_ms(),S)).

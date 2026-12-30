@@ -54,6 +54,51 @@ observations. Run `rebar3 eunit --module=swarm_neighbour_replay_tests`.
 A live candidate needs admission before it counts as present. A previously
 accepted link can return through restoration if capacity and exclusions allow.
 
+### Runtime neighbour preferences
+
+Use the [CLI](../Apps/cli/README.md#neighbour-experiments) or the Device API
+in an active Swarm. Select the tab with the usual `session` field. The
+`neighbourhoods` result includes `preferences`, `exchange` and saved `avoid` IDs.
+For example, send this local request to replace the current preferences.
+
+```json
+{"method":"set_neighbourhoods","preferences":{
+  "roles":[{"name":"nearby","count":5,"prefer":["proximity","responsiveness"]},
+           {"name":"relay","count":2,"prefer":["capacity","reliability"]}],
+  "prefer":[], "proximity":{}
+}}
+```
+
+A Device can supply the same preferences as the `neighbourhoods` entry in
+its runtime settings, using binary keys and strings (see system.device.config).
+Each Swarm starts from that default. Runtime edits apply to that Swarm until
+it stops. An empty object disables ranking and restores the startup
+`spare_exchange` switch. Invalid edits leave the current policy intact.
+
+* Up to eight named roles, each with a count of 1–8. Names are unique.
+  `prefer` in a role lists qualities in priority order. Responsiveness uses
+  recent reply time and reliability uses recent reply fraction. Capacity
+  and required capabilities are unknown for ordinary spare IDs. They
+  contribute no evidence until supplied. A role with unmet `requires` cannot
+  claim that candidate, who remains eligible as an ordinary neighbour.
+* Top-level `prefer` lists up to 30 distinct full Device IDs in priority
+  order. `proximity` maps up to 64 IDs to nonnegative integer distance
+  bands, smaller first. Use uppercase hex. Bands are local inputs. No GPS
+  lookup, location publication or extra probes occur.
+* Nonempty preferences enable the existing spare exchange. On repair only,
+  try up to two eligible spares. Explicit preferences precede role ranking
+  among healthy candidates. Deferred peers remain available as a last resort.
+  Unknowns and ties keep the random input order. No forced connections,
+  replacement of live neighbours or changes to playback.
+* `forget_device` and `avoid_device` with `avoid: true` close the path and
+  remember the Device ID locally for this Swarm. This survives rejoining
+  and restarting a persistent Device. `avoid_device` with `avoid: false`
+  restores eligibility. Forgetting the saved Swarm clears its list.
+  Avoidance applies to both directions even with ranking off. It leaves
+  indirect messaging, the separate Exclude command and Swarm bans unchanged.
+  Snapshots expose `avoided_neighbours` locally.
+
+
 The [application description](../ba_device.app.src) supplies
 `runtime_children` to [the Device supervisor](swarm_device_sup.erl) and
 [the Session supervisor](session/swarm_session_runtime_sup.erl). Each list

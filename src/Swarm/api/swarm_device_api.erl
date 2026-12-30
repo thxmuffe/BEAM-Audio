@@ -31,7 +31,12 @@ commands() -> [
     %% ---- People and rights
     {exclude,window,action,<<"Stop or resume talking to a Device from this Device only.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"excluded">>,<<"boolean">>,required,<<"Exclude or not.">>}]},
-    {forget_device,window,action,<<"Forget a Device here; a live one may come back.">>,
+    {neighbourhoods,window,read,<<"Show local repair preferences and saved direct-neighbour avoidance.">>,[]},
+    {set_neighbourhoods,window,action,<<"Replace this run's repair preferences. An empty object resets ranking.">>,
+        [{<<"preferences">>,<<"object">>,required,<<"Roles, preferred Device IDs and proximity bands.">>}]},
+    {avoid_device,window,action,<<"Avoid or allow a direct neighbour in this Swarm, including after rejoining.">>,
+        [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"avoid">>,<<"boolean">>,required,<<"True to avoid, false to allow.">>}]},
+    {forget_device,window,action,<<"Forget locally and avoid direct reconnection until allowed.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID.">>}]},
     %% ---- This Device's settings
     {debug,window,action,<<"Show or hide debug lines in Chat; without enabled, read it.">>,[{<<"enabled">>,<<"boolean">>,optional,<<"On or off.">>}]},
@@ -117,7 +122,11 @@ command(send,#{<<"text">> := Text}) when is_binary(Text) -> swarm_chat_command:s
 
 %% People and rights
 command(exclude,#{<<"device">> := Id,<<"excluded">> := B}) -> swarm_exclusions:exclude(Id,B);
-%% Forget a Device here only; neighbour repair may bring a live one back.
+command(neighbourhoods,_) -> swarm_session:neighbourhoods();
+command(set_neighbourhoods,#{<<"preferences">> := Input}) ->
+    swarm_session:set_neighbourhoods(Input);
+command(avoid_device,#{<<"device">> := Peer,<<"avoid">> := Flag}) when is_boolean(Flag) ->
+    swarm_session:avoid(Peer,Flag);
 command(forget_device,#{<<"device">> := Device}) -> swarm_session:forget(Device);
 
 %% Chat's debug switch: whether this Device gossips its audio report and shows debug lines.

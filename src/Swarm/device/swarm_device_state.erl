@@ -58,7 +58,7 @@ connected(Id,Session,Base) ->
             true -> authorized;false -> disconnected end}
         || D <- Shown],
     Base#{devices := Devices,connected_neighbours => Peers,connected_this_run => Connected--Banned,
-          banned => Banned,direct => Paths,messages := swarm_chat:history()}.
+          avoided_neighbours => swarm_exclusions:avoided(),banned => Banned,direct => Paths,messages := swarm_chat:history()}.
 
 device_privileges() ->
     maps:map(fun(_,Wires) -> swarm_privileges:names(Wires) end,swarm_session:published_privileges()).

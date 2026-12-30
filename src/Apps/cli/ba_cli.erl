@@ -236,6 +236,8 @@ spec(Root) ->
       "redo" => #{commands => #{"device" => Device(fun(A) -> swarm_cli:history_action(A,<<"redo">>) end,[])}},
       "set" => #{commands => #{"device" => Device(fun set_device/1,
           [#{name => enable,long => "-enable",type => string,default => ""},#{name => disable,long => "-disable",type => string,default => ""}])}},
+      "neighbours" => Device(fun swarm_cli:neighbours/1,[#{name => words,type => string,nargs => list,default => [],
+          help => "Show neighbourhoods or use avoid ID, allow ID, prefer ID or reset."}]),
       "forget" => #{commands => #{"session" => Device(fun swarm_cli:forget_session/1,
           [#{name => sessionid,long => "-sessionid",type => string,required => true}])}},
       "call" => #{commands => #{"device" => Device(fun swarm_cli:call_device/1,

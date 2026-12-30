@@ -88,7 +88,7 @@ compare(Base,Rows,Roles,Failed) ->
     #{startup := #{queue := Control}=Start}=Listed=?P:contacts(Peers,1,S),
     {Cooling,Eligible}=lists:partition(fun(P) -> maps:get(P,Failed,1)>1 end,Control),
     ById=maps:from_list([{maps:get(peer,R),R} || R <- Rows]),
-    Ranked=swarm_tman_replay:rank(Base,[maps:get(P,ById) || P <- Eligible],Roles)++Cooling,
+    Ranked=swarm_tman:rank(Base,[maps:get(P,ById) || P <- Eligible],Roles)++Cooling,
     ?assertEqual(lists:sort(Control),lists:sort(Ranked)),
     {Listed,Listed#{startup := Start#{queue := Ranked}}}.
 

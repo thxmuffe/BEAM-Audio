@@ -6338,3 +6338,16 @@ All 12 neighbour replay and spare tests passed. This exercises pure decisions
 in one VM with separate input views. No real Devices, position measurements,
 exchange, admission changes or network performance comparison. See the
 [fixture and assumptions](NEIGHBOURHOODS.md#running-the-offline-comparison).
+
+### Runtime repair preferences and persistent Forget
+
+The replay ranker now orders the existing two spare attempts on opt-in
+repair. Forget and Avoid remain local to the Device and Swarm, separately
+from ranking. AVOIN offers Allow under Forgotten Devices.
+
+41 focused EUnit tests passed, including startup restoration, rejoining,
+role allocation and degraded peers. A four-Device local shared-VM CLI test
+exercised Forget, role edits, preference reset, isolation, Allow and subsequent
+direct reconnection. Dependency check passed for 202 modules. AVOIN's 25
+state tests and JS syntax check passed. No visual, hardware, audio, Azure or
+scale tests. No evidence yet that ranked repair improves live performance.

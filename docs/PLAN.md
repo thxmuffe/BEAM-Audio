@@ -6,8 +6,10 @@ The [largest live Session](PROGRESS.md#largest-live-session-azure-in-two-subscri
 about 330 Devices, sets the order. Work from the top, one change at a time.
 
 1. **[T-Man and application-defined neighbourhoods](NEIGHBOURHOODS.md).**
-   Offline ranking replay is complete. Next try repair, recommendations and
-   only later coordinated replacement. Keep random exchange as a control and
+   Runtime repair ranking and local avoidance are implemented. Compare repair
+   with exchange off, random and ranked before recipient recommendations or
+   coordinated replacement. Keep [sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
+   as a separate offline experiment. Keep random exchange as a control and
    protect the outside link. Include [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
    in comparisons. The original seven misses did not recur in the controls.
 2. **A large report says nothing about most Devices** (80 of 353). Get a little from
@@ -40,7 +42,7 @@ their own sections. Keep changes reviewable one step at a time.
    media delivery separate. Later interfaces remain proposals.
 2. **Assessment and topology.** 2a implemented and replayed locally.
    2b implemented locally with provisional decay and freshness thresholds.
-   T-Man ranking runs offline. Next compare repair against random sampling
+   T-Man ranking is opt-in on repair. Next compare repair against random sampling
    before trying recipient-specific Vicinity recommendations. Preserve the outside link. Study X-BOT before replacing
    live neighbours. Keep experimental spare exchange optional.
 3. **Audio distribution.** Separate provider eligibility, path comparison and

@@ -1,7 +1,7 @@
 %% Device selection, network commands and paged inspection.
 -module(swarm_cli).
 -export([list_devices/2,inspect_device/1,inspect_session/1,download_log/1,inspect_events/2,
-         get_devices/1,get_session/1,invitation/1,leave/1,join/1,new_session/1,history_action/2,forget_session/1,call_device/1]).
+         get_devices/1,get_session/1,invitation/1,leave/1,join/1,new_session/1,history_action/2,forget_session/1,neighbours/1,call_device/1]).
 -export([request/2,timeout/1,emit/1,session_source/1,list_origin/1,selected/2,
          names/1,one_name/1,scalar/2,fail/2,history_target/1,remaining/1]).
 
@@ -249,6 +249,42 @@ forget_session(A) ->
     case swarm_hex:valid(Id,32) of
         true -> emit(request(one_name(A),#{<<"method">> => <<"forget_saved_session">>,<<"entry">> => Id}));
         false -> fail(2,<<"Supply a Session ID of 32 hexadecimal characters.">>)
+    end.
+
+neighbours(#{words := Words}=A) ->
+    Name=one_name(A),
+    View=fun() -> maps:get(<<"result">>,request(Name,#{<<"method">> => <<"neighbourhoods">>})) end,
+    Set=fun(Prefs) -> maps:get(<<"result">>,request(Name,#{<<"method">> => <<"set_neighbourhoods">>,
+                                                          <<"preferences">> => Prefs})) end,
+    emit(case Words of
+        [] -> View();
+        ["reset"] -> Set(#{});
+        ["prefer",Text] ->
+            Prefs=maps:get(<<"preferences">>,View()),
+            Set(Prefs#{<<"prefer">> => [neighbour_id(Name,Text)]});
+        [Op,Text] when Op=:="avoid";Op=:="allow" ->
+            request(Name,#{<<"method">> => <<"avoid_device">>,<<"device">> => neighbour_id(Name,Text),
+                           <<"avoid">> => Op=:="avoid"}),
+            View();
+        _ -> fail(2,<<"Use neighbours [avoid ID | allow ID | prefer ID | reset].">>)
+    end).
+
+%% Resolve from the local snapshot only. A forgotten peer may have no row.
+neighbour_id(_,[]) -> fail(2,<<"Supply a Device name or ID.">>);
+neighbour_id(Name,Text) ->
+    Raw=unicode:characters_to_binary(Text),Prefix=string:uppercase(Raw),
+    case swarm_hex:valid(Prefix,64) of
+        true -> Prefix;
+        false ->
+            Snap=request(Name,#{<<"method">> => <<"snapshot">>}),
+            Rows=maps:get(<<"devices">>,Snap,[]),
+            Ids=maps:get(<<"avoided_neighbours">>,Snap,[])++[Id || #{<<"id">> := Id} <- Rows],
+            Matches=[Id || #{<<"id">> := Id,<<"name">> := N} <- Rows,N=:=Raw]++
+                    [Id || Id <- Ids,binary:match(Id,Prefix)=:={0,byte_size(Prefix)}],
+            case lists:usort(Matches) of
+                [Id] -> Id;
+                _ -> fail(2,<<"Supply a unique known Device name or ID.">>)
+            end
     end.
 
 call_device(A) ->
