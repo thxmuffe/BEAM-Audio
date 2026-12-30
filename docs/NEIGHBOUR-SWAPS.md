@@ -88,7 +88,8 @@ For ranking by physical distance. Owner's decision (2026-12-30): opt-in only.
 * **Where the position comes from** is the application's: the core keeps and
   shares it. Calibration is the first source. No GPS or network guess.
 
-This switch does not cover what calibration already does: its signed `spatial`
+This switch covers neighbour choice only. By the owner's decision (2026-12-30) it
+does not cover what calibration already does: its signed `spatial`
 record reaches the whole Session with any position set by hand and what the
 reference microphone heard ([calibration](protocols/calibration.md)).
 
