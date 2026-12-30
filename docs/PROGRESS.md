@@ -6323,3 +6323,18 @@ The cause of the earlier seven misses remains unknown. First-report floods
 disappeared in these trials. Warm traffic could rise. Topologies differed and
 temporary per-hop file tracing penalises floods disproportionately, so timings
 are diagnostic only. All 85 gossip server tests passed. No Azure or audio runs.
+
+### T-Man ranking replay
+
+Compared the existing contact queue with application preferences on identical
+synthetic inputs. Helsinki and Tenerife chose different first probes. For
+seven places the control kept two relays, four nearby contacts and a distant
+one. The Audio declaration kept both relays and all five nearby contacts.
+The warehouse declaration preferred a pickup-capable peer. Missing evidence
+and ties preserved control order. Exclusions, cooldown and deadline checks
+still applied.
+
+All 12 neighbour replay and spare tests passed. This exercises pure decisions
+in one VM with separate input views. No real Devices, position measurements,
+exchange, admission changes or network performance comparison. See the
+[fixture and assumptions](NEIGHBOURHOODS.md#running-the-offline-comparison).

@@ -79,3 +79,70 @@ full_contact_refresh_test() ->
     {Asked,[C]}=?P:offer(1004,Up,?P:ready(C,Candidate)),
     {Joined,{activate,finish}}=?P:reply(C,first,accepted,1005,Up,Asked),
     ?assertEqual([C],?P:present(Up,Joined)).
+
+%% Both policies receive the same contacts. Preserve the control's failure
+%% boundary even when a failed contact would otherwise win the ranking.
+compare(Base,Rows,Roles,Failed) ->
+    S=?P:start(repair,0,(initial())#{failed := Failed}),
+    Peers=[P || #{peer := P} <- Rows],
+    #{startup := #{queue := Control}=Start}=Listed=?P:contacts(Peers,1,S),
+    {Cooling,Eligible}=lists:partition(fun(P) -> maps:get(P,Failed,1)>1 end,Control),
+    ById=maps:from_list([{maps:get(peer,R),R} || R <- Rows]),
+    Ranked=swarm_tman_replay:rank(Base,[maps:get(P,ById) || P <- Eligible],Roles)++Cooling,
+    ?assertEqual(lists:sort(Control),lists:sort(Ranked)),
+    {Listed,Listed#{startup := Start#{queue := Ranked}}}.
+
+queue(#{startup := #{queue := Q}}) -> Q.
+nearby(N) -> #{name => nearby,count => N,prefer => [proximity,responsiveness]}.
+
+two_cities_test() ->
+    %% Two Devices in one VM, each with its own view of the same peers.
+    H= <<"Helsinki">>,T= <<"Tenerife">>,B= <<"Busy">>,
+    Rows=[#{peer => B,availability => busy,availability_ms_ago => 1},
+          #{peer => T,last_reply_ms => 10},#{peer => H,last_reply_ms => 45}],
+    Helsinki=#{H => 1,T => 3,B => 0},Tenerife=#{H => 3,T => 1,B => 0},
+    {Control,Local}=compare(Helsinki,Rows,[nearby(1)],#{}),
+    {Control,Remote}=compare(Tenerife,Rows,[nearby(1)],#{}),
+    ?assertEqual([B,T,H],queue(Control)),
+    ?assertEqual([H,T,B],queue(Local)),
+    ?assertEqual([T,H,B],queue(Remote)),
+    None=links([]),
+    ?assertMatch({_,{probe,B}},?P:advance(1,None,None,Control)),
+    ?assertMatch({_,{probe,H}},?P:advance(1,None,None,Local)),
+    ?assertMatch({_,{probe,T}},?P:advance(1,links([H]),None,Local)),
+    ?assertMatch({_,finish},?P:advance(20000,None,None,Local)),
+    {Control,Local}=compare(Helsinki,Rows,[nearby(1)],#{}).
+
+application_preferences_test() ->
+    Rows=[#{peer => ordinary},#{peer => slow,last_reply_ms => 90},
+          #{peer => fast,last_reply_ms => 10,capabilities => [pickup]},
+          #{peer => scarce,capacity => 3,reliability => 2}],
+    Bands=#{slow => 1,fast => 1,scarce => 0},
+    Audio=[nearby(2),#{name => relay,count => 2,prefer => [capacity,reliability]}],
+    Warehouse=[nearby(1),#{name => pickup,count => 1,requires => [pickup],
+                          prefer => [responsiveness]}],
+    {Control,A}=compare(Bands,Rows,Audio,#{}),
+    {Control,W}=compare(Bands,Rows,Warehouse,#{}),
+    ?assertEqual([scarce,fast,slow,ordinary],queue(A)),
+    ?assertEqual([fast,scarce,ordinary,slow],queue(W)),
+    {Control,Control}=compare(Bands,Rows,[],#{}),
+    {_,Failed}=compare(Bands,Rows,Audio,#{scarce => 100}),
+    ?assertEqual([fast,slow,ordinary,scarce],queue(Failed)).
+
+missing_and_tied_evidence_test() ->
+    Rows=[#{peer => b},#{peer => a},#{peer => c}],
+    {Control,Control}=compare(#{},Rows,[nearby(2)],#{}),
+    {Control,Control}=compare(#{a => 1,b => 1},Rows,[nearby(2)],#{}),
+    %% A missing position still allows observed responsiveness to help.
+    {_,Ranked}=compare(#{},Rows++[#{peer => d,last_reply_ms => 40}],[nearby(2)],#{}),
+    ?assertEqual([d,b,a,c],queue(Ranked)).
+
+audio_seven_places_test() ->
+    Rows=[#{peer => far},#{peer => r1,capacity => 2,reliability => 1},
+          #{peer => r2,capacity => 2,reliability => 3}] ++
+         [#{peer => N} || N <- lists:seq(1,5)],
+    Bands=#{far => 3,1 => 1,2 => 1,3 => 1,4 => 1,5 => 1},
+    Audio=[nearby(5),#{name => relay,count => 2,prefer => [capacity,reliability]}],
+    {Control,Ranked}=compare(Bands,Rows,Audio,#{}),
+    ?assertEqual([far,r1,r2,1,2,3,4],lists:sublist(queue(Control),7)),
+    ?assertEqual([r2,r1,1,2,3,4,5],lists:sublist(queue(Ranked),7)).

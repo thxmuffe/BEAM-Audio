@@ -1,6 +1,6 @@
 # Application-defined neighbourhoods
 
-Design proposal. No new API, wire fields or defaults are active.
+Step 1 runs offline only. No new runtime API, wire fields or defaults are active.
 
 An application describes useful relationships. Swarm discovers candidates
 and decides when it can safely try them. Device retains control over what it
@@ -103,9 +103,27 @@ for self or for another Device when sufficient shareable evidence exists.
 A recommendation remains a hint. Never treat the sender's latency to a
 candidate as the recipient's latency.
 
+## Running the offline comparison
+
+Run `rebar3 eunit --module=swarm_neighbour_replay_tests,swarm_spares_tests`.
+The [experimental ranker](../tests/Swarm/unit/swarm_tman_replay.erl) lives
+only in the test profile. The control is the actual contact queue from
+`swarm_neighbour_policy:contacts/3`. The replay reorders only contacts outside
+the failure cooldown and runs the same policy for probes. Neither branch
+runs a live exchange.
+
+For this experiment the base supplies a map of peer IDs to synthetic distance
+bands, smaller first. Overlapping uncertainty can be represented by the same
+band. Capacity and reliability are synthetic bands, larger first. Reply times
+use provisional 25 ms bands. The role with the fewest eligible candidates per
+requested place goes first, with declaration order breaking ties. Applicants
+without role evidence stay in the ordinary pool. Counts are positive and
+describe desired places in the replay. Before live repair, calculate missing
+places from current neighbours so the same scarce role does not always win.
+
 ## Implementation and decision points
 
-1. **Replay ranking locally.** Follow [T-Man's ranking model](https://www.cs.unibo.it/~babaoglu/courses/cas06-07/papers/pdf/tman.pdf).
+1. **Replay ranking locally (implemented in tests).** Follow [T-Man's ranking model](https://www.cs.unibo.it/~babaoglu/courses/cas06-07/papers/pdf/tman.pdf).
    Extend [neighbour replay](../tests/Swarm/unit/swarm_neighbour_replay_tests.erl)
    with the same candidates for current and proposed selection. Cover two
    cities, nearby busy Devices, missing positions, scarce relays, ties and
