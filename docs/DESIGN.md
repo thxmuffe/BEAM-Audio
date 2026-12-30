@@ -777,7 +777,8 @@ ACK protocols and speculative isolation/ledger designs is
 - Application: `ba_device`; entry point and CLI command: `beamaudio`.
 - The prefix of a module, process or table names its layer: `swarm_` for everything in
   `src/Swarm/` and what else works without audio, `ba_` for audio, its apps and native
-  exports, `avoin_` for the product. Configuration: `BA_*`.
+  exports, `avoin_` for the product. `device` for the Device layer in `src/Device/`
+  and its tests. Configuration: `BA_*`.
 - `ba_response_policy` and `ba_product_manual` are optional modules a product may supply;
   the core looks them up by these names.
 - Product applications: AVOIN; shared Swift UI package: AVOINKit.

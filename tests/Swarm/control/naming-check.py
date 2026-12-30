@@ -33,6 +33,8 @@ def check(repository):
             module = re.search(r'^-module\((\w+)\)\.', content, re.M)
             # The prefix names the layer (docs/DESIGN.md section 7.8); beamaudio is the Device entry point.
             names = r'swarm(_|$)' if relative.startswith('src/Swarm/') else r'(ba|swarm)_|(beamaudio|swarm)$'
+            if relative.startswith(('src/Device/', 'tests/Device/')):
+                names = r'device(_|$)'
             if not module or module[1] != path.stem or not re.match(names, path.stem):
                 errors.append(f'{repository.name}/{relative}: module must match its filename and the prefix of its layer')
     if errors:
