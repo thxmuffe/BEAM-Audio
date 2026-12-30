@@ -24,10 +24,8 @@ python3 tests/Swarm/control/neighbour-comparison.py --choices --total 61 --targe
 The run saves `snapshots.jsonl` beside its results. Replay them again with
 `python3 tests/Swarm/control/neighbour_swaps.py <snapshots.jsonl>`.
 
-The [four-party swap results](SWARM-COMPARISON.md#four-party-swaps) are in.
-The open decision is whether a Device may hold one temporary link above its
-limit during a swap. If so, design the exchange next: messages, timeouts,
-refusal, one swap per Device at a time, how d learns its distance to o, and
-protection for links carrying audio. Keep matching and global checks in the
-fixture. No central coordinator in Swarm. Do not start live replacements,
-deploy or push without the owner asking.
+The [four-party swap results](SWARM-COMPARISON.md#four-party-swaps) led to a
+[paper design](NEIGHBOUR-SWAPS.md) with one temporary extra link. Its open items
+come before any code. Keep matching and global checks in the fixture. No central
+coordinator in Swarm. Do not start live replacements, deploy or push without the
+owner asking.

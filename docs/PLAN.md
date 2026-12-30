@@ -33,9 +33,9 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    persisted but concentrated on a few targets. [Capacity](SWARM-COMPARISON.md#reciprocal-preferences-and-capacity)
    blocked almost all first choices in one run. [Three choices](SWARM-COMPARISON.md#second-and-third-choices)
    improved disjoint pairing in a fresh run. [Offline four-party swaps](SWARM-COMPARISON.md#four-party-swaps)
-   go much further, given one temporary extra link during setup. Next decide
-   whether to design a live swap with it. Protect outside links and providers
-   first. In large Sessions each Device's physical location is a natural thing
+   go much further, given one temporary extra link during setup. A
+   [paper design](NEIGHBOUR-SWAPS.md) uses it. Not built: it needs distances
+   from somewhere and Audio's in-use links first. In large Sessions each Device's physical location is a natural thing
    to rank by; the replays use simulated regions. See [handover](HANDOVER.md).
    Keep [memory-only sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
    separate. Include [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
