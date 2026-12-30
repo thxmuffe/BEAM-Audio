@@ -3,7 +3,8 @@
 ## Calibration results stay in their group — 2026-12-30
 
 `spatial` and `loudness` moved from the river to group delivery with repair.
-Unit tests passed. Not tried on running Devices. All members need this build:
+Unit tests passed. The owner reports it works on the local Devices (2026-12-30).
+All members need this build:
 older ones neither receive these results nor send them to newer ones.
 
 ## A local source for a listener that has none — 2026-12-30
