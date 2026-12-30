@@ -12,8 +12,9 @@ itself, three at a time (100 local Devices took 7.6 s).
 - **Helper:** a direct neighbour that accepted. It reads its part and answers once.
 - **Target:** a Device being read. It decides, as it does today.
 
-A helper keeps no state after answering, elects nobody and hands work to nobody
-else. There is no tree and no standing group.
+A helper elects nobody and hands work to nobody else. There is no tree and no
+standing group. For a summary it keeps nothing after answering; for
+[full histories](#full-histories) it keeps them until the report ends.
 
 ## Choosing helpers
 
@@ -30,10 +31,13 @@ One addressed request to each helper, answered on the same path:
 | --- | --- |
 | `job` | random ID of this report |
 | `read` | the read to repeat, such as a summary of a time range |
-| `devices` | at most 32 Device IDs, no ID given to two helpers |
+| `devices` | at most 32 Device IDs, no ID given to two helpers at once |
 | `deadline_ms` | time left, shorter than the asker's own |
 
-A helper runs one job at a time, in one of its collection slots, and reads three
+Eight helpers take 256 IDs. In a larger Session the asker gives a helper its next
+part when it has answered, until all are asked or time runs out.
+
+A helper runs one part at a time, in one of its collection slots, and reads three
 targets at a time like anyone else. It answers once with a partial summary and a
 status for every assigned ID. The answer keeps to the ordinary read limit
 (32 blocks of 720 bytes), so details of one Device are a separate, later read.
@@ -65,6 +69,34 @@ A helper can still report false values for its part. The asker trusts it as far
 as it trusts a neighbour. Reading a few of a helper's targets directly would
 catch careless errors, not a determined liar.
 
+## Full histories
+
+A summary is not enough to draw a Device's levels, streams and joins. All of them
+together are too large to send to the asker unasked, so a helper collects and
+**keeps** them, and the asker fetches what a person opens.
+
+1. The job says `keep`. The helper reads its targets as `report --ui` does, with
+   the same cursors, newest first.
+2. Its answer also lists, per Device, what it holds: kind, time range, size and
+   gaps. This list is the coverage.
+3. Opening a Device fetches its pages from that helper, in ordinary read blocks.
+   Nothing is fetched twice.
+4. The asker renews the job while its report is open. A helper drops everything
+   when the asker closes it, 2 minutes after the last renewal, when the Session or
+   the asker's right ends, or when it restarts.
+
+Limits: a helper keeps at most one asker's histories, at most 16 MB, in memory
+only and never on disk. Over the limit it drops the oldest rows and reports the
+gap. A helper that leaves takes its part with it: those Devices go to another
+helper, and history that has rolled over on a target since is lost. The 16 MB and
+2 minutes are guesses to be measured.
+
+A target's consent is checked at collection, and both checks again when the asker
+fetches, so withdrawing Inspect stops further copies from leaving the helper.
+
+Seeing every graph at once still means downloading all of them to one screen.
+Helpers then save collection time, not the asker's download.
+
 ## Worth building?
 
 Helpers shorten the wait and spread the asker's work. They do not reduce the
@@ -79,3 +111,4 @@ has not been tried against.
 2. The request, limits and coverage, with all targets allowing everyone.
 3. The asker's signed request, before any use outside tests.
 4. Compare with direct reports: time, coverage, traffic and the helpers' load.
+5. Full histories: keep, list, fetch and drop, after summaries have proved useful.
