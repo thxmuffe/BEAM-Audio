@@ -15,6 +15,8 @@
 %% runs overlap; the start tells them apart. So a speaker may arrive only so
 %% late: Bluetooth gets longer. A silent slot is for an iPhone to change speakers.
 -define(LENGTH(Sound),case Sound of solfeggio -> 1000;sweep -> 4000 end).
+%% The runs need less than the sweeps: other sound makes room for them (-7 dB).
+-define(LEVEL(Sound),case Sound of solfeggio -> 0.45;sweep -> 1 end).
 -define(NEXT,300).
 -define(NEXT_BLUETOOTH,1500).
 -define(NEXT_SWEEP,3500).
@@ -197,7 +199,7 @@ play(E,#{sound := Sound,starts := Starts,falls_from := Falls,first_host_ns := Fi
     Play=Backwards#{op => local_play,path => unicode:characters_to_binary(Path),
            first_host_ns => First,starts_ms => Starts,own_slot => Offset,
            channels => K,%% Squared, like a stream's.
-           switch_after => W,gain => Volume*Volume/10000},
+           switch_after => W,gain => ?LEVEL(Sound)*Volume*Volume/10000},
     case ba_audio_engine:command(E,Play) of
         {ok,_} ->
             %% The last slot's analysis window ends the sound's length after the slot.

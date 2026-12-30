@@ -93,7 +93,7 @@ not pass it on, so plain Devices must know all of them.
   that app plays fades 7 dB down over 1 s, 0.5 s before its first run, and back over 1 s, 0.5 s after
   its last. Only a microphone on
   air is silent while runs sound: its listeners would play them again.
-- Both are made at one level (-12 dBFS), then turned down by the Session's volume
+- Both are made at one level (-12 dBFS), the solfeggio run then 7 dB lower, and turned down by the Session's volume
   (`ba_session_volume`). Each Device's own knob applies after that and is never moved.
 - A Device without a speaker (an Inspector, a null output, or any Linux Device today) publishes no
   `calibrates` and is not named in rounds.
