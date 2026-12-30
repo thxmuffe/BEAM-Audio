@@ -1,5 +1,16 @@
 # Current implementation and validation
 
+## A summary answered by every Device — 2026-12-30
+
+`report --summary` and group reads asked 16 Devices at once, though a Device may run
+3 history reads with 12 waiting. The rest were refused at once as busy. They now ask
+3 at a time. With 100 silent local Devices a summary was answered by 16 before and
+100 after, in 7.6 s. It still details at most 16; the others count in its totals and
+lists. In a slow network, Devices not reached within 60 s report a timeout.
+
+The live report's earlier change (a little from every Device first) was not measured:
+the test Devices had no audio, so their level reads were unavailable.
+
 ## Calibration results stay in their group — 2026-12-30
 
 `spatial` and `loudness` moved from the river to group delivery with repair.

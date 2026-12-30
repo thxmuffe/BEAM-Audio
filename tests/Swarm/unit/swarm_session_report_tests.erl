@@ -64,6 +64,19 @@ summary_parallel_answers_are_preserved_test() ->
     D=#{id => <<"a">>},
     ?assertEqual([{D,{ok,42}}],swarm_session_report:parallel(fun(_) -> {ok,42} end,[D])).
 
+%% Reads past what may run at once would be refused as busy, so none are started.
+summary_asks_every_device_a_few_at_a_time_test() ->
+    Test=self(),Devices=[#{id => N} || N <- lists:seq(1,8)],
+    spawn(fun() -> Test!{summary_done,swarm_session_report:parallel(fun(_) ->
+        Test!{summary_asking,self()},receive go -> {ok,#{}} end
+    end,Devices)} end),
+    Asking=fun() -> receive {summary_asking,P} -> P after 1000 -> error(no_ask) end end,
+    First=[Asking() || _ <- lists:seq(1,3)],
+    receive {summary_asking,_} -> error(too_many) after 50 -> ok end,
+    Last=lists:foldl(fun(_,[P|Rest]) -> P!go,Rest++[Asking()] end,First,lists:seq(4,8)),
+    [P!go || P <- Last],
+    receive {summary_done,Answers} -> ?assertEqual(8,length(Answers)) after 1000 -> error(not_done) end.
+
 slow_operation_details_are_kept_in_summary_test() ->
     D=#{<<"module">> => <<"swarm_reads">>,<<"function">> => <<"read">>,
         <<"duration_ms">> => 900,<<"queue_before">> => 500},

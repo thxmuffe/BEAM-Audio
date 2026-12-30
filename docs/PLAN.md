@@ -41,8 +41,10 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    Keep [memory-only sticky labels](NEIGHBOURHOODS.md#separate-experiment--sticky-labels)
    separate. Include [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
    when comparing changed topologies.
-2. **A large report says nothing about most Devices** (80 of 353). Get a little from
-   every Device before much from a few.
+2. **A large report says nothing about most Devices** (80 of 353). `report --ui`
+   now reads a little from every Device first, and `report --summary` asks them all
+   ([measured](PROGRESS.md#a-summary-answered-by-every-device--2026-12-30) with 100
+   local Devices). Neither is measured in a large networked Session.
 3. **Automatic response time fell to 200 ms**, which did not play. Not reproduced or
    explained. Two things in the code can lower it on little evidence: a changed margin
    is applied to whatever arrived within 250 ms, and with a margin below 100 one fresh

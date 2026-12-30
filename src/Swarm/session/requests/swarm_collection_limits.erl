@@ -2,11 +2,13 @@
 %% Waiters and leases belong to monitored callers. Controls never enter here.
 -module(swarm_collection_limits).
 -behaviour(gen_server).
--export([start_link/0,run/2,status/0,wait_ms/0]).
+-export([start_link/0,run/2,status/0,wait_ms/0,limit/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 start_link() -> swarm_device_scope:start_link(?MODULE).
 wait_ms() -> 5000.
+%% How many of a Kind may run at once. A caller that reads many Devices keeps to
+%% it, or everything past the short queue is refused as busy.
 limit(history) -> 3;
 limit(collection) -> 2.
 run(Kind,Fun) ->

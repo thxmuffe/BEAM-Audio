@@ -64,7 +64,9 @@ ask(Read,Only) ->
         _ -> {error,invalid_request}
     end.
 
-parallel(Ask,Devices) -> swarm_parallel:map(fun(#{id := Id}) -> Ask(Id) end,Devices).
+%% Every Device gets its turn: no more reads at once than may run here.
+parallel(Ask,Devices) ->
+    swarm_parallel:map(fun(#{id := Id}) -> Ask(Id) end,Devices,swarm_collection_limits:limit(history)).
 
 merge(Answers,Known,From,To) ->
     Good=[{Name,Id,V} || {#{name := Name,id := Id},{ok,V}} <- Answers],

@@ -55,4 +55,5 @@ ask(Ids,Read,Ms) ->
             _ -> {error,timeout}
         end
     end,
-    maps:from_list(swarm_parallel:map(Ask,Ids)).
+    Width=case swarm_gossip_work:diagnostic(Read) of true -> swarm_collection_limits:limit(history);false -> 16 end,
+    maps:from_list(swarm_parallel:map(Ask,Ids,Width)).
