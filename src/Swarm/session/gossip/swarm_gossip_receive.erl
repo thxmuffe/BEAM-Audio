@@ -89,8 +89,12 @@ accepted(Channel,Peer,Packet,Record,Definition,S) ->
     Next=receive_record(Channel,swarm_gossip_record:delivery(Definition),Peer,Packet,Record,Definition,S),
     case maps:get(rejected,Next)=:=maps:get(rejected,S) of
         true ->
-            %% An answer shows the way to the Device that was read.
-            _=case Definition of #{kind := answer} -> swarm_gossip_heard:learn_way(map_get(author,Record),Peer);_ -> ok end,
+            %% The incoming hop of a read or collection reply just carried
+            %% traffic from its author, including at intermediate relays.
+            case map_get(kind,Definition)=:=answer orelse is_map_key(back,Definition) of
+                true -> swarm_gossip_heard:learn_way(map_get(author,Record),Peer);
+                false -> ok
+            end,
             swarm_gossip_heard:measure_received(Channel,Record,Packet,S),
             case Definition of
                 #{kind := request} -> ok; %% traced on first acceptance in keep/6

@@ -6295,3 +6295,31 @@ not get faster. The first healthy report had 30–31 no_route events at the
 origin in every run, unlike the earlier low-flood baseline. Do not combine
 those experiments. Compare first and repeat reports with a fixed target list
 and trace missed reads before changing the fallback again.
+
+### Learning routes from collection replies
+
+The seven missing reads above had no individual traces. In a repeat we traced
+one healthy streams timeout. The last relay on the first attempt received the
+read, but the target never recorded it. The retry took seven detours and
+returned to the requester. A graph reply had already crossed the network, but
+only read answers and shared records taught Swarm routes. Collectors and relays
+now learn the incoming hop from collection replies too. No extra messages,
+timers or changes to the return path.
+
+Same local 40-Device setup as above with a temporary report harness that kept
+the initial roster even when a graph omitted Devices. Three fresh Sessions per
+version. Each had a first healthy report and then one with eight frozen.
+Two per version also had a second healthy report before the freeze. Counts
+exclude reads to frozen targets, which still cost traffic and time.
+
+| Round | Completed before / after | Mean flooded copies before / after | Mean gossip MB before / after | Mean report seconds before / after |
+| --- | --- | --- | --- | --- |
+| First healthy | 359 / 360 of 360 | 6062 / 0 | 4.98 / 1.92 | 25.15 / 17.68 |
+| Repeat healthy | 240 / 240 of 240 | 105 / 0 | 1.71 / 1.98 | 18.45 / 18.12 |
+| Eight frozen | 288 / 288 of 288 | 1686 / 177 | 2.80 / 1.99 | 81.08 / 79.94 |
+
+The control (22ed3aed) also completed every responsive read under freeze.
+The cause of the earlier seven misses remains unknown. First-report floods
+disappeared in these trials. Warm traffic could rise. Topologies differed and
+temporary per-hop file tracing penalises floods disproportionately, so timings
+are diagnostic only. All 85 gossip server tests passed. No Azure or audio runs.

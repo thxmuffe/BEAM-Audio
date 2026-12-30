@@ -341,8 +341,10 @@ phones were not retested. How fast a silent relay is noticed is unchanged.
 In a Session of about 150 Devices, relay copies were about 90% of one Device's
 gossip bytes: every read of a distant Device reached everyone.
 
-A Device now remembers, per other Device, the neighbour its newest shared record
-or read answer came from (`swarm_gossip_heard:learn_way/2`). A read goes there
+A Device remembers the neighbour that delivered a shared record, read answer
+or collection reply from each Device (`swarm_gossip_heard:learn_way/2`).
+Both collector and relays learn from graph replies, so the first detail read
+can follow the graph back to the respondent. A read goes there
 in a `route` message. Only the requester starts a flood when it lacks a usable
 next hop. Explicitly flooded reads still branch at relays.
 

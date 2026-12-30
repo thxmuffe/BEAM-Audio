@@ -226,6 +226,7 @@ collection_route(Adjacent) ->
         Wire=seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(Monitor)},
                     <<"message">> => #{<<"kind">> => <<"control">>,<<"record">> => {bytes,Packet}}}),
         {noreply,_}=info({datagram,Other,Wire},Replied),
+        ?assertEqual({ok,Other},swarm_gossip_heard:way(Other)),
         ?assertEqual(1,length(pushed())),?assertEqual(none,sent()),
         ?assertMatch(#{sent := 3,received := 2,sent_bytes := B,received_bytes := R} when B>0 andalso R>0,
                      swarm_gossip_heard:transport_stats()),
@@ -1098,7 +1099,14 @@ reads_follow_the_way_the_targets_records_came_test() ->
         ?assertEqual(none,swarm_gossip_heard:way(Target)),
         {noreply,_}=info({datagram,Other,Stranded},Detour),
         ?assertEqual([],pushed()),
+        %% The collector can read a distant respondent through the neighbour
+        %% that just delivered its graph, without flooding the first read.
+        Report=Sign(Target,TK,maps:get(id,S),<<"collect_answer:",(binary:copy(<<"4">>,32))/binary>>,
+            #{<<"name">> => <<"Far">>,<<"expires_ms">> => now_ms()+10000}),
+        {noreply,Collected}=info({datagram,Next,seal(swarm_gossip_send:control(Report))},Detour),
+        ?assertEqual([{Next,<<"route">>}],Own(binary:copy(<<"5">>,32),Collected)),
         %% An answer teaches the way again, though Target published nothing new.
+        swarm_gossip_heard:forget_way(Target),
         Answer=Sign(Target,TK,Reader,<<"answer:",(binary:copy(<<"B">>,32))/binary,":0">>,#{<<"data">> => <<"ok">>,<<"more">> => false}),
         {noreply,Taught}=info({datagram,Other,seal(#{<<"kind">> => <<"relay">>,<<"to">> => {bytes,binary:decode_hex(Reader)},
             <<"message">> => swarm_gossip_send:control(Answer)})},S2),

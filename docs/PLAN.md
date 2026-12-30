@@ -5,12 +5,11 @@
 The [largest live Session](PROGRESS.md#largest-live-session-azure-in-two-subscriptions--2026-12-29),
 about 330 Devices, sets the order. Work from the top, one change at a time.
 
-1. **Recover missing reads without bringing back floods.** With eight of 40
-   Devices frozen, [one detour](PROGRESS.md#one-detour-at-a-dead-end--40-local-devices)
-   cut gossip bytes by 67% but completed 281 of 288 reads against 288 before.
-   Repeat with a fixed roster, separate first and warm reports and trace the
-   missed reads. Check why first reports flood from the requester even when
-   healthy. Keep the current retry deadline and return path for comparison.
+1. **Compare T-Man candidate ranking** and recipient-specific recommendations
+   with the existing random spare exchange. Keep the outside link independent.
+   Use [fixed-roster reads](PROGRESS.md#learning-routes-from-collection-replies)
+   alongside recovery time and traffic. Track missed reads under churn. The
+   original seven misses did not recur in the controls.
 2. **A large report says nothing about most Devices** (80 of 353). Get a little from
    every Device before much from a few.
 3. **Automatic response time fell to 200 ms**, which did not play. Not reproduced or
@@ -31,10 +30,6 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    graph page now rests after each read and rewrites only changed cards, and the
    screen feed rests as long as its last build took. Neither the crash nor the stale
    list has been reproduced or retested in the apps.
-7. Then compare T-Man candidate ranking and recipient-specific recommendations with
-   the existing random spare exchange
-   ([evidence decay](SWARM.md#evidence-decay-and-freshness) is in). Keep the outside
-   link independent.
 
 ## Architectural renewal
 
