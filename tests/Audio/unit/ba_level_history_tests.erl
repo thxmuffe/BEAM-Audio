@@ -101,3 +101,10 @@ levels_are_recorded_only_around_trouble_test() ->
     Recording=ba_audio_observer:keep(Row(9),1000,Closer),
     ?assertEqual([3,4,5,6,7,8,9],Times(Recording)),
     ?assertEqual([3,4,5,6,7,8,9],Times(ba_audio_observer:keep(Row(10),400000,Recording))).
+
+problem_window_test() ->
+    S=#{history => ba_level_history:new()},
+    {noreply,Seen}=ba_audio_observer:handle_cast({trouble,stall},S),
+    ?assertMatch({reply,{<<"closer">>,#{<<"stall">> := 1}},_},ba_audio_observer:handle_call(problem,self(),Seen)),
+    Old=Seen#{closer_until := erlang:monotonic_time(millisecond)-1},
+    ?assertMatch({reply,{<<"ok">>,#{}},_},ba_audio_observer:handle_call(problem,self(),Old)).

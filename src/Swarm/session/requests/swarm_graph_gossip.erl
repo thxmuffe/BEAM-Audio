@@ -15,12 +15,15 @@ gossip_topic(<<"watch_graph:",Id/binary>>) when byte_size(Id)=:=32 ->
     {watch_graph,watch,swarm_collection:max_ms(),fun swarm_watch:valid/1};
 gossip_topic(<<"collect_answer:",Id/binary>>) when byte_size(Id)=:=32 ->
     true=swarm_hex:valid(Id,32),
-    {collect_answer,reply(Id),swarm_collection:max_ms(),fun swarm_collection:valid_answer/1};
+    {collect_answer,reply(Id),swarm_collection:max_ms(),fun valid_answer/1};
 gossip_topic(<<"collect_answer:",Id:32/binary,":",N/binary>>) when byte_size(N)>0,byte_size(N)=<2 ->
     true=swarm_hex:valid(Id,32),Block=binary_to_integer(N),
     true=Block>=0 andalso Block<32 andalso N=:=integer_to_binary(Block),
     {collect_answer,reply(Id),swarm_collection:max_ms(),fun swarm_collection:valid_graph_block/1};
 gossip_topic(_) -> undefined.
+
+valid_answer(#{<<"health">> := _}=V) -> swarm_problem_watch:valid_report(V);
+valid_answer(V) -> swarm_collection:valid_answer(V).
 
 %% An answer goes back the way either request came.
 reply(Id) -> {reply,[<<"collect_request:",Id/binary>>,<<"watch_graph:",Id/binary>>]}.
@@ -34,5 +37,7 @@ gossip_event({delivered,#{author := A,topic := <<"collect_answer:",Id:32/binary,
     Block=binary_to_integer(N),
     swarm_watch:answer(A,Id,Block,V),
     swarm_collection:graph_block(A,Id,Block,V);
+gossip_event({delivered,#{author := A,topic := <<"collect_answer:",Id/binary>>,value := #{<<"health">> := _}=V}}) ->
+    swarm_watch:problem(A,Id,V);
 gossip_event({delivered,#{author := A,topic := <<"collect_answer:",Id/binary>>,value := V}}) -> swarm_collection:answer(A,Id,V);
 gossip_event(_) -> ok.

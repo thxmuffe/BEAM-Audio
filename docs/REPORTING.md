@@ -1,6 +1,11 @@
 # Problem reporting in a large Session
 
-Design only, 2026-12-31. Nothing here is built.
+The first implementation is a single collector. See [usage](../src/Swarm/README.md#problem-watch).
+The sections below describe the target. Today the five-minute observation
+window holds counts by kind, first and last times for the whole episode and
+peak delay and queue readings. Silent test Devices use load alone. Sequence
+numbers count attempted reports. Silence gives no evidence about playback.
+Three collectors, population estimates and per-kind timestamps remain proposals.
 
 **No Device knows the whole Session** ([design](DESIGN.md)). Reporting must not
 need a list of its Devices, ask all of them who they are, or keep one row for each.

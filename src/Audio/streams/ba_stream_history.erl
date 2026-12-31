@@ -44,7 +44,7 @@ init([]) ->
 handle_cast({event,{Time,_}=Stamp,runtime_stall,Reason,Details},S) ->
     Second=max(Time div 1000,maps:get(stall_second,S,Time div 1000)),
     Count=case maps:get(stall_second,S,undefined) of Second -> maps:get(stall_count,S,0);_ -> 0 end,
-    ba_audio_observer:trouble(),
+    ba_audio_observer:trouble(stall),
     case Count<4 of
         true -> store_event(Stamp,runtime_stall,Reason,
             Details#{omitted => maps:get(stall_omitted,S,0)},
@@ -53,7 +53,7 @@ handle_cast({event,{Time,_}=Stamp,runtime_stall,Reason,Details},S) ->
                              stall_omitted_total => maps:get(stall_omitted_total,S,0)+1}}
     end;
 handle_cast({event,Stamp,Action,Reason,Details},S) ->
-    [ba_audio_observer:trouble() || Action=:=starved],
+    [ba_audio_observer:trouble(starved) || Action=:=starved],
     store_event(Stamp,Action,Reason,Details,S);
 handle_cast({sample,_,_,_,_}=Sample,#{events := T,seq := Seq,checked := Checked}=S) ->
     Before=maps:get(previous,S,undefined),
@@ -93,7 +93,7 @@ runs(Windows,{sample,{Time,_},_,_,_},#{events := T,runs := Old,seq := Seq}=S) ->
     S#{runs := Runs,seq := Last}.
 
 run(T,Time,Id,Volume,#{<<"status">> := Status}=P,Runs,N) ->
-    [ba_audio_observer:trouble() || Status=/=<<"continuous">>,Status=/=<<"unknown">>],
+    [ba_audio_observer:trouble(playback) || Status=/=<<"continuous">>,Status=/=<<"unknown">>],
     true=ets:insert(T,{N+1,Time,row(N+1,Id,Volume,P)}),ets:delete(T,N+1-?LIMIT),
     {Runs#{Id => {N+1,Volume,P}},N+1}.
 

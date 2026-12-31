@@ -110,3 +110,19 @@ a_lapsed_watch_loses_its_rows_test() ->
         ?assertEqual([],swarm_watch:rows(<<"gone">>)),
         ?assertMatch([_],swarm_watch:rows(<<"kept">>))
     after ets:delete(Table) end.
+
+problem_sample_test() ->
+    Notice=#{<<"problems_per_s">> => 1,<<"quiet_ppm">> => 50000,
+             <<"closer_ppm">> => 1000000,<<"expires_ms">> => 20000},
+    ?assertEqual(ok,swarm_problem_watch:valid_notice(Notice)),
+    ?assertNot(swarm_problem_watch:choose(<<"ok">>,Notice,50001)),
+    ?assert(swarm_problem_watch:choose(<<"closer">>,Notice,1000000)),
+    Report=#{<<"health">> => <<"ok">>,<<"details">> => #{},<<"seq">> => 2,<<"expires_ms">> => 20000},
+    ?assertEqual(ok,swarm_problem_watch:valid_report(Report)),
+    ?assertException(error,_,swarm_problem_watch:valid_report(Report#{<<"health">> := <<"other">>})),
+    S=#{sample => #{id => a,until => 20000,budget => 1,received => 0,dropped => 0,rows => []}},
+    First=swarm_problem_watch:receive_report(p,a,Report,1000,S),
+    ?assertEqual(First,swarm_problem_watch:receive_report(p,a,Report#{<<"seq">> := 1},2000,First)),
+    ?assertMatch(#{sample := #{dropped := 1,rows := [#{device := p}]}},
+                 swarm_problem_watch:receive_report(q,a,Report,1001,First)),
+    ?assertEqual(First,swarm_problem_watch:receive_report(q,a,Report,20000,First)).

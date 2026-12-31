@@ -1,6 +1,8 @@
 %% Network observations are available without starting application workers.
 -module(swarm_monitor).
 -export([network/2,peers/6,snapshot/1,configure/2]).
+-callback problem() -> {binary(),map()}.
+-optional_callbacks([problem/0]).
 -callback snapshot(map()) -> map().
 -callback configure(binary(),map()) -> term().
 

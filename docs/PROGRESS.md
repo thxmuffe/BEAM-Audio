@@ -1,5 +1,11 @@
 # Current implementation and validation
 
+## Self-paced problem reporting
+
+One opt-in Watch samples voluntary replies without a roster. Eight local
+shared-VM Devices produced an OK sample with Inspect enabled. The opted-out
+Device did not appear. No real playback or large Session tested.
+
 ## Graphs without a roll call
 
 A standalone graph now gossips one notice. Partial, watched and one-shot

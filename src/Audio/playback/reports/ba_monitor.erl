@@ -3,7 +3,7 @@
 -module(ba_monitor).
 -behaviour(swarm_collection).
 -behaviour(swarm_monitor).
--export([snapshot/1,configure/2]).
+-export([snapshot/1,configure/2,problem/0]).
 -ifdef(TEST).
 -export([reported_session/2]).
 -endif.
@@ -11,6 +11,17 @@
 
 %% What this Device answers a Session-wide collection (swarm_collection): its
 %% graph report, or its name, with its capabilities for the Monitor.
+%% The silent Device has no audio workers. Only report its runtime health.
+problem() ->
+    case maps:get(after_gossip,swarm_settings:component(runtime_children),[]) of
+        [] ->
+            #{lag := Lag,queue := Queue}=swarm_load:inputs(),
+            case swarm_load:availability(Lag,Queue) of
+                busy -> {<<"closer">>,#{<<"lag_ms">> => Lag,<<"queue">> => Queue}};
+                _ -> {<<"ok">>,#{}}
+            end;
+        _ -> ba_audio_observer:problem()
+    end.
 answer(monitor_graph) -> ba_device_report:report();
 answer(monitor) ->
     Caps=ba_session_device_handler:capabilities(false),

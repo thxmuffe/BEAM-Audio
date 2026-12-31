@@ -4,7 +4,7 @@
 %% each where anybody can read it. The delay Watch is ba_delay_watch.
 -module(swarm_watch).
 -behaviour(gen_server).
--export([start_link/0,valid/1,watched/3,answer/4,ask/3,rows/1,renew/5]).
+-export([start_link/0,problems/1,problem/3,valid/1,watched/3,answer/4,ask/3,rows/1,renew/5]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -ifdef(TEST).
 -export([offset/3]).
@@ -19,7 +19,13 @@
 start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 valid(#{<<"interval_ms">> := I,<<"expires_ms">> := End}=V)
-        when map_size(V)=:=2,is_integer(I),I>0,is_integer(End),End>0 -> ok.
+        when map_size(V)=:=2,is_integer(I),I>0,is_integer(End),End>0 -> ok;
+valid(V) -> swarm_problem_watch:valid_notice(V).
+
+problems(Budget) when is_integer(Budget),Budget>=1,Budget=<50 ->
+    gen_server:call(swarm_session_scope:ref(?MODULE),{problems,Budget});
+problems(_) -> {error,invalid_request}.
+problem(Author,Id,Value) -> cast({problem,Author,Id,Value}).
 
 watched(Asker,Id,Value) -> cast({watched,Asker,Id,Value}).
 answer(Author,Id,N,Value) -> cast({answer,Author,Id,N,Value}).
@@ -42,16 +48,20 @@ init([]) ->
     {ok,#{table => Table,self => swarm_authentication:device_id(),held => #{},asking => #{},blocks => #{}}}.
 
 %% ---- A Device holding a Watch ----
-handle_cast({watched,Asker,Id,#{<<"interval_ms">> := Interval,<<"expires_ms">> := Until}},
+handle_cast({problem,Author,Id,V},S) ->
+    {noreply,swarm_problem_watch:receive_report(Author,Id,V,erlang:system_time(millisecond),S)};
+handle_cast({watched,Asker,Id,#{<<"expires_ms">> := Until}=Notice},
             #{self := Self,held := Held}=S) ->
     Key={Asker,Id},Now=erlang:system_time(millisecond),
-    Open=[K || {K,#{until := U}} <- maps:to_list(Held),U>Now],
-    case lists:member(Key,Open) orelse length(Open)<?ASKERS of
+    case Until>Now andalso (is_map_key(Key,Held) orelse map_size(Held)<?ASKERS) of
         true ->
+            Interval=maps:get(<<"interval_ms">>,Notice,?MIN_MS),
             Every=min(max(Interval,?MIN_MS),?MAX_MS),
             %% A Watch still in Held has its timer running; its answers carry the new lease.
             [erlang:send_after(offset(Self,Every,Now),self(),{report,Key}) || not is_map_key(Key,Held)],
-            {noreply,S#{held := Held#{Key => #{until => Until,interval => Every}}}};
+            Previous=maps:get(Key,Held,#{}),
+            Entry=Previous#{until => Until,interval => Every,notice => Notice},
+            {noreply,S#{held := Held#{Key => Entry}}};
         false -> {noreply,S}
     end;
 %% ---- An asker receiving the blocks of a report ----
@@ -69,6 +79,9 @@ handle_cast({answer,Author,Id,N,#{<<"data">> := Data,<<"more">> := More}},
     end;
 handle_cast(_,S) -> {noreply,S}.
 
+handle_call({problems,Budget},_,S) ->
+    {View,Next}=swarm_problem_watch:read(Budget,erlang:system_time(millisecond),S),
+    {reply,{ok,View},Next};
 handle_call({ask,Interval,Lease,Session},_,#{asking := Asking}=S) ->
     Now=erlang:system_time(millisecond),
     Every=min(max(Interval,?MIN_MS),?MAX_MS),
@@ -84,14 +97,33 @@ handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 handle_info({report,{Asker,Id}=Key},#{held := Held}=S) ->
     case maps:find(Key,Held) of
-        {ok,#{until := Until,interval := Interval}} ->
+        {ok,#{until := Until,interval := Interval}=Entry} ->
             case erlang:system_time(millisecond)<Until of
                 true ->
-                    swarm_collection:report(Asker,Id,monitor_graph,Until),
-                    erlang:send_after(Interval,self(),{report,Key}),{noreply,S};
+                    erlang:send_after(Interval,self(),{report,Key}),
+                    case Entry of
+                        #{notice := #{<<"problems_per_s">> := _}=Notice} ->
+                            swarm_problem_watch:answer(Key,Notice),
+                            {noreply,S};
+                        _ -> swarm_collection:report(Asker,Id,monitor_graph,Until),{noreply,S}
+                    end;
                 false -> {noreply,S#{held := maps:remove(Key,Held)}}
             end;
         error -> {noreply,S}
+    end;
+handle_info({sampled,{Asker,Id}=Key,Until,Health,Details},#{held := Held}=S) ->
+    case maps:find(Key,Held) of
+        {ok,#{until := End,notice := #{<<"problems_per_s">> := _}}=Entry} when Until=<End ->
+            case erlang:system_time(millisecond)<Until andalso swarm_device_config:allowed(inspect) of
+                true ->
+                    Seq=maps:get(seq,Entry,0)+1,
+                    Value=#{<<"health">> => Health,<<"details">> => Details,
+                            <<"seq">> => Seq,<<"expires_ms">> => Until},
+                    swarm_gossip:observe(Asker,<<"collect_answer:",Id/binary>>,Value),
+                    {noreply,S#{held := Held#{Key := Entry#{seq => Seq}}}};
+                false -> {noreply,S}
+            end;
+        _ -> {noreply,S}
     end;
 %% Once a second: nothing is kept after a lease.
 handle_info(tick,S) ->
@@ -114,5 +146,6 @@ sweep(#{table := Table,asking := Asking,blocks := Blocks}=S) ->
     Now=erlang:system_time(millisecond),Mono=erlang:monotonic_time(millisecond),
     Lapsed=[Id || {Id,#{published := P}} <- maps:to_list(Asking),P<Now],
     [ets:match_delete(Table,{{Id,'_'},'_','_'}) || Id <- Lapsed],
-    S#{asking := maps:without(Lapsed,Asking),
+    Live=case S of #{sample := #{until := End}} when End=<Now -> maps:remove(sample,S);_ -> S end,
+    Live#{asking := maps:without(Lapsed,Asking),
        blocks := maps:filter(fun({Id,_},{First,_}) -> Mono-First=<?WITHIN_MS andalso not lists:member(Id,Lapsed) end,Blocks)}.

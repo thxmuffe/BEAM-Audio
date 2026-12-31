@@ -4,7 +4,7 @@
 %% Meters stay local: other Devices see them only in collected graph reports.
 -module(ba_audio_observer).
 -behaviour(gen_server).
--export([start_link/0,level_history/2,trouble/0,flag/1]).
+-export([start_link/0,level_history/2,trouble/1,flag/1,problem/0]).
 -export([gossip_topic/1,gossip_event/1]).
 -ifdef(TEST).
 -export([keep/3,closer_look/2]).
@@ -19,7 +19,8 @@
 start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% This Device saw a fault of its own.
-trouble() -> gen_server:cast(swarm_session_scope:ref(?MODULE),trouble).
+trouble(Kind) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{trouble,Kind}).
+problem() -> gen_server:call(swarm_session_scope:ref(?MODULE),problem,500).
 %% What came from this neighbour failed: look closer here, and ask it to.
 flag(Peer) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{flag,Peer}).
 
@@ -28,7 +29,7 @@ gossip_topic(<<"closer">>) -> {closer,addressed,60000,fun(V) when map_size(V)=:=
 gossip_topic(_) -> undefined.
 gossip_event({delivered,#{author := A,topic := <<"closer">>}}) ->
     case swarm_session:current() of
-        {ok,#{neighbours := Neighbours}} -> [trouble() || lists:member(A,Neighbours)],ok;
+        {ok,#{neighbours := Neighbours}} -> [trouble(flag) || lists:member(A,Neighbours)],ok;
         _ -> ok
     end;
 gossip_event(_) -> ok.
@@ -40,12 +41,14 @@ level_history(From,To) ->
 init([]) ->
     process_flag(trap_exit,true),
     Owner=swarm_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new(swarm_settings:app(level_history_hours,undefined)),load => #{},sync_seen => {none,none}}}.
+handle_call(problem,_,S) ->
+    {reply,problem(now_ms(),S),S};
 handle_call({level_history,From,To},_,#{history := H}=S) ->
     {reply,{ok,ba_level_history:page(H,From,To)},S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast({refresh_published_state,ba_audio_handler_state},S) ->
     {noreply,read_levels(S)};
-handle_cast(trouble,S) -> {noreply,closer_look(now_ms(),S)};
+handle_cast({trouble,Kind},S) -> {noreply,closer_look(Kind,now_ms(),S)};
 handle_cast({flag,Peer},S) ->
     Now=now_ms(),Sent=maps:get(flagged,S,#{}),
     Recent=maps:filter(fun(_,At) -> Now-At<?FLAG_MS end,Sent),
@@ -53,7 +56,7 @@ handle_cast({flag,Peer},S) ->
         true -> swarm_gossip:direct(Peer,<<"closer">>,#{}),Recent#{Peer => Now};
         false -> Recent
     end,
-    {noreply,closer_look(Now,S#{flagged => Flagged})};
+    {noreply,closer_look(starved,Now,S#{flagged => Flagged})};
 handle_cast(_,S) -> {noreply,S}.
 handle_info(sample,#{owner := Owner}=S) ->
     erlang:send_after(250,self(),sample),
@@ -93,8 +96,18 @@ handle_info(Message,#{level_request := {Request,Timer,Engine}}=S) ->
 handle_info(_,S) -> {noreply,S}.
 
 %% One row every ten seconds, holding the worst of the readings in it.
-record(Levels,Timing,S) ->
+record(Levels,Timing,State) ->
     Now=now_ms(),
+    S=case State of
+        #{closer_until := End,problems := Details} when End>Now ->
+            Peak=lists:max([0|maps:values(maps:get(queues,Timing,#{}))]),
+            Values=case Timing of
+                #{delay_ms := D} when is_integer(D),D>=0 -> #{<<"delay_ms">> => D,<<"queue">> => Peak};
+                _ -> #{<<"queue">> => Peak}
+            end,
+            State#{problems := ba_level_history:worst(Details,Values)};
+        _ -> State
+    end,
     {Since,Kept}=case S of
         #{pending := {From,Old}} -> {From,ba_level_history:worst(Old,{Levels,Timing})};
         _ -> {Now,{Levels,Timing}}
@@ -114,10 +127,23 @@ keep({At,Levels,Timing},Now,#{history := History}=S) ->
     end.
 
 %% Write what was held, oldest first, and keep recording for a while.
-closer_look(Now,#{history := History}=S) ->
-    Written=lists:foldr(fun({At,Levels,Timing},H) -> ba_level_history:append(H,At,Levels,Timing) end,
+problem(Now,#{closer_until := End,problems := Details}) when End>Now -> {<<"closer">>,Details};
+problem(_,_) -> {<<"ok">>,#{}}.
+
+-ifdef(TEST).
+closer_look(Now,S) -> closer_look(playback,Now,S).
+-endif.
+closer_look(Kind,Now,#{history := History}=S) ->
+    At=erlang:system_time(millisecond),
+    Old=case problem(Now,S) of
+        {<<"closer">>,D} -> D;
+        _ -> #{<<"first_ms">> => At}
+    end,
+    Details=maps:update_with(atom_to_binary(Kind),fun(N) -> N+1 end,1,Old),
+    Written=lists:foldr(fun({Stamp,Levels,Timing},H) -> ba_level_history:append(H,Stamp,Levels,Timing) end,
                         History,maps:get(held,S,[])),
-    S#{history := Written,held => [],closer_until => Now+?CLOSER_MS}.
+    S#{history := Written,held => [],closer_until => Now+?CLOSER_MS,
+       problems => Details#{<<"last_ms">> => At}}.
 
 %% The gossip lanes, and the Session process that works for two of them
 %% (Device and Session): its queue is not a lane's.

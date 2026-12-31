@@ -311,3 +311,15 @@ Device permissions are shared across Sessions. Current configuration restores
 configured grants; admission/history must not silently grant local resources.
 See [consent and its limits](../../docs/DESIGN.md#77-device-consent) and the
 [OTP ownership review](../../docs/OTP_OWNERSHIP.md).
+
+## Problem Watch
+
+Run `beamaudio call device --devicename NAME --request '{"method":"problem_watch","reports_per_s":20}'`
+every five seconds while interested. The first result may be empty.
+Each read returns up to 60 recent Devices. The Watch expires after 20 seconds
+without renewal. Each Device with Inspect allowed gets a staggered opportunity
+every five seconds. Quiet Devices start at 5% probability (maximum 25%).
+Devices taking a closer look start at 100%. The collector adjusts both
+probabilities on renewal. The limit (1–50, default 20) caps accepted reports
+per second locally. Excess arrivals count as dropped. It cannot cap traffic
+in transit. This is a sample, with no expectation of a reply from any Device.

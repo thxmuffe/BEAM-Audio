@@ -93,8 +93,8 @@ their own sections. Keep changes reviewable one step at a time.
 6. **Distributed services.** Negotiate proxy collection, bounded assignments,
    coverage and summaries. Reuse group snapshots for spatial selection and
    calibration without giving a proxy additional rights. Report collection has a
-   [design](REPORTING.md) on the existing Watch: problems first, three collectors,
-   not built. Holding Session-wide reporting is an accepted outcome, as sharing
+   [single-collector sample](REPORTING.md) on the existing Watch.
+   Next check traffic under load before considering three collectors. Holding Session-wide reporting is an accepted outcome, as sharing
    audio is the purpose.
 
 Keep [Device extraction](#device-extraction), the
