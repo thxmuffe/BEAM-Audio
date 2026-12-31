@@ -1,6 +1,6 @@
 %% Device selection, network commands and paged inspection.
 -module(swarm_cli).
--export([list_devices/2,inspect_device/1,inspect_session/1,download_log/1,inspect_events/2,
+-export([act/2,list_devices/2,inspect_device/1,inspect_session/1,download_log/1,inspect_events/2,
          get_devices/1,get_session/1,invitation/1,leave/1,join/1,new_session/1,history_action/2,forget_session/1,neighbours/1,call_device/1,group/1]).
 -export([request/2,timeout/1,emit/1,session_source/1,list_origin/1,selected/2,
          names/1,one_name/1,scalar/2,fail/2,history_target/1,remaining/1]).
@@ -197,6 +197,7 @@ copy_log(Name,Query,Chunk,F,Size,Version) ->
             copy_log(Name,Q,log_chunk(Name,Q),F,Size,Version);
         false -> fail(1,<<"Log ended before its reported size; retry.">>)
     end.
+leave(#{group := _}=A) -> act(A,[#{<<"method">> => <<"leave_session">>}]);
 leave(#{all := true,session := _}) -> fail(2,<<"Name one Session or all, not both.">>);
 leave(#{all := true}=A) ->
     Name=one_name(A),
@@ -229,20 +230,21 @@ get_session(A) ->
     R=request(one_name(A),#{<<"method">> => <<"snapshot">>}),
     case maps:get(<<"session">>,maps:get(<<"session">>,R),null) of null -> fail(1,<<"Device has no active Session.">>);Id -> Id end.
 %% The selected Device joins a Session by its link.
+join(#{group := _}=A) ->
+    act(A,[join_command(A)]);
 join(A) ->
-    emit(request(one_name(A),#{<<"method">> => <<"join_session">>,<<"invitation">> => list_to_binary(maps:get(link,A)),
-                                <<"allow_remote_control">> => maps:get(allowremote,A,false)})).
+    emit(request(one_name(A),(join_command(A))#{<<"allow_remote_control">> => maps:get(allowremote,A,false)})).
+join_command(A) -> #{<<"method">> => <<"join_session">>,<<"invitation">> => list_to_binary(maps:get(link,A))}.
+%% --group: the same commands, for everyone in the group's Session.
+act(#{group := Group}=A,Commands) ->
+    emit(request(one_name(A),#{<<"method">> => <<"group_send">>,<<"group">> => list_to_binary(Group),
+                               <<"commands">> => Commands})).
 %% A local name for one Session's link (swarm_remote_groups): --from saves it,
-%% --join sends the remote control command into the Session it names, no name
-%% means the default group. With neither, the saved groups are printed.
+%% otherwise the saved groups are printed.
 group(#{from := [_|_]=Link}=A) ->
-    emit(request(one_name(A),#{<<"method">> => <<"group_set">>,<<"group">> => group_name(A),
-                                <<"link">> => list_to_binary(Link)}));
-group(#{join := [_|_]=Link}=A) ->
-    emit(request(one_name(A),#{<<"method">> => <<"group_join">>,<<"group">> => group_name(A),
-                                <<"invitation">> => list_to_binary(Link)}));
+    emit(request(one_name(A),#{<<"method">> => <<"group_set">>,<<"group">> => list_to_binary(maps:get(name,A)),
+                               <<"link">> => list_to_binary(Link)}));
 group(A) -> emit(maps:get(<<"result">>,request(one_name(A),#{<<"method">> => <<"group_list">>}))).
-group_name(A) -> list_to_binary(maps:get(name,A,"")).
 %% A new Session on the selected Device; its link is printed. Nothing else changes.
 new_session(A) ->
     N=one_name(A),
@@ -299,6 +301,8 @@ neighbour_id(Name,Text) ->
             end
     end.
 
+call_device(#{group := _,request := Text}=A) when Text=/="-" ->
+    act(A,[json:decode(unicode:characters_to_binary(Text))]);
 call_device(A) ->
     Name=one_name(A),
     Data=case maps:get(request,A) of

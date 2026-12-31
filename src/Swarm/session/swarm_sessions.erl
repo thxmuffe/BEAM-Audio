@@ -296,7 +296,7 @@ prepare(Id,#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Comman
 %% A named group (swarm_remote_groups) is only ever a local shorthand for the
 %% Session its saved link names; this Device must already be a member, found
 %% among its own tabs, never guessed or asked for.
-prepare(_,#{<<"method">> := <<"group_join">>,<<"group">> := Name},#{tabs := Tabs}) ->
+prepare(_,#{<<"method">> := <<"group_send">>,<<"group">> := Name},#{tabs := Tabs}) ->
     case swarm_remote_groups:get(Name) of
         {ok,Link} ->
             try

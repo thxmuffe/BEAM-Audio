@@ -141,7 +141,8 @@ remote_control_joins_the_new_session_and_leaves_the_old() ->
                                    <<"secret">> => binary:copy(<<"7">>,32),<<"receptions">> => [<<"ws://127.0.0.1:4002/reception">>]}),
     Target=swarm_remote_control:target(NewLink),
     Author=maps:get(id,swarm_session:status()),
-    swarm_remote_control:gossip_event({delivered,#{author => Author,topic => <<"remote_join">>,value => #{<<"value">> => NewLink}}}),
+    swarm_remote_control:gossip_event({delivered,#{author => Author,topic => <<"remote_command">>,value => #{<<"commands">> =>
+        [#{<<"method">> => <<"join_session">>,<<"invitation">> => NewLink}]}}}),
     await_held(Control,[Control,Target],100),
     %% Back to the one blank tab every other test in this fixture starts from.
     #{<<"error">> := null}=swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Target}),
@@ -173,9 +174,9 @@ group_join_finds_the_named_sessions_own_tab() ->
     NewLink=swarm_invitation:link(#{<<"authority">> => binary:copy(<<"5">>,64),<<"nonce">> => binary:copy(<<"6">>,32),
                                    <<"secret">> => binary:copy(<<"7">>,32),<<"receptions">> => [<<"ws://127.0.0.1:4003/reception">>]}),
     ?assertMatch(#{<<"error">> := <<"No such group.">>},
-        swarm_sessions:request(#{<<"method">> => <<"group_join">>,<<"group">> => <<"wrong-name">>,<<"invitation">> => NewLink})),
+        swarm_sessions:request(#{<<"method">> => <<"group_send">>,<<"group">> => <<"wrong-name">>,<<"commands">> => [#{<<"method">> => <<"join_session">>,<<"invitation">> => NewLink}]})),
     ?assertMatch(#{<<"error">> := null},
-        swarm_sessions:request(#{<<"method">> => <<"group_join">>,<<"group">> => <<"remotes">>,<<"invitation">> => NewLink})),
+        swarm_sessions:request(#{<<"method">> => <<"group_send">>,<<"group">> => <<"remotes">>,<<"commands">> => [#{<<"method">> => <<"join_session">>,<<"invitation">> => NewLink}]})),
     #{<<"error">> := null}=swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Control}),
     ?assertMatch(#{<<"error">> := null},
         swarm_sessions:request(#{<<"method">> => <<"group_forget">>,<<"group">> => <<"remotes">>})),
@@ -421,10 +422,14 @@ remote_control_invitation_needs_the_setting_test() ->
     end.
 
 %% The record format accepted from gossip, with no Session needed.
-remote_join_gossip_record_test() ->
-    {remote_join,promise,60000,Check}=swarm_remote_control:gossip_topic(<<"remote_join">>),
+remote_command_gossip_record_test() ->
+    {remote_command,promise,60000,Check}=swarm_remote_control:gossip_topic(<<"remote_command">>),
     Id=swarm_hex:random(16),
-    ?assertEqual(ok,Check(#{<<"id">> => Id,<<"value">> => <<"beamaudio://s/anything">>})),
-    ?assertException(error,_,Check(#{<<"id">> => Id,<<"value">> => 1})),
-    ?assertException(error,_,Check(#{<<"id">> => <<"short">>,<<"value">> => <<"x">>})),
+    Join=#{<<"method">> => <<"join_session">>,<<"invitation">> => <<"beamaudio://s/anything">>},
+    Set=#{<<"method">> => <<"config">>,<<"key">> => <<"debug">>,<<"value">> => true},
+    Record=fun(Commands) -> Check(#{<<"id">> => Id,<<"commands">> => Commands}) end,
+    ?assertEqual(ok,Record([Join,Set])),
+    %% Only the listed commands travel, and always as a bounded list.
+    [?assertException(error,_,Record(Bad))
+     || Bad <- [[],Join,[Set#{<<"method">> => <<"group_send">>}],[#{}],lists:duplicate(33,Set)]],
     ?assertEqual(undefined,swarm_remote_control:gossip_topic(<<"other">>)).

@@ -763,6 +763,25 @@ Session inspection returns available authorized local views, not a global lookup
 use `--devicename` to select one. A Session ID alone grants no access. There is no
 remote shell/eval, arbitrary OTP RPC or Distributed Erlang control channel.
 
+## Groups: one command for many Devices
+
+A group is a local name for a remote control Session's invitation link. `join`,
+`leave`, `config set`, `set device` and `call device` take `--group NAME` and
+then reach every Device in that Session, the sender included, instead of the
+selected one. Nothing is listed or answered; a Device that is away misses it,
+and of several commands sent close together it may get only the latest.
+
+```bash
+beamaudio group --from <link>                      # save it as "remote"
+beamaudio join --link <link> --group remote        # everyone joins, leaving other Sessions
+beamaudio leave --group remote                     # everyone leaves all but the remote control Session
+beamaudio config set debug true --group remote
+beamaudio set device --disable speaker --group remote
+```
+
+The sender needs the right to give rights in that Session. Each Device must have
+[accepted remote control](../../../docs/PROGRESS.md) when it joined it.
+
 ## Stop Session audio
 
 With the on_air privilege, run

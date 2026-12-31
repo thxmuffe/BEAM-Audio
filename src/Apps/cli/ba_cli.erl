@@ -71,6 +71,9 @@ spec(Root) ->
             #{name => timeout,long => "-timeout",type => string,default => "120s"}],
     Device=fun(F,Extra) -> #{arguments => Extra,handler => fun(A) -> F(A) end} end,
     Kill=Device(fun kill/1,[#{name => all,long => "-all",action => {store,true},default => false}]),
+    %% One switch for every command a group can carry out (swarm_cli:act).
+    Group=#{name => group,long => "-group",type => string,
+            help => "Send to every Device in this group's Session instead (see group)."},
     ListScope=#{name => all,long => "-all",action => {store,true},
                 help => "Compatibility flag. All known Session Devices are included by default."},
     Inspect=Device(fun swarm_cli:inspect_device/1,[#{name => deviceid,long => "-deviceid",type => string},
@@ -133,7 +136,7 @@ spec(Root) ->
         "set" => #{help => "Change a Device setting: running Device (saved too) and, with --mac, the Mac app's saved file.",
           arguments => [#{name => key,type => string},#{name => value,type => string},
             #{name => mac,long => "-mac",action => {store,true},default => false,
-              help => "Also edit the Mac app's user.device.config (quit the app first; a running app rewrites its file)."}],
+              help => "Also edit the Mac app's user.device.config (quit the app first; a running app rewrites its file)."},Group],
           handler => fun config_set/1}}},
       "statistics" => #{help => "Same as measure --counters. Accumulated packet losses, retries, recoveries and secondary-stream switches of every Device in the Session (JSON).",
           arguments => [ListScope,#{name => wait,long => "-wait",type => string,help => "Collection time (default 10s, maximum 120s)."}],
@@ -167,18 +170,16 @@ spec(Root) ->
                         (#{clock_sync := true}=A) -> ba_cli_endpoints:clocks(A);
                         (A) -> swarm_cli_measurements:run(A) end},
       "join" => Device(fun swarm_cli:join/1,[#{name => link,long => "-link",type => string,required => true},
-          #{name => allowremote,long => "-allow-remote-control",action => {store,true},default => false}]),
-      "group" => #{help => "A local name for one Session's invitation link (a remote control "
-                   "Session, typically). --from saves it; --join sends that Session's members a "
-                   "remote join command for another invitation; with neither, prints the saved groups.",
-          arguments => [#{name => name,long => "-name",type => string,default => "",
-              help => "The group's name; the empty default names the Session this Device last --from'd."},
-           #{name => from,long => "-from",type => string,help => "Save this invitation under the group's name."},
-           #{name => join,long => "-join",type => string,help => "Ask the group's Session to join this invitation."}],
+          #{name => allowremote,long => "-allow-remote-control",action => {store,true},default => false},Group]),
+      "group" => #{help => "A local name for a remote control Session's invitation link: --from saves it; "
+                   "without it, prints the saved groups. join, leave, config set, set device and "
+                   "call device take --group to reach everyone in that Session.",
+          arguments => [#{name => name,long => "-name",type => string,default => "remote"},
+           #{name => from,long => "-from",type => string,help => "Save this invitation under the group's name."}],
           handler => fun swarm_cli:group/1},
       "leave" => #{help => "Leave a Session: the one named by its link or ID, all of this Device's, or its first open one.",
           arguments => [#{name => all,long => "-all",action => {store,true},default => false},
-                        #{name => session,long => "-session",type => string,help => "The Session's link or ID."}],
+                        #{name => session,long => "-session",type => string,help => "The Session's link or ID."},Group],
           handler => fun swarm_cli:leave/1},
       "new" => #{commands => #{
           "session" => Device(fun swarm_cli:new_session/1,[#{name => sessionname,long => "-name",type => string,default => "Session"}]),
@@ -244,14 +245,14 @@ spec(Root) ->
       "undo" => #{commands => #{"device" => Device(fun(A) -> swarm_cli:history_action(A,<<"undo">>) end,[])}},
       "redo" => #{commands => #{"device" => Device(fun(A) -> swarm_cli:history_action(A,<<"redo">>) end,[])}},
       "set" => #{commands => #{"device" => Device(fun set_device/1,
-          [#{name => enable,long => "-enable",type => string,default => ""},#{name => disable,long => "-disable",type => string,default => ""}])}},
+          [#{name => enable,long => "-enable",type => string,default => ""},#{name => disable,long => "-disable",type => string,default => ""},Group])}},
       "neighbours" => Device(fun swarm_cli:neighbours/1,[#{name => words,type => string,nargs => list,default => [],
           help => "Show neighbourhoods or use avoid ID, allow ID, prefer ID or reset."}]),
       "forget" => #{commands => #{"session" => Device(fun swarm_cli:forget_session/1,
           [#{name => sessionid,long => "-sessionid",type => string,required => true}])}},
       "call" => #{commands => #{"device" => Device(fun swarm_cli:call_device/1,
           [#{name => request,long => "-request",type => string,default => "-",
-             help => "Device API JSON object; omit or use - to read standard input through EOF."}])}},
+             help => "Device API JSON object; omit or use - to read standard input through EOF."},Group])}},
       "wait" => #{commands => #{"device" => Device(fun(A) -> emit(wait(names(A),maps:get(until,A),timeout(A))) end,
           [#{name => until,long => "-until",type => {string,["endpoint","admitted","ready","audio-flowing"]},default => "ready"}])}},
       "stop" => #{commands => #{"device" => Device(fun(A) -> stop(A,<<"stop">>) end,[#{name => all,long => "-all",action => {store,true},default => false}])}},
@@ -542,13 +543,17 @@ level_pages(Name,Id,From,To,Previous,Left) ->
     end.
 
 set_device(A) ->
-    N=one_name(A),On=capabilities(maps:get(enable,A)),Off=capabilities(maps:get(disable,A)),
+    On=capabilities(maps:get(enable,A)),Off=capabilities(maps:get(disable,A)),
     case [K || K <- On,lists:member(K,Off)] of [] -> ok;_ -> fail(2,<<"A capability cannot be both enabled and disabled.">>) end,
-    Patch=maps:from_list([{K,B} || {Ks,B} <- [{On,true},{Off,false}],K <- Ks]),
-    R=request(N,#{<<"method">> => <<"snapshot">>}),
-    emit(request(N,#{<<"method">> => <<"capabilities">>,<<"consent">> => Patch,
-        <<"expected_revision">> => maps:get(<<"revision">>,maps:get(<<"configuration">>,R)),
-        <<"request_id">> => swarm_hex:random(16)})).
+    Command=#{<<"method">> => <<"capabilities">>,
+              <<"consent">> => maps:from_list([{K,B} || {Ks,B} <- [{On,true},{Off,false}],K <- Ks])},
+    case A of
+        #{group := _} -> swarm_cli:act(A,[Command]);
+        _ ->
+            N=one_name(A),R=request(N,#{<<"method">> => <<"snapshot">>}),
+            emit(request(N,Command#{<<"expected_revision">> => maps:get(<<"revision">>,maps:get(<<"configuration">>,R)),
+                <<"request_id">> => swarm_hex:random(16)}))
+    end.
 %% One row per running local Device, or the named ones.
 status(A) ->
     Names=case maps:is_key(devicename,A) of true -> names(A);false -> ba_cli_store:names() end,
@@ -589,11 +594,13 @@ config_get(A) ->
 mac_config_path() ->
     Home=filename:join([os:getenv("HOME"),"Library","Application Support","beam-audio","devices"]),
     swarm_settings:saved_file(ba_cli_store:default_dir(Home)).
+config_set(#{group := _}=A) ->
+    swarm_cli:act(A,[config_command(A)]);
 config_set(A) ->
     Key=unicode:characters_to_binary(maps:get(key,A)),
-    Value=try json:decode(unicode:characters_to_binary(maps:get(value,A))) catch _:_ -> unicode:characters_to_binary(maps:get(value,A)) end,
+    #{<<"value">> := Value}=Command=config_command(A),
     %% With --mac a Device that is not running is fine: only the file changes.
-    Running=try maps:get(<<"result">>,request(one_name(A),#{<<"method">> => <<"config">>,<<"key">> => Key,<<"value">> => Value}))
+    Running=try maps:get(<<"result">>,request(one_name(A),Command))
             catch throw:{cli_error,_,_} when map_get(mac,A) -> null end,
     Mac=case maps:get(mac,A) of
         true ->
@@ -605,6 +612,10 @@ config_set(A) ->
         false -> null
     end,
     emit(#{device => Running,mac => Mac}).
+config_command(#{key := Key,value := Text}) ->
+    Value=try json:decode(unicode:characters_to_binary(Text)) catch _:_ -> unicode:characters_to_binary(Text) end,
+    #{<<"method">> => <<"config">>,<<"key">> => unicode:characters_to_binary(Key),<<"value">> => Value}.
+
 response_time(#{value := Typed}=A) ->
     Text=re:replace(Typed,"^([0-9]+)ms$","\\1",[{return,list}]),
     Value=try list_to_integer(Text) catch error:badarg -> list_to_binary(Text) end,
