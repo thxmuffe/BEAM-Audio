@@ -1,21 +1,23 @@
 %% Capability-addressed relay. No sessions or chat histories live here.
 -module(ba_reception_sessions).
 -behaviour(gen_server).
--export([start_link/0, attach/2, command/3]).
+-export([start_link/0, attach/2, attach/3, command/3]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
-attach(Id, Pid) -> gen_server:call(?MODULE, {attach, Id, Pid}).
+attach(Id, Pid) -> attach(Id, Pid, undefined).
+%% Network is the address the Device connects from, or undefined if unknown.
+attach(Id, Pid, Network) -> gen_server:call(?MODULE, {attach, Id, Pid, Network}).
 command(Id, Pid, Message) -> gen_server:call(?MODULE, {command, Id, Pid, Message}).
 init([]) -> erlang:send_after(30000, self(), sweep), {ok, #{}}.
-handle_call({attach, Id, Pid}, _, S) when map_size(S) < 4096; is_map_key(Id, S) ->
+handle_call({attach, Id, Pid, Network}, _, S) when map_size(S) < 4096; is_map_key(Id, S) ->
     Old = maps:get(Id, S, #{boxes => #{}, watch => []}),
     case maps:get(pid, Old, undefined) of P when is_pid(P), P =/= Pid -> P ! replaced; _ -> ok end,
     monitor(process, Pid),
     %% Authenticated clients replay their current boxes/watch after ready.
     %% A new runtime with the same identity must not inherit stale advertisements.
-    Next = S#{Id => Old#{pid => Pid, seen => now_ms(),boxes => #{},watch => []}},
+    Next = S#{Id => Old#{pid => Pid, network => Network, seen => now_ms(),boxes => #{},watch => []}},
     presence(Next), {reply, ok, Next};
-handle_call({attach, _, _}, _, S) -> {reply, {error, full}, S};
+handle_call({attach, _, _, _}, _, S) -> {reply, {error, full}, S};
 handle_call({command, Id, Pid, Msg}, _, S) ->
     case maps:find(Id, S) of
         {ok, #{pid := Pid} = Entry} ->
@@ -35,13 +37,14 @@ handle_info(_, S) -> {noreply, S}.
 
 %% Only connected mailbox owners may consume the bounded introduction sample.
 %% Retained offline entries are bookkeeping, never discovery candidates.
-route(Self, #{pid := Pid}, #{<<"op">> := <<"lookup">>, <<"request">> := Request,
+route(Self, #{pid := Pid, network := Network}, #{<<"op">> := <<"lookup">>, <<"request">> := Request,
                          <<"mailbox">> := Cap, <<"session">> := Session}, S) ->
     case hex(Request,32) andalso hex(Cap,32) andalso hex(Session,32) of
         true ->
-            Owners=[Id || {_,Id} <- lists:sublist(lists:sort([{rand:uniform(),Id} ||
-                {Id,#{boxes := Boxes}} <- maps:to_list(S),
-                Id=/=Self,connected(Id,S),maps:get(Cap,Boxes,undefined)=:=Session]),8)],
+            Live=[{Id,N} || {_,Id,N} <- lists:sort([{rand:uniform(),Id,N} ||
+                {Id,#{boxes := Boxes,network := N}} <- maps:to_list(S),
+                Id=/=Self,connected(Id,S),maps:get(Cap,Boxes,undefined)=:=Session])],
+            Owners=introductions(Network,Live),
             Pid ! {reception,#{op => <<"found">>,request => Request,owners => Owners}},
             {ok,S};
         false -> {{error,invalid_lookup},S}
@@ -77,6 +80,14 @@ route(From, _, #{<<"op">> := <<"send">>, <<"to">> := To, <<"mailbox">> := Cap,
             _ = Msg, {{error, unavailable}, S}
     end;
 route(_, _, _, S) -> {{error, invalid_message}, S}.
+%% Up to eight owners in random order. Devices on the asker's own network are
+%% otherwise rarely met in a large Session, so up to four of them take every
+%% other place. The rest stay random: a network must not become an island.
+introductions(Network,Live) ->
+    Near=lists:sublist([Id || {Id,N} <- Live,N=:=Network,N=/=undefined],4),
+    lists:sublist(alternate(Near,[Id || {Id,_} <- Live]--Near),8).
+alternate([A|As],Bs) -> [A|alternate(Bs,As)];
+alternate([],Bs) -> Bs.
 presence(S) -> [notify(Id, S) || Id <- maps:keys(S)], ok.
 notify(Id, S) ->
     #{pid := Pid, watch := Watch} = maps:get(Id, S),

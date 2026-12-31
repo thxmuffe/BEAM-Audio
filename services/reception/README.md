@@ -141,6 +141,8 @@ sender identity and checks the destination mailbox scope. Clients' BEAM runtimes
 validate invitations and incoming signed messages. No chat is stored server-side.
 
 Mailbox lookup samples up to eight owners with live authenticated connections.
+Up to four of them share the asker's network address (or IPv6 /64), in every
+other place from the first, so nearby Devices meet in a large Session.
 Disconnected entries can remain in internal bookkeeping until the five-minute
 sweep expires them, but cannot occupy introduction slots. Process liveness is
 checked even before the socket monitor's `DOWN` has been handled. This is an

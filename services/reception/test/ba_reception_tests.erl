@@ -9,7 +9,8 @@ service_test_() ->
       {"introduction and delivery", fun delivery_on_the_wire/0}, {"invalid messages", fun invalid/0},
       {"rate limit", fun rate/0}, {"a second connection replaces the first", fun replaced/0},
       {"TURN credentials", fun turn/0}, {"TURN credentials from Cloudflare", fun cloudflare/0}, {"mailboxes", fun mailboxes/0}, {"lookup", fun lookup/0},
-      {"offline Devices in lookup", fun crowded_lookup/0}]}.
+      {"offline Devices in lookup", fun crowded_lookup/0},
+      {"own network first", fun nearby_lookup/0}]}.
 
 start() ->
     [os:unsetenv(V) || V <- ["BA_TURN_SECRET", "BA_TURN_CLOUDFLARE_KEY_ID", "BA_TURN_CLOUDFLARE_KEY", "BA_RECEPTION_BIND"]],
@@ -171,16 +172,31 @@ crowded_lookup() ->
     [stop(P) || {_, P} <- Stopped],
     ?assertEqual(lists:sort([Id || {Id, _} <- Live]), lists:sort(Find())), [exit(P, kill) || {_, P} <- Live].
 
-finder() ->
+%% Devices on the asker's network are introduced among many others, and the
+%% others still fill at least half.
+nearby_lookup() ->
+    {Find, Cap, Session} = finder(home),
+    Far = [owner(Cap, Session, away) || _ <- lists:seq(1, 30)],
+    Near = [owner(Cap, Session, home) || _ <- lists:seq(1, 4)],
+    NearIds = [Id || {Id, _} <- Near],
+    [First | _] = Found = Find(),
+    ?assert(lists:member(First, NearIds)),
+    ?assertEqual(8, length(lists:usort(Found))),
+    ?assertEqual(4, length([Id || Id <- Found, lists:member(Id, NearIds)])),
+    [exit(P, kill) || {_, P} <- Far ++ Near].
+
+finder() -> finder(undefined).
+finder(Network) ->
     [Cap, Session, Request, Client] = [hex(16), hex(16), hex(16), hex(32)],
-    ok = ba_reception_sessions:attach(Client, self()),
+    ok = ba_reception_sessions:attach(Client, self(), Network),
     {fun() ->
         ok = ba_reception_sessions:command(Client, self(), #{<<"op">> => <<"lookup">>, <<"mailbox">> => Cap, <<"session">> => Session, <<"request">> => Request}),
         receive {reception, #{op := <<"found">>, request := Request, owners := Owners}} -> Owners after 1000 -> error(no_answer) end
      end, Cap, Session}.
-owner(Cap, Session) ->
+owner(Cap, Session) -> owner(Cap, Session, undefined).
+owner(Cap, Session, Network) ->
     Id = hex(32), Pid = spawn(fun() -> timer:sleep(infinity) end),
-    ok = ba_reception_sessions:attach(Id, Pid),
+    ok = ba_reception_sessions:attach(Id, Pid, Network),
     ok = ba_reception_sessions:command(Id, Pid, #{<<"op">> => <<"open">>, <<"mailbox">> => Cap, <<"session">> => Session}),
     {Id, Pid}.
 stop(Pid) -> Ref = monitor(process, Pid), exit(Pid, kill), receive {'DOWN', Ref, _, _, _} -> ok end.

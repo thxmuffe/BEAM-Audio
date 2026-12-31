@@ -56,10 +56,10 @@ websocket_info({reception, Message}, S) -> {[text(Message)], S};
 websocket_info(_, S) -> {[], S}.
 
 command(#{<<"op">> := <<"hello">>, <<"v">> := 1, <<"id">> := Id, <<"signature">> := Signature},
-        #{id := none, nonce := Nonce} = S) ->
+        #{id := none, nonce := Nonce, address := Address} = S) ->
     64 = byte_size(Id),
     true = crypto:verify(eddsa, none, <<"beamaudio-reception/v1:", Nonce/binary>>, unhex(Signature), [unhex(Id), ed25519]),
-    ok = ba_reception_sessions:attach(Id, self()),
+    ok = ba_reception_sessions:attach(Id, self(), Address),
     Next = S#{id := Id},
     {[text(#{op => ready, v => 1, id => Id}) | turn(Next)], Next};
 command(Message, #{id := Id} = S) when is_binary(Id) ->
