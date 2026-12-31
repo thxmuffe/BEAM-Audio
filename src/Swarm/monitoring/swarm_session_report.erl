@@ -5,7 +5,7 @@
 -module(swarm_session_report).
 -export([collect/1,ask/2,clocks/1,part/1,combine/1,finish/4]).
 -ifdef(TEST).
--export([merge/4,parallel/2]).
+-export([parallel/2]).
 -endif.
 -define(MINUTES,15).
 -define(MAX_MINUTES,120).
@@ -26,7 +26,7 @@ collect(R) ->
         true ->
             From=To-Minutes*60000,
             case ask(#{<<"read">> => <<"summary">>,<<"from_ms">> => From,<<"to_ms">> => To},Only) of
-                {ok,Known,Answers} -> {ok,(merge(Answers,Known,From,To))#{session => swarm_session_scope:current()}};
+                {ok,Known,Answers} -> {ok,(finish(part(Answers),Known,From,To))#{session => swarm_session_scope:current()}};
                 Error -> Error
             end;
         false -> {error,invalid_request}
@@ -67,8 +67,6 @@ ask(Read,Only) ->
 %% Every Device gets its turn: no more reads at once than may run here.
 parallel(Ask,Devices) ->
     swarm_parallel:map(fun(#{id := Id}) -> Ask(Id) end,Devices,swarm_collection_limits:limit(history)).
-
-merge(Answers,Known,From,To) -> finish(part(Answers),Known,From,To).
 
 %% A report is made in parts, so that the answers of some Devices can be put
 %% together apart from the others (docs/PROXIES.md). part/1 keeps only what the
