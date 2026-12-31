@@ -44,8 +44,8 @@ counted.
 Three Devices collect. Each publishes its own Watch, so reports have a way back to
 it. A reporting Device sends to **one** of them, chosen by its Device ID, and
 moves to another when that one's notice lapses. The collectors form a
-[group](SWARM.md#group-delivery) and pass each other the latest report per
-Device, with its repair. Any collector can then answer.
+[group](SWARM.md#group-delivery) and pass each other the recent reports
+they can hold, a fixed number, with its repair. Any collector can then answer.
 
 Not yet settled:
 
