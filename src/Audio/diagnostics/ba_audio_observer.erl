@@ -22,7 +22,7 @@ start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),
 trouble(Kind) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{trouble,Kind}).
 problem() -> gen_server:call(swarm_session_scope:ref(?MODULE),problem,500).
 %% What came from this neighbour failed: look closer here, and ask it to.
-flag(Peer) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{flag,Peer}).
+flag(Peer) -> gen_server:cast(swarm_session_scope:ref(?MODULE),swarm_sticky_labels:attach(needs_attention,Peer)).
 
 %% A neighbour's flag (swarm_gossip_owners): a request to look closer, which lapses.
 gossip_topic(<<"closer">>) -> {closer,addressed,60000,fun(V) when map_size(V)=:=0 -> ok end};
@@ -49,7 +49,7 @@ handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast({refresh_published_state,ba_audio_handler_state},S) ->
     {noreply,read_levels(S)};
 handle_cast({trouble,Kind},S) -> {noreply,closer_look(Kind,now_ms(),S)};
-handle_cast({flag,Peer},S) ->
+handle_cast({needs_attention,Peer},S) ->
     Now=now_ms(),Sent=maps:get(flagged,S,#{}),
     Recent=maps:filter(fun(_,At) -> Now-At<?FLAG_MS end,Sent),
     Flagged=case is_binary(Peer) andalso not is_map_key(Peer,Recent) of

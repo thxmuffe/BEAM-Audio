@@ -1,5 +1,11 @@
 # Current implementation and validation
 
+## Public sticky label enum
+
+T-Man recommendations and Audio attention flags share the public
+[base vocabulary](NEIGHBOURHOODS.md#public-sticky-labels). Exchange formats
+and ranking are unchanged. Cross-peer carriage remains experimental.
+
 ## Self-paced problem reporting
 
 One opt-in Watch samples voluntary replies without a roster. Eight local

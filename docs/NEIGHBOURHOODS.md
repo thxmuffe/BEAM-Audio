@@ -189,7 +189,21 @@ Keep read recovery, proxy collection, media routing and the Iroh comparison
 independent. Better neighbours may simplify them later. Measure that
 separately before deleting any fallback.
 
-## Separate experiment — sticky labels
+## Public sticky labels
+
+The [base enum](../src/Swarm/session/swarm_sticky_labels.erl) covers the two
+existing peer observations. The Device API method `sticky_labels` lists them.
+
+| Value | Meaning | Effect |
+| --- | --- | --- |
+| `recommended` | First contact in a neighbour’s spare sample | A weak T-Man repair tie-breaker for 60 seconds. Older senders may pick randomly. |
+| `needs_attention` | A neighbour noticed trouble with the stream | The existing `closer` message prompts five minutes of observation. No ranking penalty. |
+
+Only the vocabulary is globally discoverable. These observations stay in
+their existing exchanges. No public history, new broadcast or disk store.
+Self-ratings, local timeouts, role preferences and private exclusions are separate.
+
+## Separate experiment — carrying labels between peers
 
 Could a Device carry recent observations made by its peers, like stamps
 in a passport? Labels exist **only in memory during the current Swarm

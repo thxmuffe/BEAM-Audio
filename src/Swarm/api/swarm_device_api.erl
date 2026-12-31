@@ -31,6 +31,7 @@ commands() -> [
     %% ---- People and rights
     {exclude,window,action,<<"Stop or resume talking to a Device from this Device only.">>,
         [{<<"device">>,<<"string">>,required,<<"Device ID.">>},{<<"excluded">>,<<"boolean">>,required,<<"Exclude or not.">>}]},
+    {sticky_labels,window,read,<<"List the public sticky label values and their display names.">>,[]},
     {problem_watch,window,read,<<"Read a sample of recent health reports and renew its 20 second Watch.">>,
         [{<<"reports_per_s">>,<<"integer">>,optional,<<"Collector budget, 1 to 50 reports per second, default 20.">>}]},
     {neighbourhoods,window,read,<<"Show local repair preferences and saved direct-neighbour avoidance.">>,[]},
@@ -124,6 +125,7 @@ command(send,#{<<"text">> := Text}) when is_binary(Text) -> swarm_chat_command:s
 
 %% People and rights
 command(exclude,#{<<"device">> := Id,<<"excluded">> := B}) -> swarm_exclusions:exclude(Id,B);
+command(sticky_labels,_) -> {ok,swarm_sticky_labels:values()};
 command(problem_watch,R) -> swarm_watch:problems(maps:get(<<"reports_per_s">>,R,20));
 command(neighbourhoods,_) -> swarm_session:neighbourhoods();
 command(set_neighbourhoods,#{<<"preferences">> := Input}) ->

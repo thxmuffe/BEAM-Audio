@@ -98,7 +98,7 @@ order(Peers,#{preferences := #{formation_only := true}}=S,_) -> {Peers,S};
 order(Peers,#{preferences := Config,active := Active}=S,Hints) when map_size(Config)>0 ->
     Rows=fun(Ids) -> [swarm_peer_metrics:get(P) || P <- Ids] end,
     Candidates=Rows(Peers),
-    {Suggested,Rest}=lists:partition(fun(#{peer := P}) -> lists:member(P,Hints) end,Candidates),
+    {Suggested,Rest}=lists:partition(fun(#{peer := P}) -> lists:member({recommended,P},Hints) end,Candidates),
     Ranked=swarm_tman:repair(Rows(maps:keys(Active)),Suggested++Rest,Config),
     Stats=evidence(Candidates,Config,lists:sublist(Peers,2),lists:sublist(Ranked,2)),
     Total=maps:merge_with(fun(_,A,B) -> A+B end,maps:get(ranking,S,#{}),Stats#{hints => length(Suggested)}),

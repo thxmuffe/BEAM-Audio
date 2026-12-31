@@ -46,7 +46,7 @@ recent(Key,Now,History) ->
 
 %% Only a tie-breaker. Older neighbours send random samples in the same format.
 hints(Now,#{exchanges := History}) ->
-    [P || {{received,_},{Until,[P|_]}} <- maps:to_list(History),Until>Now];
+    [swarm_sticky_labels:attach(recommended,P) || {{received,_},{Until,[P|_]}} <- maps:to_list(History),Until>Now];
 hints(_,_) -> [].
 
 forget(Peer,#{exchanges := History}=S) ->

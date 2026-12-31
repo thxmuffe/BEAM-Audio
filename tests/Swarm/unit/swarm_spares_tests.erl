@@ -116,7 +116,7 @@ recommendation_lifetime_test() ->
     {reply,{ok,_},On}=swarm_neighbourhoods:configure(#{<<"recommend">> => true},state()),
     S=swarm_spares:received(id(1),[C,A,B],0,fun none/1,On),
     Hints=swarm_recommendations:hints(1,S),
-    ?assertEqual([C],Hints),
+    ?assertEqual([{recommended,C}],Hints),
     {[C,A,B],Ranked}=swarm_neighbourhoods:order([A,B,C],S,Hints),
     ?assertMatch(#{ranking := #{hints := 1,pair_changed := 1}},Ranked),
     ?assertEqual([],swarm_recommendations:hints(60000,S)),
@@ -192,3 +192,9 @@ ranked_alternatives_test() ->
     #{observation := #{choices := [First|_]=Choices,proposal := First,better := Better}}=View,
     ?assertEqual([B,A,C],[P || #{to := P} <- Choices]),
     ?assertEqual([B,A,C,D],Better).
+
+public_labels_test() ->
+    {ok,Labels}=swarm_device_api:command(sticky_labels,#{}),
+    ?assertEqual(#{recommended => <<"Recommended">>,needs_attention => <<"Needs attention">>},Labels),
+    ?assertError(badarg,swarm_sticky_labels:attach(busy,id(1))),
+    ?assertError(badarg,swarm_sticky_labels:attach(<<"recommended">>,id(1))).
