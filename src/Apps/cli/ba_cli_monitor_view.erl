@@ -361,33 +361,9 @@ failure_history_line(D,Trace,Color) ->
     end.
 short_id(Id) -> safe(binary:part(Id,0,min(12,byte_size(Id)))).
 
-%% The app shows the given name first, then the model and Web label.
-%% The second part of a runtime label may be an unshown hardware hostname.
-device_label(<<>>) -> {"Device",<<>>};
-device_label(Name) ->
-    case binary:split(Name,<<" | ">>,[global]) of
-        [Type,Second|Rest] ->
-            {Given,Model}=case safe(Second) of
-                [16#201C|Chars] when Chars=/=[] ->
-                    case lists:reverse(Chars) of
-                        [16#201D|Reversed] -> {lists:reverse(Reversed),Type};
-                        _ -> {[],Type}
-                    end;
-                _ -> case string:prefix(Second,<<Type/binary," ">>) of
-                    nomatch -> {[],Type};
-                    _ -> {[],Second}
-                end
-            end,
-            Parts=[Second|Rest],
-            Web=[<<"Web">> || lists:member(<<"Web">>,Parts)],
-            Last=lists:last(Parts),
-            Instance=case byte_size(Last)>=6 andalso byte_size(Last)=<16 andalso swarm_hex:valid(Last,byte_size(Last)) of
-                true -> Last;
-                false -> <<>>
-            end,
-            {lists:join(" ",[safe(P) || P <- [Given,Model]++Web,P=/=[]]),Instance};
-        _ -> {safe(Name),<<>>}
-    end.
+%% swarm_device_label:human/1 is the one place this is parsed (AGENTS.md:
+%% no Device knows the whole Session, but every Device agrees on this).
+device_label(Name) -> swarm_device_label:human(Name).
 terminal_color() ->
     os:getenv("NO_COLOR")=:=false andalso os:getenv("TERM")=/="dumb" andalso
         case terminal_columns() of {ok,_} -> true;_ -> false end.

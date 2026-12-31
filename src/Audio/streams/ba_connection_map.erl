@@ -77,6 +77,11 @@ mark_late(Levels,Speakers) ->
         false -> Levels
     end.
 
+%% A name already run through this is idempotent: it has no " | " left to split.
+human_name(Name) when is_binary(Name) ->
+    {Clean,_Instance}=swarm_device_label:human(Name),unicode:characters_to_binary(Clean);
+human_name(Name) -> Name.
+
 start_collect(Idle,Max) -> start_collect(Idle,Max,infinity).
 start_collect(Idle,Max,Limit) ->
     {ok,Ref}=swarm:request(swarm:current(),monitor_graph,#{idle_ms => Idle,timeout_ms => Max,until => Limit}),Ref.
@@ -90,11 +95,14 @@ finish_collect(Ref) ->
 with_presence(#{devices := Devices,neighbour_graph := #{nodes := Neighbours}=NeighbourGraph,
                 stream_graph := #{nodes := Streams}=StreamGraph}=Graph,PresentNames,Known) ->
     %% Older reports may lack a label. Never start discovery to fill one in.
-    Names=maps:map(fun(Id,Row) -> maps:get(<<"device_name">>,Row,maps:get(Id,PresentNames,Id)) end,Devices),
+    %% The same human/1 the monitor uses, so a Device reads the same name
+    %% there and here -- never the raw label, whose hex end is identity.
+    Names=maps:map(fun(Id,Row) -> human_name(maps:get(<<"device_name">>,Row,maps:get(Id,PresentNames,Id))) end,Devices),
     Present=maps:keys(PresentNames),
     Reported=maps:keys(Devices),
     Missing=lists:usort(Present++Known++Neighbours++Streams)--Reported,
-    Graph#{names => maps:merge(PresentNames,Names),coverage => #{reported => length(Reported),missing => Missing,silent => silent(Missing)},
+    Graph#{names => maps:map(fun(_,Name) -> human_name(Name) end,maps:merge(PresentNames,Names)),
+      coverage => #{reported => length(Reported),missing => Missing,silent => silent(Missing)},
       neighbour_graph := NeighbourGraph#{nodes := lists:usort(Neighbours++Present)},
       stream_graph := StreamGraph#{nodes := lists:usort(Streams++Present)}}.
 

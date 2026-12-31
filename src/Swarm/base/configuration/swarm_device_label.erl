@@ -1,6 +1,6 @@
 %% Display metadata only: never used for identity, routing or admission.
 -module(swarm_device_label).
--export([own/0,local/1,format/3,name/0,os_name/0,display/1]).
+-export([own/0,local/1,format/3,name/0,os_name/0,display/1,human/1]).
 -ifdef(TEST).
 -export([family_type/1]).
 -endif.
@@ -66,6 +66,41 @@ desktop_name() ->
             [] -> Host;Name -> Name end;
         {win32,_} -> os:getenv("COMPUTERNAME",Host);
         _ -> Host
+    end.
+
+%% The one person-facing form of a Device's label (own/0 or local/1):
+%% Given name if there is one, else the type and model, the Web marker if
+%% present -- the hex instance at the end is identity, not a name, so every
+%% place that shows a name to a person calls this instead of the raw label.
+human(<<>>) -> {"Device",<<>>};
+human(Name) ->
+    case binary:split(Name,<<" | ">>,[global]) of
+        [Type,Second|Rest] ->
+            {Given,Model}=case clean(Second) of
+                [16#201C|Chars] when Chars=/=[] ->
+                    case lists:reverse(Chars) of
+                        [16#201D|Reversed] -> {lists:reverse(Reversed),Type};
+                        _ -> {[],Type}
+                    end;
+                _ -> case string:prefix(Second,<<Type/binary," ">>) of
+                    nomatch -> {[],Type};
+                    _ -> {[],Second}
+                end
+            end,
+            Parts=[Second|Rest],
+            Web=[<<"Web">> || lists:member(<<"Web">>,Parts)],
+            Last=lists:last(Parts),
+            Instance=case byte_size(Last)>=6 andalso byte_size(Last)=<16 andalso swarm_hex:valid(Last,byte_size(Last)) of
+                true -> Last;
+                false -> <<>>
+            end,
+            {lists:join(" ",[clean(P) || P <- [Given,Model]++Web,P=/=[]]),Instance};
+        _ -> {clean(Name),<<>>}
+    end.
+clean(Text) ->
+    case unicode:characters_to_list(Text) of
+        Chars when is_list(Chars) -> [case C>=32 andalso not (C>=127 andalso C<160) of true -> C;false -> $? end || C <- Chars];
+        _ -> "?"
     end.
 
 %% Human-readable type and OS name; the signing key remains the identity.
