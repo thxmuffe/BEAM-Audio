@@ -9,7 +9,7 @@ audio_ack_test() ->
                  device_api:request(R)).
 
 readiness_needs_real_work_and_fresh_progress_test() ->
-    Base=#{session => #{state => authorized},consent => #{speaker => true,microphone => false,broadcast => true},
+    Base=#{session => #{state => authorized},consent => #{speaker => true,microphone => false,broadcast => true,inspect => true},
         clock => #{state => synchronized,offset_policy => #{ready => true}},
         handler => #{audio => #{broadcast => #{state => starting}}},audio => #{}},
     ?assertNot(maps:get(ready,ba_audio_api:readiness(Base))),

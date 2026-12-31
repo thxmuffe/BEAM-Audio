@@ -237,7 +237,7 @@ readiness(S) ->
       failures => Failures}.
 
 flowing(#{ready := true,consent := Consent,progress := Progress,receiving := Receiving},Previous) ->
-    Enabled=[K || {K,true} <- maps:to_list(Consent)],
+    Enabled=[K || K <- maps:keys(Progress),maps:get(K,Consent,false)],
     Enabled=/=[] andalso lists:all(fun(K) ->
         (K=/=speaker orelse Receiving) andalso
         maps:get(K,Progress,0)>maps:get(atom_to_binary(K),Previous,maps:get(K,Previous,0))
