@@ -91,8 +91,8 @@ their own sections. Keep changes reviewable one step at a time.
    separately. Retain the current per-author trees as control. Evaluate
    GossipSub and iroh-gossip, then audit audience, retention and greeting costs.
 6. **Distributed services.** Verify [bounded level pages](PROGRESS.md#recent-samples-and-bounded-level-pages) across updated Devices.
-   Negotiate proxy collection, bounded assignments,
-   coverage and summaries. Reuse group snapshots for spatial selection and
+   [Distributed reporting](#distributed-reporting-deferred) is deferred.
+   Reuse group snapshots for spatial selection and
    calibration without giving a proxy additional rights. Report collection has a
    [single-collector sample](REPORTING.md) on the existing Watch.
    [500 silent Devices](PROGRESS.md#500-silent-devices-on-loopback-2026-12-31)
@@ -325,17 +325,25 @@ experimental spare exchange. A fuller HyParView policy remains open.
 Resume 5d–g with Iroh, broadcast comparison and topic costs, changing one
 component at a time. Keep the existing implementation as control.
 
-Design a negotiated collection protocol for one or more temporary proxies.
-Divide a request into bounded assignments, return summaries and coverage first,
-and fetch details on demand. Preserve consent, deadlines and duplicate handling.
+## Distributed reporting (deferred)
 
-Try a BitTorrent-style report snapshot. Proxies collect disjoint subsets and
-publish small manifests of immutable, hashed pieces for one round. Merge coverage
-by Device ID, show missing Devices and reassign unfinished work when a proxy
-leaves. Fetch selected pieces from authorised holders before expiry. Measure
-collector traffic and peak memory as well as total work. Downloading every piece
-at one collector still costs the full report. Compare against direct reports
-before deciding whether to reuse a file transfer protocol.
+Keep the current collector. When revisiting proxies, start with the existing
+`ba_delay_watch` and `swarm_fold` mechanisms. No Device should need a Session
+roster or a centrally assigned list of peers.
+
+1. Explore a generic Swarm interface where applications define how to combine
+   observations. A gossiped Watch supplies a return path. Willing neighbours
+   combine fresh replies on the way back, subject to consent and capacity.
+2. Separate observation from inspection. Send bounded playback and health
+   summaries plus a small sample of problems. Keep detailed histories on the
+   originating Devices for authorised reads. Delay distributions could also
+   support majority-focused automatic response time.
+3. Treat counts as estimates. Check duplicate contributions, changing paths,
+   expiry and overload without waiting for absent replies or flooding.
+4. Compare with the current collector at 54, 500 and 1,000 Devices. Measure
+   coverage, freshness, collector and total traffic, memory and playback impact.
+5. Explore sampled graph nodes and edges. Consider a separate BitTorrent-style
+   snapshot of short-lived, immutable pieces only if summaries prove insufficient.
 
 ## Before the next scale test
 
