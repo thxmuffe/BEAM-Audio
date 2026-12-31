@@ -208,7 +208,7 @@ table_header({name_only,Width},Color) -> paint("90",fit("Device",Width),Color);
 table_header(#{widths := [Name,Status,Id,Mic,Speaker,Air],gap := Space,speaker := SpeakerLabel,delay := Delay,knobs := Knobs},Color) ->
     Columns=[pad("Device",Name),pad("Status",Status),pad("ID",Id),pad("Mic",Mic),pad(SpeakerLabel,Speaker)]
         ++[pad(Text,W) || {Text,W} <- [{"Vol",5},{"Output",7}],Knobs],
-    Last=case Delay>=5 of true -> [pad("On air",Air),Space,"Delay"];false -> fit("On air",Air) end,
+    Last=case Delay>=5 of true -> [pad("On air",Air),Space,"Needs"];false -> fit("On air",Air) end,
     paint("90",lists:join(Space,Columns++[Last]),Color).
 
 device_values(Name,_,_,_,_,Color,{name_only,Width}) ->
@@ -247,7 +247,6 @@ volume_text(_) -> "-".
 output_text(#{<<"muted">> := 1}) -> "muted";
 output_text(#{<<"peak_db">> := Peak,<<"volume_cdb">> := Gain}=Meter) when is_number(Peak),is_number(Gain) ->
     meter_text("",Meter#{<<"peak_db">> := max(-96,Peak+Gain/100)},7);
-output_text(#{<<"volume_pct">> := _}) -> "unknown";
 output_text(_) -> "-".
 
 %% Keep the last reading visible while the report is still retained. A tilde
@@ -306,6 +305,8 @@ meter_text(Status,#{<<"peak_db">> := Peak,<<"meter_age_ms">> := Age},Width)
         false ->
             case text_width(Level)=<Width of true -> Level;false -> Status end
     end;
+%% Sound with no fresh level is a missing reading, shown as every other one is.
+meter_text(Status,_,_) when Status=:="playing";Status=:="live" -> "-";
 meter_text(Status,_,_) -> Status.
 on_air(Entry) ->
     case maps:get(<<"state">>,Entry,<<"unknown">>) of
