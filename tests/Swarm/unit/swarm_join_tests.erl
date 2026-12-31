@@ -72,6 +72,7 @@ session_test_() ->
       fun bridge_json_protocol/0,
       fun owner_name_in_connection/0,fun creating_remote_control_marks_the_session/0,
       fun remote_control_authorizes_only_in_a_remote_control_session/0,
+      fun remote_control_joins_the_new_session_and_leaves_the_old/0,
       fun crash_notice_does_not_block_supervision/0,fun chat_restarts_alone/0,fun lanes_restart_alone/0]] end}.
 
 %% Commands run in the Device's first Session tab, as the app's do.
@@ -121,6 +122,35 @@ remote_control_authorizes_only_in_a_remote_control_session() ->
     create(<<"Ordinary">>),
     ?assertEqual(false,swarm_remote_control:authorized()),
     end_session().
+
+%% A remote join: the Device ends up only in the remote control Session and
+%% the new one, never still in the audio Session it held before.
+remote_control_joins_the_new_session_and_leaves_the_old() ->
+    #{<<"error">> := null,session_id := Control}=swarm_sessions:request(#{<<"method">> => <<"create_session">>,
+        <<"name">> => <<"Remote Controlled by Paavo">>,<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>],
+        <<"remote_control">> => true}),
+    #{session_id := Blank}=swarm_sessions:request(#{<<"method">> => <<"new_session">>}),
+    #{<<"error">> := null,session_id := Old}=swarm_sessions:request(#{<<"method">> => <<"create_session">>,
+        <<"name">> => <<"Old audio Session">>,<<"receptions">> => [<<"ws://127.0.0.1:4001/reception">>],
+        <<"session">> => Blank}),
+    put(swarm_session_scope,Control),
+    ?assertEqual([Control,Old],lists:sort(swarm_remote_control:held_sessions())),
+    NewLink=swarm_invitation:link(#{<<"authority">> => binary:copy(<<"9">>,64),<<"nonce">> => binary:copy(<<"8">>,32),
+                                   <<"secret">> => binary:copy(<<"7">>,32),<<"receptions">> => [<<"ws://127.0.0.1:4002/reception">>]}),
+    Target=swarm_remote_control:target(NewLink),
+    Author=maps:get(id,swarm_session:status()),
+    swarm_remote_control:gossip_event({delivered,#{author => Author,topic => <<"remote_join">>,value => #{<<"value">> => NewLink}}}),
+    await_held(Control,[Control,Target],100),
+    %% Back to the one blank tab every other test in this fixture starts from.
+    #{<<"error">> := null}=swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Target}),
+    #{<<"error">> := null}=swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Control}).
+await_held(_,_,0) -> error(not_left);
+await_held(Scope,Want,N) ->
+    put(swarm_session_scope,Scope),
+    case lists:sort(swarm_remote_control:held_sessions())=:=lists:sort(Want) of
+        true -> ok;
+        false -> timer:sleep(10),await_held(Scope,Want,N-1)
+    end.
 
 owner_name_in_connection() ->
     Join=swarm_session_scope:ref(swarm_join),Original=sys:get_state(Join),
