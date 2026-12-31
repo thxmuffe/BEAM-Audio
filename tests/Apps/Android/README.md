@@ -43,7 +43,7 @@ and is never logged or saved.
 
 - `AudioEngine.kt` starts the [native audio engine](../../../docs/AUDIO_ENGINE.md) for apps
   that build it (`-DBA_AUDIO_ENGINE=ON`, after
-  `prepare-engine-deps.py --platform Android-arm64` and `Android-x86_64`). This host does not.
+  `prepare-engine-deps.py --platform Android-arm64`, `Android-arm32` and `Android-x86_64`). This host does not.
 
 ## Checked on 2026-12-24
 

@@ -24,6 +24,7 @@ def android(abi):
 PLATFORMS = {
     "Linux": [],
     "Android-arm64": android("arm64-v8a"),
+    "Android-arm32": android("armeabi-v7a"),
     "Android-x86_64": android("x86_64"),
     "macOS": ["-DCMAKE_OSX_DEPLOYMENT_TARGET=14.2"],
     "iOS": ["-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_SYSROOT=iphoneos", "-DCMAKE_OSX_ARCHITECTURES=arm64",
@@ -34,7 +35,10 @@ PLATFORMS = {
                 "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"],
 }
 # The app bundle carries no DWARF: iOS and Android crash traces use the system symbol lookup.
-PLATFORM_OPTIONS = {"cpptrace": {"Android-arm64": ["-DCPPTRACE_GET_SYMBOLS_WITH_LIBDL=ON"],
+PLATFORM_OPTIONS = {# The NDK's legacy toolchain reports no API level, so FLAC takes it for older than 24 and breaks fseeko.
+                    "flac": {"Android-arm32": ["-DANDROID_USE_LEGACY_TOOLCHAIN_FILE=OFF"]},
+                    "cpptrace": {"Android-arm64": ["-DCPPTRACE_GET_SYMBOLS_WITH_LIBDL=ON"],
+                                 "Android-arm32": ["-DCPPTRACE_GET_SYMBOLS_WITH_LIBDL=ON"],
                                  "Android-x86_64": ["-DCPPTRACE_GET_SYMBOLS_WITH_LIBDL=ON"],
                                  "iOS": ["-DCPPTRACE_GET_SYMBOLS_WITH_LIBDL=ON"],
                                  "iOS-sim": ["-DCPPTRACE_GET_SYMBOLS_WITH_LIBDL=ON"]}}

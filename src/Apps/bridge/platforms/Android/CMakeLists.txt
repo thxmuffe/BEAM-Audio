@@ -5,6 +5,8 @@ project(ba_beam C CXX)
 
 if(ANDROID_ABI STREQUAL "arm64-v8a")
   set(target arm64)
+elseif(ANDROID_ABI STREQUAL "armeabi-v7a")
+  set(target arm32)
 elseif(ANDROID_ABI STREQUAL "x86_64")
   set(target x86_64)
 else()

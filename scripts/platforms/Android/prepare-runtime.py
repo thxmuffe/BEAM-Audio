@@ -8,6 +8,7 @@ import urllib.request
 
 ARCHIVES = {
     'arm64': ('otp-android-d199a49a.tar.gz', '4c6a6be625c08a6d062ebe97ced61a28d7fdd935fac890e40c593aab81f4489b'),
+    'arm32': ('otp-android-arm32-d199a49a.tar.gz', '1d0137f691956e2fbda9692e1fcdf53117846b1e9882ba53626999ebccaedebe'),
     'x86_64': ('otp-android-x86_64-d199a49a.tar.gz', 'e7edc7779601cecfcdfeb005e11ff6ded0c6d98d934d5f38c0ef0aa5c8cbd016'),
 }
 parser = argparse.ArgumentParser()
