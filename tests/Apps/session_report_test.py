@@ -319,7 +319,7 @@ class PlaybackEvidenceTest(unittest.TestCase):
         self.assertEqual(self.evidence(status="missing_frames")["at_range_end"]["state"], "playback_fault")
 
     def test_stale_or_failed_refresh_retains_historical_measurements(self):
-        for options, reason in [({"end": 5000}, "stale_level_data"),
+        for options, reason in [({"end": 20000}, "stale_level_data"),
                                 ({"errors": {"streams": "timed out"}}, "latest_read_failed")]:
             result = self.evidence(**options)
             self.assertEqual(result["at_range_end"]["state"], "unknown")

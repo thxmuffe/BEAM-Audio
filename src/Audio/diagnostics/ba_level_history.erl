@@ -1,9 +1,10 @@
 %% One private rolling table per Session observer. No polling or network traffic.
 -module(ba_level_history).
--export([new/0,new/1,append/4,page/3,validate/3]).
--define(LIMIT,96000).
-%% At most this many a second, so an hour's worth is never cut short.
--define(PER_HOUR,4*3600).
+-export([new/0,new/1,append/4,page/3,validate/3,worst/2]).
+%% One row every ten seconds: the observer keeps the worst of what it reads meanwhile.
+-define(LIMIT,2400).
+%% At most this many an hour, so an hour's worth is never cut short.
+-define(PER_HOUR,360).
 %% Leave room for three meters per sample in a bounded private read.
 -define(PAGE,48).
 %% This Device's own delay and the Response time in force, beside its meters,
@@ -18,10 +19,27 @@
 
 new() -> new(undefined).
 %% Hours: how far back to remember (the level_history_hours setting). Memory
-%% follows it, about 4.5 MB an hour. Never more than ?LIMIT, the default.
+%% follows it, about 0.1 MB an hour. Never more than ?LIMIT, the default.
 new(Hours) ->
     Limit=case is_number(Hours) andalso Hours>0 of true -> min(?LIMIT,ceil(Hours*?PER_HOUR));false -> ?LIMIT end,
     {ets:new(?MODULE,[private,ordered_set,compressed]),0,0,swarm_hex:random(8),[],Limit}.
+
+%% Two readings as one. Numbers keep the larger: the loudest peak, the longest
+%% delay and queue. Signed errors keep the larger either way. Words keep the newest.
+worst(Old,New) -> worst(Old,New,false).
+worst(Old,New,Signed) when is_map(Old),is_map(New) ->
+    maps:fold(fun(K,V,M) ->
+        case M of
+            #{K := Was} -> M#{K := worst(Was,V,Signed orelse K=:=sync)};
+            _ -> M#{K => V}
+        end
+    end,Old,New);
+worst(Old,New,true) when is_number(Old),is_number(New) ->
+    case abs(New)>abs(Old) of true -> New;false -> Old end;
+worst(Old,New,false) when is_number(Old),is_number(New) -> max(Old,New);
+worst({A,B},{C,D},Signed) -> {worst(A,C,Signed),worst(B,D,Signed)};
+worst(Old,undefined,_) -> Old;
+worst(_,New,_) -> New.
 
 append({T,Last,Dropped,Id,Outputs0,Limit},Now,Levels,Timing) ->
     At=max(Last+1,Now),

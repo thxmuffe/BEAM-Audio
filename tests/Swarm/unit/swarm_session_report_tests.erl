@@ -21,7 +21,7 @@ playback_test() ->
 levels_test() ->
     Rows=[{At,#{<<"speaker_peak_db">> => Db,<<"volume_pct">> => null},#{<<"chat">> => 0,<<"stream">> => Q}} ||
         {At,Db,Q} <- [{1000,-30.0,0},{2000,-10.0,5},{3000,-20.04,5},{9000,-20.0,1}]],
-    ?assertEqual(#{<<"measured_pct">> => 45.0,<<"values">> => #{<<"speaker_peak_db">> => [-30.0,-20.0,-10.0]},
+    ?assertEqual(#{<<"measured_pct">> => 80.0,<<"values">> => #{<<"speaker_peak_db">> => [-30.0,-20.0,-10.0]},
                    <<"queues">> => #{<<"chat">> => 0,<<"stream">> => #{<<"max">> => 5,<<"at_ms">> => 2000}}},
                  ba_device_summary:levels(Rows,0,10000)).
 

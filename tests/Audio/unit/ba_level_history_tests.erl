@@ -54,14 +54,14 @@ outputs_test() ->
     ?assertException(error,_,ba_level_history:validate(P#{<<"outputs">> := [Bare#{<<"name">> := 1}]},3,4)).
 
 rolling_test() ->
-    H=lists:foldl(fun(N,A) -> ba_level_history:append(A,N,#{},#{}) end,ba_level_history:new(),lists:seq(1,96001)),
+    H=lists:foldl(fun(N,A) -> ba_level_history:append(A,N,#{},#{}) end,ba_level_history:new(),lists:seq(1,2401)),
     ?assertMatch(#{<<"dropped">> := 1,<<"oldest_ms">> := 2,<<"samples">> := [#{<<"levels">> := #{}}]},
         ba_level_history:page(H,0,2)).
 
-%% A quarter of an hour is 3600 readings; a longer time or nonsense keeps the full limit.
+%% A quarter of an hour is 90 rows; a longer time or nonsense keeps the full limit.
 hours_test() ->
     Dropped=fun(Hours) ->
-        H=lists:foldl(fun(N,A) -> ba_level_history:append(A,N,#{},#{}) end,ba_level_history:new(Hours),lists:seq(1,3601)),
+        H=lists:foldl(fun(N,A) -> ba_level_history:append(A,N,#{},#{}) end,ba_level_history:new(Hours),lists:seq(1,91)),
         maps:get(<<"dropped">>,ba_level_history:page(H,0,2)) end,
     ?assertEqual([1,0,0,0],[Dropped(H) || H <- [0.25,1000,0,"1"]]).
 
@@ -81,3 +81,10 @@ cli_test() ->
     Args=ba_cli_grammar:normalize(["inspect","levels","--deviceid","ABCD","--from-ms","10","--to-ms","20"]),
     ?assertMatch({ok,#{deviceid := "ABCD",from_ms := 10,to_ms := 20},_,_},
                  argparse:parse(Args,ba_cli:spec("."),#{progname => "beamaudio"})).
+
+%% A row stands for several readings: the worst of them.
+the_worst_reading_is_kept_test() ->
+    A={#{speaker => #{peak_db => -40.0}},#{delay_ms => 80,sync => #{sync_error_ms => -9.0},queues => #{chat => 2}}},
+    B={#{speaker => #{peak_db => -96.0}},#{delay_ms => 60,sync => #{sync_error_ms => 3.0},queues => #{chat => 5}}},
+    ?assertEqual({#{speaker => #{peak_db => -40.0}},#{delay_ms => 80,sync => #{sync_error_ms => -9.0},queues => #{chat => 5}}},
+                 ba_level_history:worst(A,B)).

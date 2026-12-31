@@ -1235,7 +1235,8 @@ and `truncated` describe retention and whether rollover cut into a requested
 page. Missing earlier history before startup cannot be reconstructed.
 
 Each Session observer keeps its last 96,000 native replies in memory only.
-Normal sampling is about 2–4 Hz while the engine responds. No audio samples, periodic uploads or disk writes. Each row gives the Device's
+The engine is read four times a second and the history keeps one row every ten
+seconds, holding the worst of those readings, while it responds. No audio samples, periodic uploads or disk writes. Each row gives the Device's
 UTC observation time and available speaker, broadcast and microphone meters.
 `timing` holds the Device's own
 `delay_ms`, the mean playback delay it last measured (absent when not fresh),

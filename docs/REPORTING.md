@@ -56,6 +56,9 @@ Not yet settled:
   records as promises, suits reports that change every few seconds. Plain sends
   between the three may be simpler.
 
+While all is well a Device need only say OK. Levels and other detail are for
+knowing more about one that may not be (owner, 2026-12-31).
+
 ## A slice, not the whole
 
 No asker can take everything, so the notice says **what** it wants and **how much**

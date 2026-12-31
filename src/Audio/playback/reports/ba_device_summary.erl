@@ -10,7 +10,7 @@
 -define(WORST,10).
 -define(MAX_BYTES,16384).
 %% Readings further apart than this have a gap between them, as in the report.
--define(GAP_MS,2500).
+-define(GAP_MS,12500).
 %% Faulty playback closer than this, of any stream, is one fault.
 -define(EPISODE_MS,5000).
 %% A playback row covers up to a minute from the time it is listed under.

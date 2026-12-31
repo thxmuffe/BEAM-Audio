@@ -131,7 +131,7 @@ GRAPHS = {"joins": "join_graph", "streams": "decision_graph"}
 
 # Match the meter's display floor. Quiet signals above it are still signals.
 SILENCE_DB = -96
-EVIDENCE_MAX_AGE_MS = 2500
+EVIDENCE_MAX_AGE_MS = 12500
 
 
 def playback_evidence(levels, decisions, end, errors):

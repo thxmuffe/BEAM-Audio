@@ -1,5 +1,13 @@
 # Current implementation and validation
 
+## Level history keeps one row in ten seconds — 2026-12-31
+
+Levels were 73% of a 21-Device report, at four rows a second. A row now stands
+for ten seconds and keeps the loudest peak, longest delay and longest queues
+(owner's choice). Short silences no longer show in levels; dropouts are still
+recorded as stream events, which are unchanged. Unit tests only; needs a new
+build on every Device.
+
 ## A press listens, then settles — 2026-12-31
 
 After a new Automatic choice or parameter the writer listens for 5 to 20 s and

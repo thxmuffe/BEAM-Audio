@@ -5,6 +5,7 @@
 -module(ba_audio_observer).
 -behaviour(gen_server).
 -export([start_link/0,level_history/2]).
+-define(ROW_MS,9750). %% readings come every 250 ms: the fortieth closes a row
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 
@@ -50,14 +51,28 @@ handle_info(Message,#{level_request := {Request,Timer,Engine}}=S) ->
                 Engine ->
                     {Load,Counters}=ba_machine_load:row(maps:get(machine,Reply,undefined),maps:get(load,Next,#{})),
                     {Sync,Seen}=sync(maps:get(sync_seen,Next,{none,none})),
-                    H=ba_level_history:append(maps:get(history,Next),erlang:system_time(millisecond),Levels,
-                        (ba_response_time:own_timing())#{queues => queues(),machine => Load,sync => Sync}),
-                    {noreply,Next#{history := H,load => Counters,sync_seen => Seen,level_snapshot => {Engine,Levels,now_ms()}}};
+                    Timing=(ba_response_time:own_timing())#{queues => queues(),machine => Load,sync => Sync},
+                    {noreply,record(Levels,Timing,Next#{load => Counters,sync_seen => Seen,level_snapshot => {Engine,Levels,now_ms()}})};
                 _ -> {noreply,maps:remove(level_snapshot,Next)}
             end;
         _ -> {noreply,finish_levels(Timer,S)}
     end;
 handle_info(_,S) -> {noreply,S}.
+
+%% The history gets one row every ten seconds, holding the worst of the readings in it.
+record(Levels,Timing,#{history := History}=S) ->
+    Now=now_ms(),
+    {Since,Kept}=case S of
+        #{pending := {From,Old}} -> {From,ba_level_history:worst(Old,{Levels,Timing})};
+        _ -> {Now,{Levels,Timing}}
+    end,
+    case Now-Since>=?ROW_MS of
+        true ->
+            {RowLevels,RowTiming}=Kept,
+            H=ba_level_history:append(History,erlang:system_time(millisecond),RowLevels,RowTiming),
+            maps:remove(pending,S#{history := H});
+        false -> S#{pending => {Since,Kept}}
+    end.
 
 %% The gossip lanes, and the Session process that works for two of them
 %% (Device and Session): its queue is not a lane's.
