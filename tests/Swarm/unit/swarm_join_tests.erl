@@ -293,3 +293,23 @@ await_restored(Id,Attempts) ->
         #{session_id := Id,session := #{state := authorized,session := Id}} -> ok;
         _ -> timer:sleep(10),await_restored(Id,Attempts-1)
     end.
+
+%% A remote control invitation is refused unless the Device allows it
+%% (AVOIN plan, 2026-12-31); an ordinary invitation is never affected.
+remote_control_invitation_needs_the_setting_test() ->
+    Old=application:get_env(ba_device,allow_remote_control),
+    I=#{<<"authority">> => binary:copy(<<"A">>,64),<<"nonce">> => binary:copy(<<"B">>,32),
+        <<"secret">> => binary:copy(<<"C">>,32),<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>]},
+    Ordinary=swarm_invitation:link(I),Controlled=swarm_invitation:link(I#{<<"remote_control">> => true}),
+    Config=fun(Link) -> #{mode => join,invitation => Link} end,
+    try
+        application:unset_env(ba_device,allow_remote_control),
+        ?assertEqual(false,swarm_join:remote_control_refused(Config(Ordinary))),
+        ?assertEqual(true,swarm_join:remote_control_refused(Config(Controlled))),
+        application:set_env(ba_device,allow_remote_control,always),
+        ?assertEqual(false,swarm_join:remote_control_refused(Config(Controlled))),
+        application:set_env(ba_device,allow_remote_control,no),
+        ?assertEqual(true,swarm_join:remote_control_refused(Config(Controlled)))
+    after
+        case Old of {ok,V} -> application:set_env(ba_device,allow_remote_control,V);undefined -> application:unset_env(ba_device,allow_remote_control) end
+    end.

@@ -17,7 +17,10 @@ short_link_test() ->
     ?assert(byte_size(Link) =< 104),
     {Link,B}=swarm_invitation:parse_invitation(Link),
     ?assertEqual(maps:merge(I,#{<<"v">>=>1,<<"type">>=><<"invitation">>,<<"name">>=><<"Session">>,
-        <<"session">>=>swarm_invitation:session_id(A,Nonce)}),B),
+        <<"remote_control">>=>false,<<"session">>=>swarm_invitation:session_id(A,Nonce)}),B),
+    %% Marked remote control: the bit travels in the link itself.
+    {_,B3}=swarm_invitation:parse_invitation(swarm_invitation:link(I#{<<"remote_control">>=>true})),
+    ?assertEqual(true,maps:get(<<"remote_control">>,B3)),
     %% A non-default Reception travels in the link.
     {_,B2}=swarm_invitation:parse_invitation(swarm_invitation:link(I#{<<"receptions">>:=[?URL]})),
     ?assertEqual([?URL],maps:get(<<"receptions">>,B2)),

@@ -47,6 +47,8 @@
                            {swarm_graph_lane, none, [swarm_graph_gossip]},
                            {ba_playback_lane, none, [ba_playback_control]}]},
            {default_reception_url, <<"wss://beamaudio.onrender.com/reception">>},
+           %% always or no: whether this Device accepts a remote control invitation at all.
+           {allow_remote_control, no},
            {direct_stun_urls, [<<"stun:stun.l.google.com:19302">>]}]},
     {licenses, ["Apache-2.0"]}
 ]}.

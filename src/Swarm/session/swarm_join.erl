@@ -6,6 +6,9 @@
 -export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,ended/1,consent_token/1,set_consent/2,revoke/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([disconnect/1,forget_session/1,forget_local/1,published/0]).
+-ifdef(TEST).
+-export([remote_control_refused/1]).
+-endif.
 start_link() -> gen_server:start_link(swarm_session_scope:registration(?SERVER),?MODULE,[],[]).
 %% A scoped Session's ID is derived from this Device's key and the scope's nonce.
 create(Name,Receptions,Nonce) ->
@@ -97,9 +100,10 @@ on_call(status,_,S) ->
 on_call(connection,_,S) -> {reply,connection_view(S),S};
 on_call({start,Input},_,#{state := idle}=S) ->
     Config=Input,
-    case valid(Config) of
-        false -> {reply,{error,invalid_session_config},S};
-        true ->
+    case {valid(Config),remote_control_refused(Config)} of
+        {false,_} -> {reply,{error,invalid_session_config},S};
+        {true,true} -> {reply,{error,remote_control_refused},S};
+        {true,false} ->
             swarm_join_history:started(maps:get(mode,Config)),
             Saved=description(Config),
             ok=swarm_device_store:save(session_connection,Saved),
@@ -276,4 +280,14 @@ valid(#{mode := join,invitation := Link}=Config) ->
         lists:member(maps:get(reception,Config,hd(URLs)),URLs)
     catch _:_ -> false end;
 valid(_) -> false.
+
+%% A remote control invitation (AVOIN plan, 2026-12-31) is only accepted when
+%% this Device's own setting says so; a headless deployment sets it, a link
+%% sent to someone's phone otherwise cannot take it over.
+remote_control_refused(#{mode := join,invitation := Link}) ->
+    case swarm_invitation:parse_invitation(Link) of
+        {_,#{<<"remote_control">> := true}} -> swarm_settings:app(allow_remote_control,no)=/=always;
+        _ -> false
+    end;
+remote_control_refused(_) -> false.
 format_status(Status) -> maps:map(fun(state,S) -> maps:with([state],S);(log,_) -> [];(_,_) -> redacted end,Status).
