@@ -59,6 +59,27 @@ Not yet settled:
 While all is well a Device need only say OK. Levels and other detail are for
 knowing more about one that may not be (owner, 2026-12-31).
 
+## Each Device sets its own pace
+
+Owner's direction, 2026-12-31. Design only; nothing built.
+
+A Device that knows of nothing wrong assumes all is well, and measures, records
+and reports as little as it can. No fixed rate applies to everyone.
+
+| State | It records and reports | Entered when |
+|---|---|---|
+| Quiet | Errors and changes; an OK when asked | By default, and after a spell with no trouble |
+| Closer look | Levels and timing too | It sees a fault itself, or a neighbour raises a flag |
+
+A flag is a neighbour saying "something seems wrong with you, look closer", for
+example a listener whose audio from that Device goes missing. It is a request,
+not a command: the Device decides what to do. A flag expires, is rate limited,
+and only a neighbour can raise it.
+
+Open: what counts as trouble; how long a closer look lasts; and how much to keep
+for the moments before the first fault, which a quiet Device would otherwise not
+have. A small short-lived buffer in memory would cover it.
+
 ## A slice, not the whole
 
 No asker can take everything, so the notice says **what** it wants and **how much**
