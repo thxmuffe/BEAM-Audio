@@ -1,5 +1,13 @@
 # Current implementation and validation
 
+## Independent report indicators
+
+The HTML report separates recent playback, health and diagnostic availability.
+One live sample showed 40 of 54 discovered Devices with continuous playback
+evidence, including 39 with failed level reads. Verified classification on live
+data and focused cases. No collector, JSON schema or protocol changes.
+The cause of unavailable level reads remains open.
+
 ## Remote control consent (2026-12-31)
 
 A remote control invitation is accepted when the Device takes settings changes

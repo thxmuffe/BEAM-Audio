@@ -1317,6 +1317,14 @@ beamaudio report --ui          # keep collecting; reload the page for newer read
 beamaudio report --summary --last 5m --deviceid ABCD
 ```
 
+The Devices table separates playback, health and diagnostics. Playback uses
+the last minute of native windows. Continuous requires packets in a continuous
+window with no recorded interruption in that minute. It does not imply a
+full minute of coverage or audible output. Health flags recent interruptions,
+starvation and runtime stalls. OK means recent reads show no known trouble.
+Diagnostics summarizes the latest join, stream and level history reads.
+Missing levels leave meter values unknown without erasing playback evidence.
+
 Collects joining, stream decisions and levels from every known Device in the
 Session through one running local Device, then writes a self-contained HTML
 page and its JSON data in temporary storage (use `--out DIR` to keep it). Without `--devicename` it uses

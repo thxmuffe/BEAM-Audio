@@ -32,7 +32,7 @@ th{background:var(--card);color:var(--soft);font-weight:500}td.n,th.n{text-align
 <div class="kpis" id="kpis"></div>
 <section class="card"><h2>Timeline</h2><p class="soft">Drag to zoom. All rows share one clock, as reported by each Device in UTC.</p><div class="legend" id="legend"></div><div id="time"></div></section>
 <section class="card"><h2>Curves</h2><p class="soft">One chart per measurement, on the same time axis as above. Network traffic is BEAM Audio's own, without IP overhead. On iPhones the engine and the runtime are one process, so both show the whole app's processor use. A line breaks where data is missing. Hover a curve to highlight its device. Use the device selector to isolate it.</p><div id="curves"></div></section>
-<details open class="card"><summary>Devices</summary><p class="soft">Joining and counters are not limited to the zoom. Neighbours are out of the target, or of all the other Devices when they are fewer. Counters cover the streams still open at collection, each since it began. Levels are from the last ten seconds of the report's range. Output is the signal after the volume knob, not measured loudness: speakers differ.</p><table id="devices"></table></details>
+<details open class="card"><summary>Devices</summary><p class="soft">Playback and health use the last minute of the report. Continuous means packets played in a measured interval with no recorded interruption in that minute. OK means no recent trouble reported. Diagnostics covers the latest history reads. Joining and counters are not limited to the zoom. Neighbours are out of the target, or of all the other Devices when they are fewer. Counters cover the streams still open at collection, each since it began. Levels are from the last ten seconds of the report's range. Output is the signal after the volume knob, not measured loudness: speakers differ.</p><table id="devices"></table></details>
 <details class="card"><summary>Neighbours</summary><p class="soft">Who each Device is directly connected to, at the latest graph. The graph comes through one Device, so a part of the Session cut off from it is not here at all.</p><table id="links"></table></details>
 <details class="card"><summary>Gossip by kind</summary><p class="soft">Totals of the Devices in the latest graph, each since it started. Sent counts every copy. Relay is messages for one Device passed on by others; repair is comparing and filling in what is missing. A dash means not counted for that kind.</p><table id="gossip"></table></details>
 <details open class="card"><summary>Outputs</summary><p class="soft">What each Device plays through, and what its system says it does to the sound. Only Windows tells about effects. An amplifier or effect inside the speaker itself is never visible here.</p><table id="outputs"></table></details>
@@ -74,6 +74,24 @@ const covered=(d,a,b)=>{let t=0,end=a;d.windows.forEach(p=>{if(p.status=='unknow
 function table(id,head,rows,empty){const t=$(id);t.replaceChildren();const h=el('tr');head.forEach(x=>h.append(el('th',x.replace('#',''),x[0]=='#'?'n':'')));t.append(h);
  rows.forEach(r=>{const tr=el('tr');r.forEach((x,i)=>{const td=el('td',x,head[i][0]=='#'?'n':'');td.dataset.label=head[i].replace('#','');tr.append(td)});t.append(tr)});
  if(!rows.length){const tr=el('tr'),c=el('td',empty);c.colSpan=head.length;tr.append(c);t.append(tr)}}
+// A failed meter read cannot undo a native playback observation.
+function deviceStatus(d,end){
+ const since=end-60000;
+ const recent=d.windows.filter(p=>p.to_ms>since&&p.from_ms<=end);
+ const interrupted=recent.some(p=>p.status&&p.status!=='unknown'&&p.status!=='continuous');
+ const continuous=recent.some(p=>p.status==='continuous'&&p.packets>0);
+ const playback=interrupted?'Interrupted':continuous?'Continuous':'Unknown';
+ const trouble=interrupted||d.decisions.some(o=>o.at_ms>since&&o.at_ms<=end&&
+  (o.action==='runtime_stall'||o.action==='starved'));
+ const reads=d.reads||{};
+ const fresh=k=>!d.errors[k]&&reads[k]?.succeeded_at_ms>since;
+ const health=trouble?'Needs attention':fresh('streams')&&(continuous||fresh('levels'))?'OK':'Unknown';
+ const kinds=['joins','streams','levels'];
+ const complete=kinds.every(k=>reads[k]?.succeeded_at_ms&&!d.errors[k]&&!reads[k].collection?.backfill_pending);
+ const diagnostics=complete?'Available':kinds.some(k=>reads[k]?.succeeded_at_ms)?'Partial':'Unavailable';
+ return [playback,health,diagnostics];
+}
+D.devices.forEach(d=>d.status=deviceStatus(d,D.to));
 function coverage(){
  const kinds=[['joins','Joining'],['streams','Decisions'],['levels','Levels']];
  const failed=D.devices.filter(d=>Object.keys(d.errors).length),lost=D.devices.filter(d=>d.rolled.length),absent=D.devices.filter(d=>!d.now);
@@ -81,6 +99,8 @@ function coverage(){
  const newest=D.devices.reduce((last,d)=>Math.max(last,d.levels.at(-1)?.[0]||0),0);
  const fresh=D.devices.filter(d=>D.to-d.levels.at(-1)?.[0]<=GAP).length;
  const v=[`${D.devices.length-none.length} of ${D.devices.length} discovered Devices supplied status or history. Session total unknown.`,failed.length?`⚠ ${failed.length} with failed or pending reads.`:'No latest read failed. This does not establish full Session coverage.'];
+ const count=state=>D.devices.filter(d=>d.status[0]===state).length;
+ v.push(`Last minute of playback · ${count('Continuous')} continuous · ${count('Interrupted')} interrupted · ${count('Unknown')} unknown.`);
  v.push(`${fresh} devices with fresh levels at range end.`);
  if(newest&&D.to-newest>GAP)v.push(`Last level sample ${((D.to-newest)/1000).toFixed(1)} s before range end. Playback after this is unknown from levels alone.`);
  if(D.coverage){v.push(`Graph received ${D.coverage.graph_received_at_ms?time(D.coverage.graph_received_at_ms,1):'at unknown time'}.`);if(D.coverage.graph_error)v.push(`⚠ Graph refresh failed: ${D.coverage.graph_error}. Status may be stale.`)}
@@ -93,10 +113,10 @@ function coverage(){
  if(discontinuous.length)v.push(`⚠ History continuity warnings on ${discontinuous.length} devices. See the coverage table and exported JSON for boundaries.`);
  const old=D.devices.filter(d=>!d.always);
  if(old.length)v.push(`⚠ Playback is not measured continuously on ${old.length} devices: an older build, or nothing was received.`);$('verdict').textContent=v.join(' ');
- table('coverage',['Device','Current status','Playback evidence at range end',...kinds.map(x=>x[1]),'History continuity','Last successful history read','Level data covers','Playback evidence'],D.devices.map(d=>{
+ table('coverage',['Device','Current status','Meter evidence at range end',...kinds.map(x=>x[1]),'History continuity','Last successful history read','Level data covers','Playback evidence'],D.devices.map(d=>{
   let c=0;d.levels.forEach((r,i)=>{if(i)c+=Math.min(GAP,r[0]-d.levels[i-1][0])});
   const evidence=d.playback_evidence?.at_range_end;
-  return[d.short,d.now?'✓ received':'✗ missing',evidence?`${evidence.state.replace(/_/g,' ')} (${evidence.reason.replace(/_/g,' ')})`:'unknown',...kinds.map(([k])=>(d.errors[k]?'✗ '+d.errors[k]:d.reads?.[k]?.collection?.backfill_pending?'Partial · collecting':d.reads?.[k]?.succeeded_at_ms?'✓ received':'unknown')+(d.rolled.includes(k)?', older data lost':'')),
+  return[d.short,d.now?'✓ received':'✗ missing',evidence&&evidence.state!=='ok'?`${evidence.state.replace(/_/g,' ')} (${evidence.reason.replace(/_/g,' ')})`:'unknown',...kinds.map(([k])=>(d.errors[k]?'✗ '+d.errors[k]:d.reads?.[k]?.collection?.backfill_pending?'Partial · collecting':d.reads?.[k]?.succeeded_at_ms?'✓ received':'unknown')+(d.rolled.includes(k)?', older data lost':'')),
    Object.entries(d.continuity||{}).map(([k,c])=>`${k}: ${c.issues.length?c.issues.map(i=>i.reason.replace(/_/g,' ')).join(', '):'no discontinuity detected'}${c.issues_omitted?` (${c.issues_omitted} further notices omitted)`:''}`).join(' · ')||'unknown',
    Object.entries(d.reads||{}).map(([k,r])=>`${k}: ${r.succeeded_at_ms?time(r.succeeded_at_ms,1):'never'}`).join(' · ')||'unknown',
    d.levels.length?`${Math.round(100*c/(D.to-D.from))}% of range, from ${time(d.levels[0][0])}`:'none',`${Math.round(100*covered(d,D.from,D.to)/(D.to-D.from))}% of range`]}));
@@ -251,13 +271,11 @@ function log(){const r=$('routine').checked,rows=shown().flatMap(d=>d.decisions.
  table('log',['Time','Device','Action','Reason','Values','Playback'],rows.map(([d,o])=>{const p=o.playback||{};return[time(o.at_ms,1),d.short,o.action.replace(/_/g,' '),o.reason.replace(/_/g,' '),explain(o),(p.status||'unknown').replace(/_/g,' ')+(p.missing_frames?`: ${num(p.missing_frames)} in ${p.duration_ms} ms`:'')]}),'No matching decisions in this range. Check the coverage table for failed reads.')}
 // The loudest signal and output of the last ten seconds of the range, and the volume knob at its end.
 function latest(d){const r=d.levels.filter(r=>r[0]>D.to-10000&&r[1]!=null),top=k=>{const v=r.map(x=>x[k]).filter(x=>x!=null);return v.length?db(Math.max(...v)):'unknown'},z=r[r.length-1];
- const cells=[top(1),z&&z[9]!=null?z[9]+'%':'unknown',top(10)];
- /* A Device that is OK records no levels: nothing is missing. */
- return d.playback_evidence?.at_range_end.state=='ok'?cells.map(c=>c=='unknown'?'OK':c):cells}
-function devices(){table('devices',['Device','#First neighbour','#Half of target','#Neighbours now','#Signal peak','#Volume','#Output peak','#Missing frames','#Late packets','#Timing jumps','#Longest run'],shown().map(d=>{
+ return [top(1),z&&z[9]!=null?z[9]+'%':'unknown',top(10)]}
+function devices(){table('devices',['Device','Playback','Health','Diagnostics','#First neighbour','#Half of target','#Neighbours now','#Signal peak','#Volume','#Output peak','#Missing frames','#Late packets','#Timing jumps','#Longest run'],shown().map(d=>{
  const l=d.joins[d.joins.length-1],f=l&&d.joins.find(o=>o.count>0&&o.attempt==l.attempt&&o.seq<=l.seq),s=d.now&&d.now.speakers,sum=k=>s&&s.length?num(s.reduce((a,x)=>a+(x[k]||0),0)):'unknown';
  const known=f&&d.joins.some(o=>o.attempt==l.attempt&&o.count==0&&o.at_ms<=f.at_ms);
- return[d.short,known?secs(f.elapsed_ms):'unknown',l?secs(l.half_ms):'unknown',d.now?`${d.now.neighbours} of ${l?Math.min(l.target,D.devices.length-1):'?'}`:'unknown',...latest(d),sum('missing_frames'),sum('late'),sum('jumps'),s&&s.length?secs(Math.max(...s.map(x=>x.longest_run_ms||0))):'unknown']}))}
+ return[d.short,...d.status,known?secs(f.elapsed_ms):'unknown',l?secs(l.half_ms):'unknown',d.now?`${d.now.neighbours} of ${l?Math.min(l.target,D.devices.length-1):'?'}`:'unknown',...latest(d),sum('missing_frames'),sum('late'),sum('jumps'),s&&s.length?secs(Math.max(...s.map(x=>x.longest_run_ms||0))):'unknown']}))}
 function outputs(){const rows=[];shown().forEach(d=>{const o=d.outputs||[];if(!o.length)rows.push([d.short,'','unknown','unknown','unknown','unknown']);
  o.forEach((x,i)=>{if((o[i+1]?o[i+1].at_ms:Infinity)<=from||x.at_ms>to)return;rows.push([d.short,time(x.at_ms),x.name,x.kind,x.enhancements==null?'unknown':x.enhancements?'allowed':'off',x.effects?x.effects.join(', ')||'none':'unknown'])})});
  table('outputs',['Device','Since','Output','Kind','Enhancements','Effects on'],rows)}
