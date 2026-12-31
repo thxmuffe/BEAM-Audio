@@ -289,6 +289,8 @@ plus the Response time.
   Afterwards Automatic and Safe listeners report only a target above the current budget
   or a mean delay strictly below 15% of it. Similar reports refresh after
   six seconds. The existing packet count and summed delay carry both cases.
+- The formula below and the report thresholds above are the product's, in its
+  response policy. A Device without one reports every changed delay.
 - The slowest fresh listener mean `d` gives a target of `d + margin`, with
   `margin = 300 × ln(1 + d/200) × P/100` ms. Automatic has one
   parameter, -4 (fastest) to 4 (safest), and `P = 100 × 2^parameter`. The floor

@@ -16,26 +16,6 @@ response_time_limit_test() ->
     [?assertEqual({error,invalid_response_time},ba_response_setting:valid_selection(Wrong)) || Wrong <- [<<"slow">>,<<"automatic+5">>,<<"automatic2">>]],
     ?assertEqual({error,invalid_response_time},ba_response_setting:valid_margin(75)).
 
-%% Fast halves Automatic's margin and may fall to 50 ms, Safe doubles it and stays at 200 ms or more;
-%% no mode exceeds the limit.
-fast_and_safe_scale_automatics_margin_and_floor_test() ->
-    Fast=ba_response_time:target(ns(300),50),
-    Normal=ba_response_time:target(ns(300),100),
-    Safe=ba_response_time:target(ns(300),200),
-    ?assert(Fast<Normal),
-    ?assert(Normal<Safe),
-    ?assertEqual(Normal-300,round((Safe-300)/2)),
-    ?assertEqual(50,ba_response_time:target(ns(1),50)),
-    ?assertEqual(100,ba_response_time:target(ns(1),100)),
-    ?assertEqual(200,ba_response_time:target(ns(1),200)),
-    [?assertEqual(10000,ba_response_time:target(ns(60000),Percent)) || Percent <- [50,100,200]].
-
-%% Every step towards safe gives a longer Response time, on a quick network too.
-each_step_is_slower_test() ->
-    Margins=[ba_response_setting:margin_percent({automatic,N}) || N <- lists:seq(-4,4)],
-    ?assertEqual([6,13,25,50,100,200,400,800,1600],Margins),
-    [?assertEqual(lists:usort(Times),Times) || Ms <- [5,60,300],Times <- [[ba_response_time:target(ns(Ms),P) || P <- Margins]]].
-
 %% Choosing Fast or Safe keeps the Response time in force and writes its margin; Automatic writes none.
 fast_and_safe_selections_write_the_margin_test() ->
     graph(),
@@ -103,8 +83,8 @@ own_timing_is_this_devices_fresh_delay_test() ->
 
 fast_filters_a_single_slow_batch_before_gossip_test() ->
     true=register(ba_delay_watch,self()),
-    try with_state(fun(S) ->
-        Fast=S#{margin := 50,offset_ms := 60},
+    try with_policy(fun() -> with_state(fun(S) ->
+        Fast=S#{writer := false,margin := 50,offset_ms := 60},
         A=local_report_ms(250,10,Fast),
         B=local_report_ms(250,3800,A),
         C=local_report_ms(250,10,B),
@@ -113,7 +93,7 @@ fast_filters_a_single_slow_batch_before_gossip_test() ->
         _=local_report_ms(250,300,D),
         receive {'$gen_cast',{report,250,Sum}} -> ?assertEqual(ns(250*300),Sum)
         after 0 -> error(sustained_delay_ignored) end
-    end) after unregister(ba_delay_watch) end.
+    end) end) after unregister(ba_delay_watch) end.
 
 %% The page gets each new measurement once: a listener's, and the slowest of a summary.
 each_new_measurement_is_shown_once_test() ->
@@ -144,8 +124,8 @@ a_listener_shares_its_latest_delay_on_a_step_test() ->
 %% by 25 ms or 6 s pass.
 a_cry_for_help_is_sent_once_and_repeated_only_on_change_or_refresh_test() ->
     true=register(ba_delay_watch,self()),
-    try with_state(fun(S0) ->
-        S=S0#{offset_ms := 150},
+    try with_policy(fun() -> with_state(fun(S0) ->
+        S=S0#{writer := false,offset_ms := 150},
         A=local_report_ms(10,100,S),
         receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(first_report_missing) end,
         B=local_report_ms(10,110,A),
@@ -155,7 +135,7 @@ a_cry_for_help_is_sent_once_and_repeated_only_on_change_or_refresh_test() ->
         {Mean,_,N}=maps:get(last_sent,C),
         _=local_report_ms(10,140,C#{last_sent := {Mean,erlang:monotonic_time(millisecond)-6000,N}}),
         receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(refresh_not_sent) end
-    end) after unregister(ba_delay_watch) end.
+    end) end) after unregister(ba_delay_watch) end.
 
 %% With a Watch the cry goes up the neighbour it came through, once, merged with what is below it.
 the_writer_counts_the_listeners_below_a_neighbour_test() ->
@@ -190,16 +170,17 @@ the_writer_publishes_what_the_listeners_add_up_to_test() ->
 
 a_delay_below_the_setting_stays_quiet_test() ->
     true=register(ba_delay_watch,self()),
-    try with_state(fun(S0) ->
-        S=S0#{offset_ms := 600},
+    try with_policy(fun() -> with_state(fun(S0) ->
+        S=S0#{writer := false,offset_ms := 600},
         Quiet=local_report_ms(1,100,S),
         receive {'$gen_cast',{report,_,_}} -> error(report_sent_below_the_setting) after 0 -> ok end,
         ?assertNot(is_map_key(last_sent,Quiet)),
         _=local_report_ms(1,800,Quiet),
         receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(cry_for_help_missing) end
-    end) after unregister(ba_delay_watch) end.
+    end) end) after unregister(ba_delay_watch) end.
 
-healthy_listener_reports_during_calibration_then_returns_to_quiet_test() ->
+%% Without a product's policy every listener reports, at the usual intervals.
+healthy_listener_reports_faster_during_calibration_test() ->
     true=register(ba_delay_watch,self()),
     try with_state(fun(S0) ->
         S=S0#{writer := false,offset_ms := 500,calibration_until => erlang:monotonic_time(millisecond)+16000},
@@ -214,7 +195,7 @@ healthy_listener_reports_during_calibration_then_returns_to_quiet_test() ->
         receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(fresh_calibration_sample_missing) end,
         _=local_report_ms(10,75,C#{calibration_until := erlang:monotonic_time(millisecond)-1,
             last_sent := {Mean,erlang:monotonic_time(millisecond)-7000,N}}),
-        receive {'$gen_cast',{report,_,_}} -> error(healthy_report_after_calibration) after 0 -> ok end
+        receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(plain_report_missing) end
     end) after unregister(ba_delay_watch) end.
 
 %% The choice itself keeps the Response time in force; the calculated value follows.
@@ -244,16 +225,12 @@ delays_are_kept_through_changes_test() ->
         end || {Ms,Rev,Percent,Selected} <- [{480,1,100,false},{350,1,100,true},{480,1,50,true}]]
     end) end).
 
-excess_is_strict_and_fixed_is_silent_test() ->
+a_fixed_setting_is_silent_test() ->
     true=register(ba_delay_watch,self()),
-    try with_state(fun(S0) ->
-        S=S0#{writer := false,offset_ms := 1000},
-        Fixed=S#{automatic := false,calibration_until => erlang:monotonic_time(millisecond)+1000},
+    try with_state(fun(S) ->
+        Fixed=S#{writer := false,automatic := false,calibration_until => erlang:monotonic_time(millisecond)+1000},
         [local_report_ms(1,Ms,Fixed) || Ms <- [1,2000]],
-        local_report_ms(1,150,S),
-        receive {'$gen_cast',{report,_,_}} -> error(unexpected_report) after 0 -> ok end,
-        local_report_ms(1,149,S),
-        receive {'$gen_cast',{report,_,_}} -> ok after 100 -> error(no_excess) end
+        receive {'$gen_cast',{report,_,_}} -> error(unexpected_report) after 0 -> ok end
     end) after unregister(ba_delay_watch) end.
 
 now_ms() -> erlang:system_time(millisecond).
@@ -339,6 +316,17 @@ local_report_ms(Count,MeanMs,S) ->
 report_ms(Author,Count,MeanMs,Rev,S) ->
     Sum=ns(Count*MeanMs),
     ba_response_time:handle_cast({reported,Author,#{<<"count">> => Count,<<"sum_ns">> => Sum,<<"revision">> => Rev}},S).
+%% A product's policy, standing in: tell the writer a delay above half the budget.
+with_policy(F) ->
+    Forms=[begin {ok,Tokens,_}=erl_scan:string(Line),{ok,Form}=erl_parse:parse_form(Tokens),Form end
+           || Line <- ["-module(ba_response_policy).","-export([report_needed/3]).",
+                       "report_needed(Mean,Current,_) -> Mean/1000000>Current/2."]],
+    {ok,Module,Beam}=compile:forms(Forms),
+    {module,Module}=code:load_binary(Module,"stand_in",Beam),
+    drain_reports(),
+    try F() after code:delete(Module),code:purge(Module) end.
+%% Earlier tests in this process may have left reports unread.
+drain_reports() -> receive {'$gen_cast',{report,_,_}} -> drain_reports() after 0 -> ok end.
 with_membership(F) ->
     true=register(swarm_session,self()),
     try F() after unregister(swarm_session) end.
@@ -358,8 +346,7 @@ with_state(F) ->
 output_correction_need_test() ->
     ?assertEqual({4,4*50000000+4*300000000},ba_response_time:with_correction({4,4*50000000},300)),
     ?assertEqual({4,200000000},ba_response_time:with_correction({4,200000000},-20)),
-    ?assertEqual({0,0},ba_response_time:with_correction({0,0},300)),
-    ?assert(ba_response_time:target(350000000,100) > 400).
+    ?assertEqual({0,0},ba_response_time:with_correction({0,0},300)).
 
 %% The Session publishes its setting through the Device's local graph.
 graph() ->

@@ -18,7 +18,7 @@
 -define(TICK_MS,1000).
 -define(DELAYS_MS,10000).
 -ifdef(TEST).
--export([report/2,target/2,publish_delays/1,with_correction/2]).
+-export([report/2,publish_delays/1,with_correction/2]).
 -endif.
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -define(IMIN_MS,250).
@@ -34,8 +34,6 @@
 %% delays have to arrive, and how long the value then follows them both ways.
 -define(GATHER_MS,250).
 -define(KNOWN_MS,160000).
--define(EXCESS,0.15).
--define(DECREASE_LIMIT,0.70).
 %% How long timings stay out after this Device's network changes or its audio
 %% reconnects; late packets from the switch would otherwise raise the setting.
 -define(SETTLE_MS,10000).
@@ -337,21 +335,18 @@ sample(Batch,S) -> publish_batch(Batch,S).
 publish_batch({Count,Sum},S) ->
     Rev=max(now_utc(),maps:get(report_revision,S)+1),
     Mean=Sum/Count,Now=now_ms(),
-    Target=target(Mean,maps:get(margin,S,100)),
-    Current=effective_offset(S),
-    Help=Target>Current,
-    %% While Fast can decrease, refresh healthy listeners too. Otherwise
-    %% only the quickest listeners would be heard when the timer expires.
-    RefreshNeeded=case maps:get(margin,S,100) of
-        M when M<100 -> M<Current*?DECREASE_LIMIT;
-        _ -> Mean/1000000 < Current*?EXCESS
+    %% An application's policy says which delays its writer needs to hear.
+    %% Without one, every listener reports.
+    Needed=case ba_response_setting:controller() of
+        undefined -> true;
+        Module -> Module:report_needed(Mean,effective_offset(S),maps:get(margin,S,100))
     end,
     Calibrating=case maps:get(calibration_until,S,undefined) of
         Until when is_integer(Until) -> Now<Until;
         _ -> false
     end,
     Refresh=case Calibrating of true -> ?CALIBRATION_REFRESH_MS;false -> ?REPORT_REFRESH_MS end,
-    Send=maps:get(automatic,S) andalso (Help orelse RefreshNeeded orelse Calibrating) andalso case maps:get(last_sent,S,undefined) of
+    Send=maps:get(automatic,S) andalso (Needed orelse Calibrating) andalso case maps:get(last_sent,S,undefined) of
         undefined -> true;
         {Previous,At,_} -> abs(Mean-Previous)>=?REPORT_CHANGE_NS orelse Now-At>=Refresh
     end,
@@ -408,8 +403,8 @@ update_policy(Event,#{writer := true,automatic := true,ready := true,observation
         Module ->
             Now=now_utc(),
             Estimate=case maps:get(following,S,undefined) of
-                now -> known(S);
-                _ -> estimate(S)
+                now -> known(Module,S);
+                _ -> estimate(Module,?FRESH_MS,S)
             end,
             Keys=[requested,warming,following,analysis],
             Input=(maps:with([offset_ms,margin|Keys],S))#{estimate => Estimate,
@@ -438,22 +433,13 @@ cancel_analysis(#{analysis := {_,Timer,_}}=S) ->
     S#{analysis := undefined}.
 
 %% The fresh delays, or the last ones heard when nobody has reported since.
-known(S) ->
-    case estimate(S) of undefined -> estimate(?KNOWN_MS,S);Fresh -> Fresh end.
-estimate(S) -> estimate(?FRESH_MS,S).
-estimate(Window,#{observations := Observations}=S) ->
+known(Module,S) ->
+    case estimate(Module,?FRESH_MS,S) of undefined -> estimate(Module,?KNOWN_MS,S);Fresh -> Fresh end.
+estimate(Module,Window,#{observations := Observations}=S) ->
     case swarm_observations:slowest(Observations,now_utc()-Window) of
         undefined -> undefined;
-        {Mean,Latest} -> {target(Mean,maps:get(margin,S,100)),Latest,Mean/1000000}
+        {Mean,Latest} -> {Module:target(Mean,maps:get(margin,S,100)),Latest,Mean/1000000}
     end.
-
-%% The Response time a mean delay (ns) needs.
-%% Percent scales the safety margin and is also the lowest setting in ms: Fast
-%% (50) may go down to 50 ms, Safe (200) not below 200 ms.
-target(Mean,Percent) ->
-    Delay=Mean/1000000,
-    Margin=300*math:log(1+Delay/200)*Percent/100,
-    min(ba_response_setting:max_ms(),max(Percent,round(Delay+Margin))).
 
 effective_offset(#{requested := undefined,offset_ms := Offset}) -> Offset;
 effective_offset(#{requested := Offset}) -> Offset.
