@@ -2,6 +2,9 @@
 
 Design only, 2026-12-31. Nothing here is built.
 
+**No Device knows the whole Session** ([design](DESIGN.md)). Reporting must not
+need a list of its Devices, ask all of them who they are, or keep one row for each.
+
 The question to answer with 500 Devices: **how is everyone doing?** Problems
 matter; long curves of good values do not. Audio never depends on any of this. No
 new overlay, and no change to gossip, neighbour selection, Session state or
@@ -48,31 +51,53 @@ Not yet settled:
 
 - Who collects: Devices that offer to, or ones the asker names.
 - Whether a Device answering three Watches can choose one, without sending to all.
-- How long a collector keeps a silent Device's last report.
+- How long a collector keeps a Device's last report.
 - Whether group delivery, which repairs through one member at a time and keeps
   records as promises, suits reports that change every few seconds. Plain sends
   between the three may be simpler.
 
+## A slice, not the whole
+
+No asker can take everything, so the notice says **what** it wants and **how much**
+it can take, such as "problems and a sample of healthy Devices, 20 reports a
+second".
+
+- A Device with problems answers first. A healthy one answers by chance, with the
+  odds the notice states.
+- A collector lowers the odds when too much arrives and raises them when too
+  little does. It never needs to know how many Devices there are.
+- The result is labelled as a sample: an estimate of how many Devices there are
+  and what share has trouble, plus the details that fit. A Device that was not
+  heard is unknown, never healthy and never "missing".
+- When very many have problems, those are sampled too: how common a problem is
+  shows, not every Device that has it.
+
+Later, many collectors could each summarise a slice for one reader. Not designed.
+
 ## Rules
 
-- **A Device that does not report is missing, never healthy.** Collectors compare
-  reports with the Devices they know, and say that this list is partial.
 - **Consent.** A Device reports to a Watch only as its Inspect setting allows.
   Collectors see and copy what it sends, so choosing them needs the same care as
   choosing who may inspect. This is open.
-- **Load, estimated.** 500 Devices every 5 s is 100 reports a second, about a third
-  to each collector, and every collector ends up holding all of them. At 500 bytes
-  that is some 50 kB/s. Measure it.
+- **Load.** Set by the stated budget, not by the Session's size. The budget and the
+  odds' adjustment need measuring.
+
+## Against the rule today
+
+The "who is there?" question (`swarm:ask(devices, ...)`, every Device answers) is
+behind `beamaudio list`, the device list and the report summary. The full graph
+and `report --ui` collect every Device too. They are not to be built on.
 
 ## Steps
 
-1. The problem report and the slower, worst-value sampling, to one asker over the
-   existing Watch.
-2. Measure at 500 Devices: coverage, traffic, and the effect on playback.
+1. The problem report, the stated budget and the slower, worst-value sampling, to
+   one asker over the existing Watch.
+2. Measure at 500 Devices: how close the estimate is, traffic, and the effect on
+   playback.
 3. Only then, three collectors and their copies.
 
 Stop and hold reporting if it needs changes to gossip, neighbour selection,
-Session state or audio, or cannot hear from nearly all Devices within a minute.
+Session state or audio, or cannot give a useful slice within a minute.
 
 ## Tried before
 
