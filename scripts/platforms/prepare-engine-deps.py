@@ -18,7 +18,7 @@ DOWNLOADS = BASE / "downloads"
 def android(abi):
     ndk = Path(os.environ.get("ANDROID_HOME", "")) / "ndk/28.2.13676358"
     return [f"-DCMAKE_TOOLCHAIN_FILE={ndk}/build/cmake/android.toolchain.cmake", f"-DANDROID_ABI={abi}",
-            "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_static"]
+            "-DANDROID_PLATFORM=android-28", "-DANDROID_STL=c++_static"]
 
 
 PLATFORMS = {

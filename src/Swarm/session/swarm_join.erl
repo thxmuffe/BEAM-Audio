@@ -292,7 +292,9 @@ valid(_) -> false.
 %% sent to someone's phone otherwise cannot take it over.
 remote_control_refused(#{mode := join,invitation := Link}) ->
     case swarm_invitation:parse_invitation(Link) of
-        {_,#{<<"remote_control">> := true}} -> swarm_settings:app(allow_remote_control,no)=/=always;
+        %% A headless host says so in its environment; others in their settings.
+        {_,#{<<"remote_control">> := true}} -> swarm_settings:env("BA_ALLOW_REMOTE_CONTROL")=/="always"
+            andalso swarm_settings:app(allow_remote_control,no)=/=always;
         _ -> false
     end;
 remote_control_refused(_) -> false.

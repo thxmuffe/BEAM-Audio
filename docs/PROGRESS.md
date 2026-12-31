@@ -1,5 +1,13 @@
 # Current implementation and validation
 
+## Android 9 and group commands (2026-12-31)
+
+The Android engine libraries are built for Android 9, and a host can accept
+remote control through `BA_ALLOW_REMOTE_CONTROL=always`. Fixed: `group_set`,
+`group_forget` and `group_list` failed through the Device API, so `beamaudio
+group` did not work. A remote `group_join` moved an emulated Android 9 Device;
+`beamaudio group` itself was not run.
+
 ## Public sticky label enum
 
 T-Man recommendations and Audio attention flags share the public
