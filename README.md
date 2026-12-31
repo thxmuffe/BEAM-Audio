@@ -34,6 +34,9 @@ Contributions of tooling, bug fixes and optimizations are welcome. For a specifi
 new feature, consider contributing it here or building your own BEAM Audio
 application: [how to extend BEAM Audio](docs/EXTENDING.md).
 
+Every contributor, human or agent, reads the [design principles](docs/DESIGN.md#2-principles)
+before changing anything, and follows [AGENTS.md](AGENTS.md).
+
 ## Project status and getting started
 
 Automated checks cover Session control and parts of native media scheduling and recovery. Physical speaker alignment, uninterrupted playback and full cross-platform interoperability still need validation. See [current validation](docs/PROGRESS.md).

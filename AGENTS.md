@@ -6,6 +6,17 @@ work without any product built on it. It has building blocks; features that an
 application makes from them, and their commands, belong in that application
 ([extending](docs/EXTENDING.md)).
 
+## Before any change
+
+Read the [design principles](docs/DESIGN.md#2-principles) and make your design
+follow them, before you propose or implement anything. The one most often broken:
+**no Device knows the whole Session.** It knows itself, its neighbours and what
+gossip brings. Nothing may need a full Device list, a reply from everyone or one
+entry kept per Device. Say what you want and how much you can take, and accept a
+part. If existing code does otherwise, do not build on it; say so.
+
+## Working
+
 - **Build:** `./build.sh` ([building](docs/BUILDING.md)). Everything generated
   goes under `builds/`; change sources, never generated files.
 - **Test:** run the unit tests that cover your change, `rebar3 eunit`.
