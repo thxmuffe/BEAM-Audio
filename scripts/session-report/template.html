@@ -251,7 +251,9 @@ function log(){const r=$('routine').checked,rows=shown().flatMap(d=>d.decisions.
  table('log',['Time','Device','Action','Reason','Values','Playback'],rows.map(([d,o])=>{const p=o.playback||{};return[time(o.at_ms,1),d.short,o.action.replace(/_/g,' '),o.reason.replace(/_/g,' '),explain(o),(p.status||'unknown').replace(/_/g,' ')+(p.missing_frames?`: ${num(p.missing_frames)} in ${p.duration_ms} ms`:'')]}),'No matching decisions in this range. Check the coverage table for failed reads.')}
 // The loudest signal and output of the last ten seconds of the range, and the volume knob at its end.
 function latest(d){const r=d.levels.filter(r=>r[0]>D.to-10000&&r[1]!=null),top=k=>{const v=r.map(x=>x[k]).filter(x=>x!=null);return v.length?db(Math.max(...v)):'unknown'},z=r[r.length-1];
- return[top(1),z&&z[9]!=null?z[9]+'%':'unknown',top(10)]}
+ const cells=[top(1),z&&z[9]!=null?z[9]+'%':'unknown',top(10)];
+ /* A Device that is OK records no levels: nothing is missing. */
+ return d.playback_evidence?.at_range_end.state=='ok'?cells.map(c=>c=='unknown'?'OK':c):cells}
 function devices(){table('devices',['Device','#First neighbour','#Half of target','#Neighbours now','#Signal peak','#Volume','#Output peak','#Missing frames','#Late packets','#Timing jumps','#Longest run'],shown().map(d=>{
  const l=d.joins[d.joins.length-1],f=l&&d.joins.find(o=>o.count>0&&o.attempt==l.attempt&&o.seq<=l.seq),s=d.now&&d.now.speakers,sum=k=>s&&s.length?num(s.reduce((a,x)=>a+(x[k]||0),0)):'unknown';
  const known=f&&d.joins.some(o=>o.attempt==l.attempt&&o.count==0&&o.at_ms<=f.at_ms);

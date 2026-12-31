@@ -4,8 +4,8 @@
 
 A Device holds the last minute of levels aside and records for five minutes
 after its own playback fault, stall or slow call, or a neighbour's flag. Reports
-and summaries therefore show no levels for a healthy Device, and their playback
-evidence reads as unknown there. Unit tests only; the flag has not crossed two
+and summaries therefore show no levels for a healthy Device. The report page
+calls one that answered, with no playback fault, OK. Unit tests only; the flag has not crossed two
 running Devices.
 
 ## Level history keeps one row in ten seconds — 2026-12-31

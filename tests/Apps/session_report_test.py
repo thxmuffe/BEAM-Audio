@@ -326,6 +326,13 @@ class PlaybackEvidenceTest(unittest.TestCase):
             self.assertEqual(result["at_range_end"]["reason"], reason)
             self.assertEqual(result["sample_counts"], {"silence_measured": 1})
 
+    def test_an_answering_device_with_no_levels_is_ok(self):
+        state = lambda *a, **k: report.playback_evidence(*a, **k)["at_range_end"]["state"]
+        self.assertEqual(state([], [], 1000, {}, True), "ok")
+        self.assertEqual(state([], [], 1000, {"levels": "timed out"}, True), "unknown")
+        fault = [{"action": "playback", "playback": {"from_ms": 900, "to_ms": 990, "status": "missing_frames"}}]
+        self.assertEqual(state([], fault, 1000, {}, True), "unknown")
+
     def test_empty_data_is_unknown(self):
         self.assertEqual(report.playback_evidence([], [], 1000, {})["at_range_end"]["reason"], "no_level_data")
 

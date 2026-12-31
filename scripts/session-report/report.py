@@ -134,7 +134,7 @@ SILENCE_DB = -96
 EVIDENCE_MAX_AGE_MS = 12500
 
 
-def playback_evidence(levels, decisions, end, errors):
+def playback_evidence(levels, decisions, end, errors, answered=False):
     """Classify sampled signal evidence, never claim that a person heard sound."""
     windows = sorted((o["playback"] for o in decisions if o.get("action") == "playback"),
                      key=lambda p: p["from_ms"])
@@ -170,8 +170,14 @@ def playback_evidence(levels, decisions, end, errors):
         last = {"state": state, "reason": reason, "at_ms": at}
     if last["at_ms"] is not None and end - last["at_ms"] > EVIDENCE_MAX_AGE_MS:
         last = {**last, "state": "unknown", "reason": "stale_level_data"}
-    elif any(kind in errors for kind in ("levels", "streams")):
+    if any(kind in errors for kind in ("levels", "streams")):
         last = {**last, "state": "unknown", "reason": "latest_read_failed"}
+    elif answered and last["reason"] in ("no_level_data", "stale_level_data"):
+        # A Device records levels only around trouble. One that answered, with no
+        # playback fault since its last row, knows of none.
+        since = levels[-1][0] if levels else 0
+        if not any(p["to_ms"] > since and p.get("status") not in ("continuous", "unknown") for p in windows):
+            last = {**last, "state": "ok", "reason": "no_trouble_recorded"}
     return {"at_range_end": last, "sample_counts": states,
             "silence_floor_db": SILENCE_DB, "max_age_ms": EVIDENCE_MAX_AGE_MS}
 
@@ -415,7 +421,8 @@ class Device:
                 "decisions": [o for o in ordered("streams") if max(o["at_ms"], o["playback"].get("to_ms", 0)) >= start],
                 "levels": self.levels[bisect_left(at, start):bisect_right(at, end)],
                 "outputs": [self.outputs[at] for at in sorted(self.outputs)]}
-        view["playback_evidence"] = playback_evidence(view["levels"], view["decisions"], end, self.errors)
+        answered = all(self.reads.get(kind, {}).get("succeeded_at_ms") for kind in ("levels", "streams"))
+        view["playback_evidence"] = playback_evidence(view["levels"], view["decisions"], end, self.errors, answered)
         return view
 
 
