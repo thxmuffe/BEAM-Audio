@@ -45,6 +45,10 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    now reads a little from every Device first, and `report --summary` asks them all
    ([measured](PROGRESS.md#a-summary-answered-by-every-device--2026-12-30) with 100
    local Devices). Neither is measured in a large networked Session.
+   Standalone graph collection no longer discovers names or waits for all
+   referenced neighbours. Next use [self-paced notices](REPORTING.md) to
+   bound replies and collector state. Keep single-Device inspection direct.
+   Review Session-wide `kept:` feedback separately before changing playback.
 3. **Automatic response time fell to 200 ms**, which did not play. A cause is
    [fixed](PROGRESS.md#no-lowering-while-a-listener-is-silent--2026-12-30), unit
    tested only. Check it against a large Session's report.

@@ -1,5 +1,16 @@
 # Current implementation and validation
 
+## Graphs without a roll call
+
+A standalone graph now gossips one notice. Partial, watched and one-shot
+graphs use the names in reports, falling back to IDs. Default collection
+waits up to four seconds for a first reply, then uses its idle interval
+within the original deadline. A fixed window still waits its duration unless
+a row limit is reached. A one-row graph stays local. Explicit CLI checks
+can still compare against a known test population. No sender-side sampling
+yet. Combined Monitor and separate list requests remain. 34 focused tests
+passed. No live Session or large-scale run.
+
 ## Levels are recorded only around trouble — 2026-12-31
 
 A Device holds the last minute of levels aside and records for five minutes

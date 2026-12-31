@@ -29,7 +29,7 @@ silent_components() ->
 -spec commands() -> [device_api:command()].
 commands() -> [
     {connection_graph,window,read,<<"This Device's own neighbour links and streams.">>,[]},
-    {session_connection_graph,window,read,<<"Neighbour links and audio streams of the whole Session.">>,
+    {session_connection_graph,window,read,<<"Neighbour links and audio streams from available reports.">>,
         [{<<"t_max_ms">>,<<"integer">>,optional,<<"Longest wait, up to 120000.">>},
          {<<"max_devices">>,<<"integer">>,optional,<<"Stop once this many Devices answered.">>}]},
     {session_connection_graph_so_far,window,read,<<"What the last Session graph collection has received so far.">>,[]},
@@ -99,6 +99,8 @@ command(session_connection_graph,#{<<"t_max_ms">> := Ms,<<"max_devices">> := Max
         when is_integer(Ms),Ms>0,Ms=<120000,is_integer(Max),Max>0 -> ba_connection_map:session({wait,Ms,Max});
 command(session_connection_graph,#{<<"t_max_ms">> := Ms}) when is_integer(Ms),Ms>0,Ms=<120000 ->
     ba_connection_map:session({wait,Ms});
+command(session_connection_graph,#{<<"max_devices">> := Max}) when is_integer(Max),Max>0 ->
+    ba_connection_map:session({limit,Max});
 command(session_connection_graph,_) -> ba_connection_map:session();
 command(session_connection_graph_so_far,_) -> ba_connection_map:partial();
 %% Each call is both a read of what has arrived and a renewal of the watch for lease_ms more.

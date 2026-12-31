@@ -112,8 +112,13 @@ Later, many collectors could each summarise a slice for one reader. Not designed
 ## Against the rule today
 
 The "who is there?" question (`swarm:ask(devices, ...)`, every Device answers) is
-behind `beamaudio list`, the device list and the report summary. The full graph
-and `report --ui` collect every Device too. They are not to be built on.
+behind `beamaudio list`, the device list and the report summary. The standalone graph now uses
+one notice and labels reports locally. It stops on a time or row budget.
+`max_devices` includes the local Device. One needs no network traffic.
+Larger limits do not bound how many Devices send or how many incomplete
+reports can arrive. The combined Monitor still collects its own list,
+and the graph Watch still holds a row per respondent. Do not build the
+problem report on these collectors.
 
 ## Steps
 

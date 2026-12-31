@@ -785,7 +785,7 @@ The AVOIN launcher runs `avoin monitor`: its Device stops when the
 monitor ends for any reason, also when the console or terminal window is closed.
 Restart the launcher to start it again.
 
-To collect the whole Session's graph once, as JSON, and exit:
+To collect available Session graph reports as JSON and exit:
 
 ```sh
 beamaudio monitor streams                                  # flat JSON stream list, then exit
@@ -800,9 +800,11 @@ beamaudio graph --watch --expect 205 --wait 30s > graph.json
 `receiver` (Device IDs) and `ssrc` (audio stream ID). Only open links are listed;
 backup links are included and duplicate connection attempts are collapsed.
 
-The Device gossips a collect request; every Device answers with its published
-state (its neighbours and direct paths, audio counters and clock) and the
-answers are merged into one graph. Without `--until`, collection waits the
+The Device gossips one graph notice. Reports carry names, neighbours, paths,
+audio counters and clock information. No separate name discovery runs.
+Older reports without names use Device IDs. The graph can include links to
+Devices that did not report. An isolated Device that stays silent may be
+entirely unknown. Without `--until`, collection waits the
 full `--wait` duration (default 10 s, maximum 120 s), then returns what arrived,
 even if coverage is incomplete. A bare number means seconds; `500ms` also works.
 With `--expect`, a one-shot or watched graph still prints the data but exits

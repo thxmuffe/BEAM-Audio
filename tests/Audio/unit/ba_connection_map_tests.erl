@@ -197,6 +197,15 @@ session_graph_includes_devices_that_report_presence_without_connections_test() -
         stream_graph := #{nodes := [<<"a">>,<<"c">>],edges := []}},
         ba_connection_map:with_presence(Graph,Names,[<<"b">>])).
 
+graph_reports_supply_names_without_discovery_test() ->
+    A=(snapshot(<<"a">>,[<<"b">>],[]))#{<<"device_name">> => <<"Mac">>},
+    {ok,Graph}=ba_connection_map:merge([A,snapshot(<<"c">>,[],[])]),
+    ?assertMatch(#{names := #{<<"a">> := <<"Mac">>,<<"c">> := <<"c">>},
+                   coverage := #{reported := 2,missing := [<<"b">>]}},
+                 ba_connection_map:with_presence(Graph,#{},[])),
+    ?assertMatch({reply,{ok,[#{snapshot := A}]},#{}},
+                 swarm_collection:handle_call({collect,monitor_graph,A,100,200,1,make_ref()},self(),#{})).
+
 previous_collection_cannot_supply_a_new_graph_test() ->
     Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Request= <<"new-request">>,
     C=#{kind => monitor_graph,deadline => erlang:monotonic_time(millisecond)+2000,
@@ -234,7 +243,7 @@ fixed_duration_collection_waits_even_when_graph_is_complete_test() ->
         timer => erlang:start_timer(5000,self(),idle),max => Max,limit => infinity,from => {self(),Tag}},
     Block={graph_block,Peer,Request,0,#{<<"data">> => Data,<<"more">> => false,<<"expires_ms">> => 1000}},
     {noreply,#{Request := Updated}=Pending}=swarm_collection:handle_cast(Block,#{Request => Collection}),
-    ?assert(swarm_collection:complete(maps:get(rows,Updated),neighbours)),
+    ?assertEqual(2,map_size(maps:get(rows,Updated))),
     receive {Tag,_} -> error(finished_early) after 0 -> ok end,
     ?assertEqual({noreply,#{}},swarm_collection:handle_info({timeout,Max,{deadline,Request}},Pending)),
     receive {Tag,{ok,Rows}} -> ?assertEqual(2,length(Rows)) after 0 -> error(no_timed_result) end,
@@ -243,7 +252,7 @@ fixed_duration_collection_waits_even_when_graph_is_complete_test() ->
     ?assertEqual({noreply,#{}},swarm_collection:handle_info({timeout,Max,{deadline,Request}},#{Request => Partial})),
     receive {Tag,{ok,[Self]}} -> ok after 0 -> error(no_partial_result) end.
 
-monitor_collection_finishes_once_every_named_neighbour_reported_test() ->
+monitor_collection_finishes_at_explicit_report_limit_test() ->
     Device=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),Request= <<"request">>,
     Attempt=binary:copy(<<"A">>,32),
     Remote=(snapshot(Peer,[Device],[endpoint(<<"provider">>,Device,Attempt,false,1)]))#{<<"relayed">> => []},
@@ -252,9 +261,7 @@ monitor_collection_finishes_once_every_named_neighbour_reported_test() ->
     Collection=#{kind => monitor_graph,deadline => erlang:monotonic_time(millisecond)+60000,
                  expires => 1000,rows => #{Device => #{id => Device,snapshot => snapshot(Device,[Peer],[])}},blocks => #{},
                  idle => 60000,timer => erlang:start_timer(60000,self(),idle),
-                 max => erlang:start_timer(60000,self(),deadline),limit => neighbours,from => {self(),Tag}},
-    %% The requester names Peer, so the graph is not whole until Peer's report arrives.
-    ?assertNot(swarm_collection:complete(maps:get(rows,Collection),neighbours)),
+                 max => erlang:start_timer(60000,self(),deadline),limit => 2,from => {self(),Tag}},
     Block={graph_block,Peer,Request,0,#{<<"data">> => Data,<<"more">> => false,<<"expires_ms">> => 1000}},
     ?assertEqual({noreply,#{}},swarm_collection:handle_cast(Block,#{Request => Collection})),
     receive {Tag,{ok,Rows}} -> ?assertEqual([Device,Peer],lists:sort([Id || #{id := Id} <- Rows]))

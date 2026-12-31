@@ -13,21 +13,12 @@ local() ->
         Error -> Error
     end.
 
-session() -> collect_session(2000,10000,neighbours).
+session() -> session({limit,infinity}).
 
 collect_session(Idle,Max,Limit) ->
     case swarm_join:published() of
         #{session := #{state := authorized}=Status} ->
-            Graph=start_collect(Idle,Max,Limit),
-            {ok,Names}=swarm:request(swarm:current(),devices,#{idle_ms => Idle,timeout_ms => Max,
-                until => case Limit of neighbours -> infinity;_ -> Limit end}),
-            %% Take both answers, also when one failed: nothing stays in the mailbox.
-            case {finish_collect(Graph),swarm:await(Names)} of
-                {{ok,Reported},{ok,Present}} ->
-                    {ok,assemble(Reported,[{swarm:peer_id(P),Name} || {P,#{name := Name}} <- Present],Status)};
-                {{error,_}=Error,_} -> Error;
-                {_,Error} -> Error
-            end;
+            assemble(finish_collect(start_collect(Idle,Max,Limit)),Status);
         _ -> {error,no_authorized_membership}
     end.
 
@@ -36,35 +27,31 @@ collect_session(Idle,Max,Limit) ->
 partial() ->
     case swarm_join:published() of
         #{session := #{state := authorized}=Status} ->
-            #{graph := Rows,devices := Present}=swarm_collection:partial(),
-            case merge([Snap || #{snapshot := Snap} <- Rows]) of
-                {ok,Graph} -> {ok,assemble(Graph,[{Id,Name} || #{id := Id,name := Name} <- Present],Status)};
-                Error -> Error
-            end;
+            Rows=swarm_collection:partial(),
+            assemble(merge([Snap || #{snapshot := Snap} <- Rows]),Status);
         _ -> {error,no_authorized_membership}
     end.
 
 %% The graph the Devices of a Watch (swarm_watch) have reported so far, with this Device's own report;
-%% asking again keeps the Watch going. Names are the caller's to add.
+%% asking again keeps the Watch going.
 watched(Interval,Lease) ->
     case {swarm_join:published(),ba_device_report:snapshot()} of
         {#{session := #{state := authorized}=Status},{ok,#{<<"session">> := Session}=Own}} ->
             Reports=swarm_watch:rows(swarm_watch:ask(Interval,Lease,Session)),
-            case merge([Own|[Report || {_,Report,_} <- Reports]]) of
-                {ok,Graph} -> {ok,assemble(Graph,[],Status)};
-                Error -> Error
-            end;
+            assemble(merge([Own|[Report || {_,Report,_} <- Reports]]),Status);
         _ -> {error,no_authorized_membership}
     end.
 
-assemble(Graph,Present,Status) ->
-    with_local_levels(with_presence(Graph,maps:from_list(Present),maps:get(participants,Status,[])),swarm_authentication:device_id()).
+assemble({ok,Graph},Status) ->
+    Named=with_presence(Graph,#{},maps:get(participants,Status,[])),
+    {ok,with_local_levels(Named,swarm_authentication:device_id())};
+assemble(Error,_) -> Error.
 
+session({limit,Max}) when Max=:=infinity;is_integer(Max),Max>0 -> collect_session(2000,10000,Max);
 %% A caller can request a fixed collection window. Every call starts from
 %% empty collector state; no Session-wide reports are retained between calls.
 session({wait,Ms}) when is_integer(Ms),Ms>0,Ms=<120000 -> collect_session(Ms,Ms,infinity);
-%% A caller with limited room (a UI) also bounds how many Devices may answer: the
-%% request finishes at that many reports and later ones are dropped.
+%% A row limit stops local collection. It does not silence other senders.
 session({wait,Ms,Max}) when is_integer(Ms),Ms>0,Ms=<120000,is_integer(Max),Max>0 -> collect_session(Ms,Ms,Max).
 
 %% Meters come only with collected reports (each Device's own), never gossip.
@@ -90,9 +77,7 @@ mark_late(Levels,Speakers) ->
         false -> Levels
     end.
 
-%% Run the topology request alongside the caller's presence request.
-%% Done when every Device a report names as a neighbour has reported too, else at Max.
-start_collect(Idle,Max) -> start_collect(Idle,Max,neighbours).
+start_collect(Idle,Max) -> start_collect(Idle,Max,infinity).
 start_collect(Idle,Max,Limit) ->
     {ok,Ref}=swarm:request(swarm:current(),monitor_graph,#{idle_ms => Idle,timeout_ms => Max,until => Limit}),Ref.
 
@@ -103,11 +88,13 @@ finish_collect(Ref) ->
     end.
 
 with_presence(#{devices := Devices,neighbour_graph := #{nodes := Neighbours}=NeighbourGraph,
-                stream_graph := #{nodes := Streams}=StreamGraph}=Graph,Names,Known) ->
-    Present=maps:keys(Names),
+                stream_graph := #{nodes := Streams}=StreamGraph}=Graph,PresentNames,Known) ->
+    %% Older reports may lack a label. Never start discovery to fill one in.
+    Names=maps:map(fun(Id,Row) -> maps:get(<<"device_name">>,Row,maps:get(Id,PresentNames,Id)) end,Devices),
+    Present=maps:keys(PresentNames),
     Reported=maps:keys(Devices),
     Missing=lists:usort(Present++Known++Neighbours++Streams)--Reported,
-    Graph#{names => Names,coverage => #{reported => length(Reported),missing => Missing,silent => silent(Missing)},
+    Graph#{names => maps:merge(PresentNames,Names),coverage => #{reported => length(Reported),missing => Missing,silent => silent(Missing)},
       neighbour_graph := NeighbourGraph#{nodes := lists:usort(Neighbours++Present)},
       stream_graph := StreamGraph#{nodes := lists:usort(Streams++Present)}}.
 

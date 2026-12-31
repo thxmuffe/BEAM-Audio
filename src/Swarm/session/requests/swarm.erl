@@ -22,8 +22,7 @@ peer_id({peer,_,Id}) -> Id.
 
 %% A question to one peer or to the whole swarm, answered by {swarm,Ref,Event}
 %% messages to the caller. Options for the swarm: idle_ms and timeout_ms bound the
-%% wait; until ends it early at that many answers, or once every neighbour named
-%% in a graph has answered (neighbours).
+%% wait. The optional until count includes the local answer.
 %%
 %% Swarm: {reply,Peer,Answer} for each Device heard, this one included, when the
 %% collection ends; then {done,ok} or {done,Reason}. Who did not answer is unknown.
@@ -32,7 +31,7 @@ peer_id({peer,_,Id}) -> Id.
 %% Keep the blocking adapter off the caller's mailbox and in the peer's scope.
 -spec request(peer(),read,map()) -> {ok,reference()};
              (swarm(),swarm_collection:kind(),#{idle_ms := pos_integer(),timeout_ms := pos_integer(),
-                                             until => pos_integer() | neighbours | infinity}) -> {ok,reference()}.
+                                             until => pos_integer() | infinity}) -> {ok,reference()}.
 request({peer,{swarm,Device,Scope},Id}=Peer,read,Read) ->
     Owner=self(),Ref=make_ref(),
     spawn(fun() ->

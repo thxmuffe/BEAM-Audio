@@ -3,7 +3,7 @@
 -module(swarm_collection).
 -behaviour(gen_server).
 -export([start_link/0,collect/3,collect/4,partial/0,max_ms/0,request/4,report/4,decode_kind/1,answer/3,valid_request/1,valid_answer/1]).
--export([graph_block/4,valid_graph_block/1,complete/2,complete_report/3]).
+-export([graph_block/4,valid_graph_block/1,complete_report/3]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -export_type([kind/0]).
 -callback answer(monitor | monitor_graph) -> map().
@@ -42,7 +42,7 @@ collect(Kind,Idle,Max,Limit) when is_integer(Idle),Idle>0,is_integer(Max),Max>0,
         try gen_server:call(Server,{collect,Kind,Value,Idle,Max,Limit,Token},Max+2000)
         catch exit:Reason -> gen_server:cast(Server,{cancel,Token}),exit(Reason) end
     end).
-%% What the newest running graph and device collections have heard so far; a
+%% What the newest running graph collection has heard so far; a
 %% collection keeps no state once it has finished.
 partial() -> gen_server:call(swarm_session_scope:ref(?MODULE),partial).
 %% Answer a question everybody got: at a random moment, so that the answers of a
@@ -113,26 +113,26 @@ valid_answer(#{<<"name">> := Name,<<"expires_ms">> := End}=V)
     end.
 
 init([]) -> {ok,#{}}.
+%% The local report alone fills a one-row budget.
+handle_call({collect,monitor_graph,#{<<"device">> := Self}=Value,_,_,1,_},_,S) ->
+    {reply,{ok,[row(Self,Value)]},S};
 handle_call({collect,Kind,Value,Idle,MaxMs,Limit,Token},From,S)
         when Kind=:= devices; Kind=:= monitor; Kind=:= monitor_graph ->
     Id=swarm_hex:random(16),
     Self=swarm_authentication:device_id(),
     Now=erlang:monotonic_time(millisecond),
     Expires=erlang:system_time(millisecond)+MaxMs,
-    %% Graph blocks can arrive in bursts under load; use the full existing
-    %% deadline instead of declaring the graph complete during a quiet gap,
-    %% unless every Device named as a neighbour has reported (complete/2).
-    Wait=case Kind of monitor_graph -> MaxMs;_ -> min(Idle,MaxMs) end,
-    %% In a large Session the first answers can take longer than a short idle
-    %% time (gossip hops); until one arrives, wait up to ?FIRST_MS, not Idle.
-    First=case Kind of monitor_graph -> MaxMs;_ -> min(max(Idle,?FIRST_MS),MaxMs) end,
+    %% Allow time for the first gossip hops. Every report or fragment then
+    %% extends the idle window, never beyond the original deadline.
+    Wait=min(Idle,MaxMs),
+    First=min(max(Idle,?FIRST_MS),MaxMs),
     Timer=erlang:start_timer(First,self(),{idle,Id}),
     Max=erlang:start_timer(MaxMs,self(),{deadline,Id}),
     swarm_gossip:observe(session,<<"collect_request:",Id/binary>>,#{<<"kind">> => atom_to_binary(Kind),<<"expires_ms">> => Expires}),
     {noreply,S#{Id => #{from => From,token => Token,monitor => monitor(process,element(1,From)),kind => Kind,limit => Limit,rows => #{Self => row(Self,Value)},blocks => #{},
                          timer => Timer,max => Max,idle => Wait,deadline => Now+MaxMs,expires => Expires}}};
 handle_call(partial,_,S) ->
-    {reply,#{graph => newest(monitor_graph,S),devices => newest(devices,S)},S};
+    {reply,newest(monitor_graph,S),S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 
 handle_cast({cancel,Token},S) -> {noreply,discard(token,Token,S)};
@@ -186,17 +186,10 @@ complete_report(Blocks,Author,Session) ->
 
 add_row(Id,Author,Row,#{rows := Rows,limit := Limit}=C,S,Now) ->
     Updated=Rows#{Author => Row},
-    case complete(Updated,Limit) of
+    case map_size(Updated)=:=Limit of
         true -> finish(Id,S#{Id := C#{rows := Updated}});
         false -> wait_more(Id,C#{rows := Updated},S,Now)
     end.
-
-%% No Device knows the whole Session; in a connected one, following neighbours
-%% reaches every Device, so the graph is whole once each one named has reported.
-complete(Rows,neighbours) ->
-    lists:all(fun(Id) -> is_map_key(Id,Rows) end,
-              [N || #{snapshot := Snapshot} <- maps:values(Rows),N <- maps:get(<<"neighbours">>,Snapshot,[])]);
-complete(Rows,Limit) -> map_size(Rows)=:=Limit.
 
 wait_more(Id,#{timer := Timer,idle := Idle,deadline := Deadline}=C,S,Now) ->
     erlang:cancel_timer(Timer),

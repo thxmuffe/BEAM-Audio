@@ -876,8 +876,8 @@ timing metadata and bounded results cross into Erlang.
    **The asker keeps one row per Device in a table**, the newest report with its arrival time, which
    anybody reads like the graph (`get/3`), so reading never causes traffic and a UI can read as often as
    it draws. A Device unheard for three intervals shows as stale, not gone; when the Watch lapses the
-   table is cleared. A one-shot waits until every Device a report names as a neighbour has reported, or
-   N (today's `complete/2`), then reads the table. This replaces the graph part of `swarm_collection`
+   table is cleared. A one-shot ends on its time or report budget, without requiring
+   a response from each named neighbour. This replaces the graph part of `swarm_collection`
    (`monitor_graph`, `partial`, graph blocks), `session_connection_graph_so_far` and the UI's repeated
    request. `devices` and `monitor` stay as they are: small, rare, one-shot.
    **Cost (estimates from the sizes above, not measured).** Asking: one record per Device per renewal,
