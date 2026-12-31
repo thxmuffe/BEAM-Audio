@@ -71,6 +71,7 @@ session_test_() ->
       fun forget_and_ban_are_about_other_devices/0,
       fun bridge_json_protocol/0,
       fun owner_name_in_connection/0,fun creating_remote_control_marks_the_session/0,
+      fun remote_control_authorizes_only_in_a_remote_control_session/0,
       fun crash_notice_does_not_block_supervision/0,fun chat_restarts_alone/0,fun lanes_restart_alone/0]] end}.
 
 %% Commands run in the Device's first Session tab, as the app's do.
@@ -106,6 +107,19 @@ creating_remote_control_marks_the_session() ->
     end_session(),
     create(<<"Ordinary">>),
     ?assertEqual(false,maps:get(remote_control,swarm_session:status())),
+    end_session().
+
+%% Only this Device's grant privilege in a Session it itself knows is remote
+%% control lets it send a command there; the creator always holds grant.
+remote_control_authorizes_only_in_a_remote_control_session() ->
+    #{<<"error">> := null,session_id := Id}=swarm_sessions:request(#{<<"method">> => <<"create_session">>,
+        <<"name">> => <<"Remote Controlled by Paavo">>,<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>],
+        <<"remote_control">> => true}),
+    put(swarm_session_scope,Id),
+    ?assertEqual(true,swarm_remote_control:authorized()),
+    end_session(),
+    create(<<"Ordinary">>),
+    ?assertEqual(false,swarm_remote_control:authorized()),
     end_session().
 
 owner_name_in_connection() ->
@@ -326,3 +340,12 @@ remote_control_invitation_needs_the_setting_test() ->
     after
         case Old of {ok,V} -> application:set_env(ba_device,allow_remote_control,V);undefined -> application:unset_env(ba_device,allow_remote_control) end
     end.
+
+%% The record format accepted from gossip, with no Session needed.
+remote_join_gossip_record_test() ->
+    {remote_join,promise,60000,Check}=swarm_remote_control:gossip_topic(<<"remote_join">>),
+    Id=swarm_hex:random(16),
+    ?assertEqual(ok,Check(#{<<"id">> => Id,<<"value">> => <<"beamaudio://s/anything">>})),
+    ?assertException(error,_,Check(#{<<"id">> => Id,<<"value">> => 1})),
+    ?assertException(error,_,Check(#{<<"id">> => <<"short">>,<<"value">> => <<"x">>})),
+    ?assertEqual(undefined,swarm_remote_control:gossip_topic(<<"other">>)).
