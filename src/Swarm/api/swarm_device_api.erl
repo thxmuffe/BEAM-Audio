@@ -171,9 +171,9 @@ command(leave_session,_) -> swarm_join:leave();
 %% later command can name the Session instead of repeating its invitation.
 %% "" (the default group's name) is itself a valid, if blunt, choice.
 command(group_set,#{<<"link">> := Link}=R) ->
-    swarm_remote_groups:set(maps:get(<<"group">>,R,<<>>),Link);
-command(group_forget,#{<<"group">> := Name}) -> swarm_remote_groups:forget(Name);
-command(group_list,_) -> swarm_remote_groups:list();
+    _=swarm_remote_groups:set(maps:get(<<"group">>,R,<<>>),Link),ok;
+command(group_forget,#{<<"group">> := Name}) -> _=swarm_remote_groups:forget(Name),ok;
+command(group_list,_) -> {ok,swarm_remote_groups:list()};
 %% swarm_sessions already ran this inside the group's own Session (its
 %% prepare/3 clause); here it is only the remote control command itself.
 command(group_join,#{<<"invitation">> := Link}) -> swarm_remote_control:join(Link);

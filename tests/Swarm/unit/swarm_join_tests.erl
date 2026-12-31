@@ -164,7 +164,10 @@ group_join_finds_the_named_sessions_own_tab() ->
         <<"remote_control">> => true}),
     put(swarm_session_scope,Control),
     {ok,ControlLink}=swarm_session:invite(null),
-    ?assertMatch(#{<<"remotes">> := _},swarm_remote_groups:set(<<"remotes">>,ControlLink)),
+    ?assertMatch(#{<<"error">> := null},swarm_sessions:request(#{<<"method">> => <<"group_set">>,
+        <<"group">> => <<"remotes">>,<<"link">> => ControlLink})),
+    ?assertMatch(#{<<"error">> := null,<<"result">> := #{<<"remotes">> := ControlLink}},
+        swarm_sessions:request(#{<<"method">> => <<"group_list">>})),
     ?assertEqual(error,swarm_remote_groups:get(<<"no-such-group">>)),
     NewLink=swarm_invitation:link(#{<<"authority">> => binary:copy(<<"5">>,64),<<"nonce">> => binary:copy(<<"6">>,32),
                                    <<"secret">> => binary:copy(<<"7">>,32),<<"receptions">> => [<<"ws://127.0.0.1:4003/reception">>]}),
@@ -173,7 +176,9 @@ group_join_finds_the_named_sessions_own_tab() ->
     ?assertMatch(#{<<"error">> := null},
         swarm_sessions:request(#{<<"method">> => <<"group_join">>,<<"group">> => <<"remotes">>,<<"invitation">> => NewLink})),
     #{<<"error">> := null}=swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Control}),
-    ?assertEqual(#{},swarm_remote_groups:forget(<<"remotes">>)).
+    ?assertMatch(#{<<"error">> := null},
+        swarm_sessions:request(#{<<"method">> => <<"group_forget">>,<<"group">> => <<"remotes">>})),
+    ?assertEqual(#{},swarm_remote_groups:list()).
 owner_name_in_connection() ->
     Join=swarm_session_scope:ref(swarm_join),Original=sys:get_state(Join),
     {Pub,Key}=crypto:generate_key(eddsa,ed25519),Id=binary:encode_hex(Pub),Nonce=binary:copy(<<"A">>,32),
