@@ -166,7 +166,8 @@ spec(Root) ->
           handler => fun(#{counters := true}=A) -> ba_cli_statistics:run(A);
                         (#{clock_sync := true}=A) -> ba_cli_endpoints:clocks(A);
                         (A) -> swarm_cli_measurements:run(A) end},
-      "join" => Device(fun swarm_cli:join/1,[#{name => link,long => "-link",type => string,required => true}]),
+      "join" => Device(fun swarm_cli:join/1,[#{name => link,long => "-link",type => string,required => true},
+          #{name => allowremote,long => "-allow-remote-control",action => {store,true},default => false}]),
       "group" => #{help => "A local name for one Session's invitation link (a remote control "
                    "Session, typically). --from saves it; --join sends that Session's members a "
                    "remote join command for another invitation; with neither, prints the saved groups.",

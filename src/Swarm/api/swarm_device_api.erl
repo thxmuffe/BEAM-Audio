@@ -51,6 +51,7 @@ commands() -> [
     {invitation,window,read,<<"The Session's invitation link: anyone who has it can join.">>,[]},
     {join_session,window,action,<<"Join a Session with an invitation link.">>,
         [{<<"invitation">>,<<"string">>,required,<<"The link.">>},
+         {<<"allow_remote_control">>,<<"boolean">>,optional,<<"Approves remote control for a link that asks for it.">>},
          {<<"reception">>,<<"string">>,optional,<<"A Reception address to use instead of the link's.">>}]},
     {leave_session,window,action,<<"Leave the current Session.">>,[]},
     {create_session,window,action,<<"Create a new Session here.">>,
@@ -162,6 +163,16 @@ command(ui_set,#{<<"key">> := <<"ai_provider">>,<<"value">> := P}) ->
 command(rename_session,#{<<"name">> := Name}) -> swarm_session_operations:rename(Name);
 command(invitation,_) -> remember_link(swarm_session:invite(null));
 command(join_session,#{<<"invitation">> := Link}=R) ->
+    %% The person approved remote control with the join: that changes the setting.
+    _=case R of
+        #{<<"allow_remote_control">> := true} ->
+            case swarm_invitation:parse_invitation(Link) of
+                {_,#{<<"remote_control">> := true}} ->
+                    swarm_settings:configure(<<"allow_remote_control">>,<<"always">>);
+                _ -> ok
+            end;
+        _ -> ok
+    end,
     case swarm_join:join(Link,maps:get(<<"reception">>,R,undefined)) of
         ok -> swarm_saved_sessions:link(Link),ok;
         Other -> Other

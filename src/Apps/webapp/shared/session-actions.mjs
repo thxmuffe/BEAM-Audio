@@ -19,6 +19,11 @@ export function showSessions(open){$('sessions-panel').hidden=!open;$('sessions-
 export function installSessionActions({selection,makeCurrent,request,absorb,command,run,
                                        pending,schedule,fail,go}){
  document.body.insertAdjacentHTML('beforeend',`<dialog id="create-session-dialog" aria-labelledby="create-session-title"><form id="create-session-form"><div class="dialog-heading"><h2 id="create-session-title">Create a Session</h2><button type="button" id="close-create-session" aria-label="Close">×</button></div><label class="field" for="create-name">Session name or invitation link</label><input id="create-name" type="text" required maxlength="32768"><label class="field" for="create-reception">Reception URL</label><input id="create-reception" type="url" required><p id="create-error" role="alert"></p><div class="dialog-actions"><button id="submit-create" class="primary" type="submit">Create</button></div></form></dialog>`);
+ document.body.insertAdjacentHTML('beforeend',`<dialog id="remote-control-dialog" aria-labelledby="remote-control-title"><form method="dialog"><h2 id="remote-control-title">Allow remote control?</h2><p>This is a remote control Session: whoever manages it can move this device to other Sessions. Joining changes this device's settings to allow that.</p><div class="dialog-actions"><button value="no">Cancel</button><button value="yes" class="primary">Allow and join</button></div></form></dialog>`);
+ function approveRemoteControl(){
+  const dialog=$('remote-control-dialog');dialog.returnValue='';dialog.showModal();
+  return new Promise(done=>{dialog.onclose=()=>done(dialog.returnValue==='yes');});
+ }
  // A Session slot that is not joined, other than the current one when it is live; else a new one.
  async function blankSlot(){
   const {current,adapter}=selection(),cur=session(current);
@@ -32,7 +37,14 @@ export function installSessionActions({selection,makeCurrent,request,absorb,comm
   const link=invitationIn(text)??text; // a web page's address may carry the link
   const live=joinedSessions().find(s=>s.snapshot?.session?.session&&s.snapshot.contacts?.sessions?.[s.snapshot.session.session]?.link===link);
   if(live){makeCurrent(live.id);return;}
-  const slot=await blankSlot();const r=await command('join_session',{invitation:link},'join_session',slot);
+  const slot=await blankSlot(),join=more=>command('join_session',{invitation:link,...more},'join_session',slot);
+  let r;
+  try{r=await join();}
+  catch(err){
+   if(err.message!=='remote_control_refused')throw err;
+   if(!await approveRemoteControl())throw Error('Not joined: remote control was not allowed.');
+   r=await join({allow_remote_control:true});
+  }
   makeCurrent(r?.session_id||slot);
  }
 

@@ -230,7 +230,8 @@ get_session(A) ->
     case maps:get(<<"session">>,maps:get(<<"session">>,R),null) of null -> fail(1,<<"Device has no active Session.">>);Id -> Id end.
 %% The selected Device joins a Session by its link.
 join(A) ->
-    emit(request(one_name(A),#{<<"method">> => <<"join_session">>,<<"invitation">> => list_to_binary(maps:get(link,A))})).
+    emit(request(one_name(A),#{<<"method">> => <<"join_session">>,<<"invitation">> => list_to_binary(maps:get(link,A)),
+                                <<"allow_remote_control">> => maps:get(allowremote,A,false)})).
 %% A local name for one Session's link (swarm_remote_groups): --from saves it,
 %% --join sends the remote control command into the Session it names, no name
 %% means the default group. With neither, the saved groups are printed.

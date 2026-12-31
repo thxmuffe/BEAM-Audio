@@ -63,9 +63,10 @@ answer(Key,Allow,Options) -> call({answer,Key,Allow,Options}).
 preset(Name,Options) -> call({preset,Name,Options}).
 -define(PRESETS,[friendly,strict,advanced]).
 %% What each preset sets: the two top switches and the choices (anything not named asks).
-%% Friendly approves everything and trusts everyone (owner 2026-12-22).
+%% Friendly approves everything and trusts everyone (owner 2026-12-22), except
+%% changes to this Device's settings, which it asks about (owner 2026-12-31).
 preset_values(friendly) -> #{auto_accept => true,auto_grant => true,
-    choices => maps:from_keys([rights_requests|?PROTECTED++?USES],always)};
+    choices => maps:from_keys([rights_requests|?PROTECTED++?USES]--[config_requests],always)};
 %% Strict asks and never approves by itself. It refuses requests to give rights
 %% or ban, and requests to change this Device's settings (owner 2026-12-23).
 preset_values(strict) -> #{auto_accept => false,auto_grant => false,choices => #{rights_requests => no,config_requests => no}}.
@@ -111,9 +112,9 @@ init(Device) ->
     KnownInspect=is_map(Saved) andalso maps:is_key(inspect,Saved),
     Inspect=maps:get(inspect,maps:get(choices,Gates,#{}),case KnownInspect of
         true -> ask;false -> case Preset of strict -> ask;_ -> always end end),
-    %% A Device that chose Friendly before it covered config requests has them too.
-    Friendly=maps:from_list([{config_requests,always} || Preset=:=friendly]),
-    Choices=(maps:merge(Friendly,maps:get(choices,Gates,#{})))#{inspect => Inspect},
+    %% A Friendly saved while it still approved config requests asks now.
+    Saved0=maps:get(choices,Gates,#{}),
+    Choices=(case Preset of friendly -> maps:remove(config_requests,Saved0);_ -> Saved0 end)#{inspect => Inspect},
     Consent=case KnownInspect of
         true -> Consent0;
         false -> Consent0#{inspect => maps:get(auto_accept,Gates,false) orelse Inspect=:=always}
@@ -411,7 +412,7 @@ request_allowed(Key,S) ->
 effective_policy(Key,S) ->
     Override=case lists:member(Key,?GRANTS) of
         true -> maps:get(auto_grant,S,false);
-        false -> auto(S)
+        false -> auto(S) andalso not (Key=:=config_requests andalso maps:get(preset,S,advanced)=:=friendly)
     end,
     case Override of true -> always;false -> policy_of(Key,S) end.
 

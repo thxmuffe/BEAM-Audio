@@ -74,6 +74,7 @@ session_test_() ->
       fun remote_control_authorizes_only_in_a_remote_control_session/0,
       fun remote_control_joins_the_new_session_and_leaves_the_old/0,
       fun group_join_finds_the_named_sessions_own_tab/0,
+      fun remote_control_link_needs_the_setting/0,
       fun crash_notice_does_not_block_supervision/0,fun chat_restarts_alone/0,fun lanes_restart_alone/0]] end}.
 
 %% Commands run in the Device's first Session tab, as the app's do.
@@ -179,6 +180,27 @@ group_join_finds_the_named_sessions_own_tab() ->
     ?assertMatch(#{<<"error">> := null},
         swarm_sessions:request(#{<<"method">> => <<"group_forget">>,<<"group">> => <<"remotes">>})),
     ?assertEqual(#{},swarm_remote_groups:list()).
+%% A remote control link needs this Device's consent: settings changes
+%% accepted without asking, the setting itself, or approval with the join.
+remote_control_link_needs_the_setting() ->
+    Link=swarm_invitation:link(#{<<"authority">> => binary:copy(<<"3">>,64),<<"nonce">> => binary:copy(<<"2">>,32),
+        <<"secret">> => binary:copy(<<"1">>,32),<<"receptions">> => [<<"ws://127.0.0.1:4004/reception">>],
+        <<"remote_control">> => true}),
+    Join=#{<<"method">> => <<"join_session">>,<<"invitation">> => Link},
+    Joins=fun(Request) ->
+        #{<<"error">> := null,session_id := Id}=swarm_sessions:request(Request),
+        put(swarm_session_scope,Id),end_session()
+    end,
+    ok=swarm_device_config:auto_accept(false,#{}),
+    ok=swarm_device_config:policy(config_requests,ask,#{}),
+    ?assertMatch(#{<<"error">> := <<"remote_control_refused">>},swarm_sessions:request(Join)),
+    ok=swarm_device_config:policy(config_requests,always,#{}),
+    Joins(Join),
+    ok=swarm_device_config:policy(config_requests,ask,#{}),
+    Joins(Join#{<<"allow_remote_control">> => true}),
+    %% The approval stays: the setting is now on.
+    Joins(Join),
+    {ok,_}=swarm_settings:configure(<<"allow_remote_control">>,<<"no">>),ok.
 owner_name_in_connection() ->
     Join=swarm_session_scope:ref(swarm_join),Original=sys:get_state(Join),
     {Pub,Key}=crypto:generate_key(eddsa,ed25519),Id=binary:encode_hex(Pub),Nonce=binary:copy(<<"A">>,32),

@@ -288,13 +288,15 @@ valid(#{mode := join,invitation := Link}=Config) ->
 valid(_) -> false.
 
 %% A remote control invitation (AVOIN plan, 2026-12-31) is only accepted when
-%% this Device's own setting says so; a headless deployment sets it, a link
-%% sent to someone's phone otherwise cannot take it over.
+%% this Device's own setting says so, or it accepts settings changes without
+%% asking. Otherwise the page asks, and
+%% approving turns the setting on (swarm_device_api join_session).
 remote_control_refused(#{mode := join,invitation := Link}) ->
     case swarm_invitation:parse_invitation(Link) of
-        %% A headless host says so in its environment; others in their settings.
-        {_,#{<<"remote_control">> := true}} -> swarm_settings:env("BA_ALLOW_REMOTE_CONTROL")=/="always"
-            andalso swarm_settings:app(allow_remote_control,no)=/=always;
+        {_,#{<<"remote_control">> := true}} -> 
+            %% "always" as a string is what `beamaudio config set` saves.
+            not lists:member(swarm_settings:app(allow_remote_control,no),[always,"always"])
+            andalso swarm_device_config:policy(config_requests)=/=always;
         _ -> false
     end;
 remote_control_refused(_) -> false.

@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Remote control consent (2026-12-31)
+
+A remote control invitation is accepted when the Device takes settings changes
+without asking, has `allow_remote_control` on, or the person approves with the
+join, which turns it on (`join --allow-remote-control`, or the page's dialog,
+which has not been opened). Friendly now asks about settings changes. A headless
+Android Device accepts them. `config set allow_remote_control always` was not
+recognised before this.
+
 ## Android 9 and group commands (2026-12-31)
 
 The Android engine libraries are built for Android 9, and a host can accept

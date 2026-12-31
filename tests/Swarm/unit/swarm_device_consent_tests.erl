@@ -26,7 +26,7 @@ presets_test() ->
         ?assertEqual(friendly,maps:get(preset,Snap())),?assert(maps:get(auto_grant,Snap())),?assert(maps:get(auto_accept,Snap())),
         ?assertEqual(always,Pol(speaker)),?assertEqual(always,Pol(calibrate_microphone)),?assertEqual(always,Pol(location)),?assertEqual(always,Pol(microphone)),?assertEqual(always,Pol(playback_control)),
         ?assertEqual(always,Pol(inspect)),?assertEqual(always,Pol(dsp)),
-        ?assertEqual(always,Pol(config_requests)),?assertEqual(ok,swarm_device_config:request_action(config_requests,<<"HOST">>,config_action(<<"4">>,<<"volume">>))),
+        ?assertEqual(ask,Pol(config_requests)),?assertEqual({error,waiting_for_approval},swarm_device_config:request_action(config_requests,<<"HOST">>,config_action(<<"4">>,<<"volume">>))),
         ?assert(ba_audio_policy:allowed(playback)),?assert(ba_audio_policy:allowed(record)),
         %% The microphone is approved, not opened: a button left on is switched off.
         ok=swarm_device_config:preset(strict,#{}),ok=swarm_settings:put(mic_live,true),
