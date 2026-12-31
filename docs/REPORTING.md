@@ -61,7 +61,10 @@ knowing more about one that may not be (owner, 2026-12-31).
 
 ## Each Device sets its own pace
 
-Owner's direction, 2026-12-31. Design only; nothing built.
+Owner's direction, 2026-12-31. Built for level history only: a Device holds the
+last minute aside, and writes it and records for five minutes after a playback
+fault, a stall, a slow runtime call, or a neighbour's flag. A listener flags the
+provider whose audio failed. Stream events and reports are unchanged.
 
 A Device that knows of nothing wrong assumes all is well, and measures, records
 and reports as little as it can. No fixed rate applies to everyone.

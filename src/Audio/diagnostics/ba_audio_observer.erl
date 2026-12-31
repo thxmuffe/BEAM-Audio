@@ -4,10 +4,34 @@
 %% Meters stay local: other Devices see them only in collected graph reports.
 -module(ba_audio_observer).
 -behaviour(gen_server).
--export([start_link/0,level_history/2]).
+-export([start_link/0,level_history/2,trouble/0,flag/1]).
+-export([gossip_topic/1,gossip_event/1]).
+-ifdef(TEST).
+-export([keep/3,closer_look/2]).
+-endif.
 -define(ROW_MS,9750). %% readings come every 250 ms: the fortieth closes a row
+%% While all is well, levels stay out of the history: the last minute is held
+%% aside. Something wrong writes it in and records for a while.
+-define(HELD_ROWS,6).
+-define(CLOSER_MS,300000).
+-define(FLAG_MS,60000). %% at most one flag to a neighbour in this time
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+
+%% This Device saw a fault of its own.
+trouble() -> gen_server:cast(swarm_session_scope:ref(?MODULE),trouble).
+%% What came from this neighbour failed: look closer here, and ask it to.
+flag(Peer) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{flag,Peer}).
+
+%% A neighbour's flag (swarm_gossip_owners): a request to look closer, which lapses.
+gossip_topic(<<"closer">>) -> {closer,addressed,60000,fun(V) when map_size(V)=:=0 -> ok end};
+gossip_topic(_) -> undefined.
+gossip_event({delivered,#{author := A,topic := <<"closer">>}}) ->
+    case swarm_session:current() of
+        {ok,#{neighbours := Neighbours}} -> [trouble() || lists:member(A,Neighbours)],ok;
+        _ -> ok
+    end;
+gossip_event(_) -> ok.
 
 level_history(From,To) ->
     try gen_server:call(swarm_session_scope:ref(?MODULE),{level_history,From,To},1000)
@@ -21,6 +45,15 @@ handle_call({level_history,From,To},_,#{history := H}=S) ->
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast({refresh_published_state,ba_audio_handler_state},S) ->
     {noreply,read_levels(S)};
+handle_cast(trouble,S) -> {noreply,closer_look(now_ms(),S)};
+handle_cast({flag,Peer},S) ->
+    Now=now_ms(),Sent=maps:get(flagged,S,#{}),
+    Recent=maps:filter(fun(_,At) -> Now-At<?FLAG_MS end,Sent),
+    Flagged=case is_binary(Peer) andalso not is_map_key(Peer,Recent) of
+        true -> swarm_gossip:direct(Peer,<<"closer">>,#{}),Recent#{Peer => Now};
+        false -> Recent
+    end,
+    {noreply,closer_look(Now,S#{flagged => Flagged})};
 handle_cast(_,S) -> {noreply,S}.
 handle_info(sample,#{owner := Owner}=S) ->
     erlang:send_after(250,self(),sample),
@@ -59,8 +92,8 @@ handle_info(Message,#{level_request := {Request,Timer,Engine}}=S) ->
     end;
 handle_info(_,S) -> {noreply,S}.
 
-%% The history gets one row every ten seconds, holding the worst of the readings in it.
-record(Levels,Timing,#{history := History}=S) ->
+%% One row every ten seconds, holding the worst of the readings in it.
+record(Levels,Timing,S) ->
     Now=now_ms(),
     {Since,Kept}=case S of
         #{pending := {From,Old}} -> {From,ba_level_history:worst(Old,{Levels,Timing})};
@@ -69,10 +102,22 @@ record(Levels,Timing,#{history := History}=S) ->
     case Now-Since>=?ROW_MS of
         true ->
             {RowLevels,RowTiming}=Kept,
-            H=ba_level_history:append(History,erlang:system_time(millisecond),RowLevels,RowTiming),
-            maps:remove(pending,S#{history := H});
+            keep({erlang:system_time(millisecond),RowLevels,RowTiming},Now,maps:remove(pending,S));
         false -> S#{pending => {Since,Kept}}
     end.
+
+%% A finished row: into the history during a closer look, else held for a minute.
+keep({At,Levels,Timing},Now,#{history := History}=S) ->
+    case Now<maps:get(closer_until,S,Now) of
+        true -> S#{history := ba_level_history:append(History,At,Levels,Timing)};
+        false -> S#{held => lists:sublist([{At,Levels,Timing}|maps:get(held,S,[])],?HELD_ROWS)}
+    end.
+
+%% Write what was held, oldest first, and keep recording for a while.
+closer_look(Now,#{history := History}=S) ->
+    Written=lists:foldr(fun({At,Levels,Timing},H) -> ba_level_history:append(H,At,Levels,Timing) end,
+                        History,maps:get(held,S,[])),
+    S#{history := Written,held => [],closer_until => Now+?CLOSER_MS}.
 
 %% The gossip lanes, and the Session process that works for two of them
 %% (Device and Session): its queue is not a lane's.

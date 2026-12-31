@@ -88,3 +88,16 @@ the_worst_reading_is_kept_test() ->
     B={#{speaker => #{peak_db => -96.0}},#{delay_ms => 60,sync => #{sync_error_ms => 3.0},queues => #{chat => 5}}},
     ?assertEqual({#{speaker => #{peak_db => -40.0}},#{delay_ms => 80,sync => #{sync_error_ms => -9.0},queues => #{chat => 5}}},
                  ba_level_history:worst(A,B)).
+
+%% While all is well rows are only held; trouble writes the last minute and what follows.
+levels_are_recorded_only_around_trouble_test() ->
+    Row=fun(At) -> {At,#{speaker => #{peak_db => -12.0}},#{}} end,
+    Times=fun(#{history := H}) -> [At || #{<<"at_ms">> := At} <- maps:get(<<"samples">>,ba_level_history:page(H,0,1000))] end,
+    Quiet=lists:foldl(fun(At,S) -> ba_audio_observer:keep(Row(At),0,S) end,
+                      #{history => ba_level_history:new()},lists:seq(1,8)),
+    ?assertEqual([],Times(Quiet)),
+    Closer=ba_audio_observer:closer_look(0,Quiet),
+    ?assertEqual([3,4,5,6,7,8],Times(Closer)),
+    Recording=ba_audio_observer:keep(Row(9),1000,Closer),
+    ?assertEqual([3,4,5,6,7,8,9],Times(Recording)),
+    ?assertEqual([3,4,5,6,7,8,9],Times(ba_audio_observer:keep(Row(10),400000,Recording))).

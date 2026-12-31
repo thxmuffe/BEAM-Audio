@@ -165,6 +165,7 @@ apply_decision(switch,Engine,#{ssrc := Ssrc,conn := Conn},S) ->
                 {Next,Actions} ->
                     ba_stream_history:event(promote,confirmed_stall,#{ssrc => Ssrc,conn => Conn,
                         next_conn => maps:get(primary,Next)}),
+                    flag_provider(Conn,Feed),
                     upstreams(Ssrc,Next),
                     send_feed_actions(Actions,Next),
                     verify_later(Engine,Ssrc,maps:get(primary,Next)),
@@ -172,6 +173,9 @@ apply_decision(switch,Engine,#{ssrc := Ssrc,conn := Conn},S) ->
             end;
         error -> S
     end.
+
+flag_provider(Conn,#{inputs := Inputs}) ->
+    case Inputs of #{Conn := {Peer,_,_}} -> ba_audio_observer:flag(Peer);_ -> ok end.
 
 %% 5. A switch recovers only if the new route delivers. Silence there too
 %%    means both providers are gone: replace one now, instead of swapping
@@ -211,6 +215,7 @@ replace_silent(Ssrc,Conn,#{subscriptions := Subs}=S) ->
                 [{Id,#{intent := #{device := Origin,source_key := Source},incarnation := Inc}}|_] ->
                     Pub={Origin,Source,Inc},
                     ba_stream_history:event(starved,both_silent,#{ssrc => Ssrc,conn => Conn,peer => Peer}),
+                    [ba_audio_observer:flag(Silent) || Silent <- [Peer,OldPeer]],
                     Deferred=defer_peer(Id,OldPeer,silent,defer_peer(Id,Peer,silent,S)),
                     #{feeds := Feeds}=Deferred,
                     Forgotten=Deferred#{feeds := Feeds#{Key := ba_stream_route:starved(Feed)},

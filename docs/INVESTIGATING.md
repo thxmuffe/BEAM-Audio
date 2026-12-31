@@ -77,7 +77,7 @@ For anyone, person or AI, who asks why a Session behaved as it did.
 | Who is connected to whom, gossip by kind, Devices that stopped answering | `beamaudio report --ui`, or `coverage`, `gossip_kinds` and `now.links` in its JSON | the latest graph, through one Device: a part of the Session cut off from it is not there |
 | Who is connected to whom now | `beamaudio graph` | now |
 | One Device's state | `beamaudio inspect device --deviceid ID --state` | now |
-| Levels, volume, output, delays, lane queues, processors, memory, network | `beamaudio inspect levels --deviceid ID --from-ms A --to-ms B` | the last 2,400 rows, one every 10 s with the worst reading in it; Azure lab Devices keep one hour (`level_history_hours`) |
+| Levels, volume, output, delays, lane queues, processors, memory, network | `beamaudio inspect levels --deviceid ID --from-ms A --to-ms B` | the last 2,400 rows, one every 10 s with the worst reading in it, **recorded only around trouble**: no rows means the Device saw nothing wrong, not that it was silent; Azure lab Devices keep one hour (`level_history_hours`) |
 | Stream choices with their thresholds, playback measured all the time, calibration and clock syncs | `beamaudio inspect streams --deviceid ID` | the last 10,000 events |
 | Joining and neighbour counts | `beamaudio inspect joins --deviceid ID` | bounded history |
 | Errors, crashes, restarts | `beamaudio inspect logs --deviceid ID --tail 60000 --output FILE` | the Device's log file |

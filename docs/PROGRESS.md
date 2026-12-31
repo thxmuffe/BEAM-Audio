@@ -1,5 +1,13 @@
 # Current implementation and validation
 
+## Levels are recorded only around trouble — 2026-12-31
+
+A Device holds the last minute of levels aside and records for five minutes
+after its own playback fault, stall or slow call, or a neighbour's flag. Reports
+and summaries therefore show no levels for a healthy Device, and their playback
+evidence reads as unknown there. Unit tests only; the flag has not crossed two
+running Devices.
+
 ## Level history keeps one row in ten seconds — 2026-12-31
 
 Levels were 73% of a 21-Device report, at four rows a second. A row now stands
