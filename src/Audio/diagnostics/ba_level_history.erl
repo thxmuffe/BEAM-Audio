@@ -76,10 +76,23 @@ outputs(Outputs,[#{<<"at_ms">> := First}|_]=Rows) ->
 page({T,Last,Dropped,Id,Outputs,_},From,To) ->
     First=ets:first(T),
     {Rows,More}=rows(T,ets:next(T,From-1),To,?PAGE,[]),
-    #{<<"history_id">> => Id,<<"oldest_ms">> => case First of '$end_of_table' -> null;_ -> First end,
+    Meta=#{<<"history_id">> => Id,<<"oldest_ms">> => case First of '$end_of_table' -> null;_ -> First end,
       <<"latest_ms">> => case Last of 0 -> null;_ -> Last end,
-      <<"dropped">> => Dropped,<<"more">> => More,<<"samples">> => Rows,
-      <<"outputs">> => outputs(Outputs,Rows)}.
+      <<"dropped">> => Dropped},
+    fit_page(Meta,Outputs,Rows,More).
+
+%% Rich readings can exceed the private reply budget before the row limit.
+%% The next page resumes after the last row actually returned.
+fit_page(Meta,Outputs,Rows,More) ->
+    Page=Meta#{<<"more">> => More,<<"samples">> => Rows,<<"outputs">> => outputs(Outputs,Rows)},
+    case Rows of
+        [_,_|_] ->
+            case swarm_reads:reply_fits(Page) of
+                true -> Page;
+                false -> fit_page(Meta,Outputs,lists:sublist(Rows,length(Rows) div 2),true)
+            end;
+        _ -> Page
+    end.
 
 rows(_,At,To,_,Acc) when At=:='$end_of_table';At>To -> {lists:reverse(Acc),false};
 rows(_,_,_,0,Acc) -> {lists:reverse(Acc),true};
@@ -99,7 +112,7 @@ validate(#{<<"samples">> := Rows,<<"more">> := More,<<"dropped">> := D,
            <<"oldest_ms">> := First,<<"latest_ms">> := Last}=Page,From,To) ->
     true=swarm_hex:valid(maps:get(<<"history_id">>,Page),16),
     true=map_size(Page)=<16 andalso is_integer(D) andalso D>=0,
-    true=is_boolean(More) andalso length(Rows)=< ?PAGE andalso (not More orelse length(Rows)=:=?PAGE),
+    true=is_boolean(More) andalso length(Rows)=< ?PAGE andalso (not More orelse Rows=/=[]),
     true=(First=:=null andalso Last=:=null andalso Rows=:=[]) orelse
          (is_integer(First) andalso First>=0 andalso is_integer(Last) andalso First=<Last),
     %% Absent before 2026-12-25.

@@ -10,8 +10,8 @@ range_test() ->
     L=#{speaker => M,broadcast => In,microphone => In},
     Machine=maps:from_keys([cpu_pct,memory_pct,engine_cpu_pct,engine_mb,runtime_cpu_pct,runtime_mb,
         audio_in_kbps,audio_out_kbps,gossip_in_kbps,gossip_out_kbps],1234.56),
-    %% The levels come four times a second, the machine's load once.
-    Load=fun(N) when N rem 4=:=2 -> Machine;(_) -> undefined end,
+    %% A full load summary on every row exceeds the wire budget.
+    Load=fun(3) -> undefined;(_) -> Machine end,
     H=lists:foldl(fun(N,A) -> ba_level_history:append(A,N,L,#{delay_ms => 57,response_ms => 941,queues => Queues,machine => Load(N)}) end,ba_level_history:new(),lists:seq(1,51)),
     Q=#{<<"read">> => <<"levels">>,<<"from_ms">> => 2,<<"to_ms">> => 50},
     ok=ba_inspection:valid_read(Q),
@@ -19,7 +19,11 @@ range_test() ->
     Wire=swarm_cose:encode(#{<<"ok">> => P}),
     ?assertEqual(true,byte_size(Wire)=<720*32 orelse byte_size(Wire)),
     {ok,#{<<"more">> := true,<<"samples">> := Rows}}=ba_inspection:check_reply(Q,swarm_cose:decode(Wire)),
-    ?assertEqual(lists:seq(2,49),[T || #{<<"at_ms">> := T} <- Rows]),
+    ?assert(length(Rows)<48),
+    Next=maps:get(<<"at_ms">>,lists:last(Rows))+1,
+    Rest=ba_level_history:page(H,Next,50),
+    ?assert(swarm_reads:reply_fits(Rest)),
+    ?assertEqual(lists:seq(2,50),[T || #{<<"at_ms">> := T} <- Rows++maps:get(<<"samples">>,Rest)]),
     ?assertMatch(#{<<"levels">> := #{<<"speaker">> := #{<<"limit_cdb">> := -31,<<"volume_cdb">> := -4105,<<"endpoint_peak_db">> := -12.34,<<"output_ms">> := 700}}},hd(Rows)),
     ?assertMatch(#{<<"timing">> := #{<<"delay_ms">> := 57,<<"response_ms">> := 941}},hd(Rows)),
     ?assertMatch(#{<<"queues">> := Queues,<<"machine">> := #{<<"cpu_pct">> := 1234.6}},hd(Rows)),

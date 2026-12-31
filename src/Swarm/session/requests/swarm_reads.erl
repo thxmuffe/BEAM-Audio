@@ -17,7 +17,7 @@
 %% each answer is built in its own process.
 -module(swarm_reads).
 -behaviour(gen_server).
--export([start_link/0,read/3,execute/3,answered/4,valid/1,lane/1,check_reply/2]).
+-export([reply_fits/1,start_link/0,read/3,execute/3,answered/4,valid/1,lane/1,check_reply/2]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 %% The application owns the request schema, access policy and result.
 -callback valid_read(map()) -> ok.
@@ -195,6 +195,10 @@ complete(Id,#{from := From,blocks := B,last := Last,read := Read}=R,W) when is_i
 complete(Id,R,W) -> W#{Id => R}.
 
 %% ---- Answering ------------------------------------------------------------------------
+%% Providers can shorten a page before returning it to the requester.
+reply_fits(Value) ->
+    byte_size(swarm_cose:encode(#{<<"ok">> => Value})) =< ?BLOCK*?BLOCKS.
+
 answer(Peer,Id,Result) ->
     Body=case Result of
         {ok,V} -> #{<<"ok">> => V};
