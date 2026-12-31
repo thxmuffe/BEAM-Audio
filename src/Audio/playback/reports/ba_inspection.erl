@@ -83,6 +83,7 @@ access(_,Requester) ->
 
 %% ---- Reads of this Device by another (swarm_reads carries them) ----
 valid_read(#{<<"read">> := <<"joins">>}=Read) -> swarm_inspection:valid_joins(Read);
+valid_read(#{<<"read">> := <<"help">>}=R) -> swarm_report_helpers:valid(maps:remove(<<"read">>,R));
 valid_read(#{<<"read">> := <<"streams">>,<<"before">> := B}=R) when map_size(R)=:=2 ->
     true=swarm_json:count(B) andalso B>0,ok;
 valid_read(#{<<"read">> := Type,<<"from_ms">> := F,<<"to_ms">> := T}=R) when map_size(R)=:=3,(Type=:=<<"levels">> orelse Type=:=<<"summary">>) ->
@@ -93,7 +94,7 @@ valid_read(#{<<"read">> := <<"inspect">>}=R) -> validate_request(maps:remove(<<"
 
 %% Measured histories are read on the Graph lane; what the Device itself is,
 %% its state, capabilities and logs, on its own.
-read_lane(#{<<"read">> := Type}) when Type=:= <<"joins">>;Type=:= <<"streams">>;Type=:= <<"levels">>;Type=:= <<"summary">>;Type=:= <<"endpoints">> -> swarm_graph_lane;
+read_lane(#{<<"read">> := Type}) when Type=:= <<"joins">>;Type=:= <<"streams">>;Type=:= <<"levels">>;Type=:= <<"summary">>;Type=:= <<"endpoints">>;Type=:= <<"help">> -> swarm_graph_lane;
 read_lane(_) -> swarm_gossip.
 
 %% The verified requester determines consent. Swarm owns the return path.
@@ -113,6 +114,7 @@ value(#{<<"read">> := <<"joins">>}=Read,Peer) -> swarm_inspection:joins(Read,Pee
 value(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T},_) -> ba_audio_observer:level_history(F,T);
 value(#{<<"read">> := <<"summary">>,<<"from_ms">> := F,<<"to_ms">> := T},_) -> {ok,ba_device_summary:own(F,T)};
 value(#{<<"read">> := <<"endpoints">>},_) -> ba_audio_endpoints:own();
+value(#{<<"read">> := <<"help">>}=Read,_) -> swarm_report_helpers:help(Read);
 value(#{<<"read">> := <<"state">>},_) -> state();
 value(#{<<"read">> := <<"capabilities">>,<<"metrics">> := false},_) -> {ok,ba_session_device_handler:capabilities(false)};
 value(#{<<"read">> := <<"capabilities">>},Peer) -> {ok,capabilities(Peer)};
@@ -127,6 +129,9 @@ check_reply(#{<<"read">> := <<"levels">>,<<"from_ms">> := F,<<"to_ms">> := T},#{
     ok=ba_level_history:validate(V,F,T),{ok,V};
 check_reply(#{<<"read">> := <<"summary">>},#{<<"ok">> := V}) -> ok=ba_device_summary:validate(V),{ok,V};
 check_reply(#{<<"read">> := <<"endpoints">>},#{<<"ok">> := V}) -> ok=ba_audio_endpoints:validate(V),{ok,V};
+check_reply(#{<<"read">> := <<"help">>},#{<<"ok">> := #{<<"part">> := Packed}}) ->
+    #{rows := Rows}=Part=swarm_report_helpers:decode(Packed),
+    [ok=ba_device_summary:validate(V) || {_,_,V} <- Rows],{ok,Part};
 check_reply(#{<<"read">> := <<"state">>},#{<<"ok">> := V}) -> ok=validate_state(V),{ok,V};
 check_reply(#{<<"read">> := <<"inspect">>},#{<<"ok">> := V}) -> ok=swarm_inspection:validate_reply(V),{ok,V};
 check_reply(#{<<"read">> := <<"capabilities">>},#{<<"ok">> := V}) -> ok=valid_capabilities(V),{ok,V}.

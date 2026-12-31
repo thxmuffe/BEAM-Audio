@@ -1,5 +1,12 @@
 # Current implementation and validation
 
+## Report helpers, for tests only — 2026-12-31
+
+Neighbours can read parts of a report summary ([design](PROXIES.md)). Off unless
+`report_helpers` is set, until a target can see who is asking. With 60 silent local
+Devices, helpers answered for 59 of 60, none missing; not faster on one computer.
+Unit tests passed. Not tried across a network.
+
 ## No lowering while a listener is silent — 2026-12-30
 
 With 40 listeners known and one quick one heard, the policy asked to go from 3000 ms

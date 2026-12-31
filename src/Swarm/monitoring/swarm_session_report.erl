@@ -3,10 +3,7 @@
 %% /ai assistant, the MCP server and `beamaudio report --summary` all use it.
 %% Each Device's Inspect setting decides whether it answers.
 -module(swarm_session_report).
--export([collect/1,ask/2,clocks/1,part/1,combine/1,finish/4]).
--ifdef(TEST).
--export([parallel/2]).
--endif.
+-export([collect/1,ask/2,clocks/1,part/1,combine/1,finish/4,parallel/2]).
 -define(MINUTES,15).
 -define(MAX_MINUTES,120).
 -define(BUDGET_MS,60000).
@@ -25,8 +22,13 @@ collect(R) ->
     case is_integer(Minutes) andalso Minutes>0 andalso Minutes=<?MAX_MINUTES andalso is_integer(To) andalso To>Minutes*60000 of
         true ->
             From=To-Minutes*60000,
-            case ask(#{<<"read">> => <<"summary">>,<<"from_ms">> => From,<<"to_ms">> => To},Only) of
-                {ok,Known,Answers} -> {ok,(finish(part(Answers),Known,From,To))#{session => swarm_session_scope:current()}};
+            Read=#{<<"read">> => <<"summary">>,<<"from_ms">> => From,<<"to_ms">> => To},
+            case devices(Only) of
+                {ok,Known,Asked,Deadline} ->
+                    {Part,Helped}=swarm_report_helpers:collect(Read,Asked,Deadline),
+                    #{coverage := Coverage}=Report=finish(Part,Known,From,To),
+                    {ok,Report#{coverage := Coverage#{through_helpers => Helped},
+                                session => swarm_session_scope:current()}};
                 Error -> Error
             end;
         false -> {error,invalid_request}
@@ -46,6 +48,15 @@ clocks(R) ->
 %% Every Device of the Session, or the one whose ID starts with Only, answers
 %% Read: {ok, Devices known, [{Device, Answer}]}.
 ask(Read,Only) ->
+    case devices(Only) of
+        {ok,Known,Asked,Deadline} ->
+            Ask=fun(Id) -> swarm_inspection:ask(Id,Read,Deadline-erlang:monotonic_time(millisecond)) end,
+            {ok,Known,parallel(Ask,Asked)};
+        Error -> Error
+    end.
+
+%% {ok, Devices known, those asked about, the deadline for reading them}.
+devices(Only) ->
     case is_binary(Only) andalso swarm_session_scope:current() of
         Session when is_binary(Session) ->
             Deadline=erlang:monotonic_time(millisecond)+?BUDGET_MS,
@@ -55,8 +66,7 @@ ask(Read,Only) ->
                     Start=string:uppercase(Only),
                     case [D || #{id := Id}=D <- Known,string:prefix(Id,Start)=/=nomatch] of
                         Asked when Only=:= <<>>;length(Asked)=:=1 ->
-                            Ask=fun(Id) -> swarm_inspection:ask(Id,Read,Deadline-erlang:monotonic_time(millisecond)) end,
-                            {ok,length(Known),parallel(Ask,Asked)};
+                            {ok,length(Known),Asked,Deadline};
                         _ -> {error,unknown_device}
                     end;
                 Error -> Error

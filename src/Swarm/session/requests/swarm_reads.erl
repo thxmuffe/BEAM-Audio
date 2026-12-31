@@ -100,6 +100,8 @@ handle_call({read,Peer,Read,Deadline,Token},From,#{waiting := W}=S) ->
     Now=now_ms(),
     RetryAt=case Read of
         #{<<"read">> := <<"protocol">>} -> none;
+        %% Asked twice, a helper would do the whole job twice.
+        #{<<"read">> := <<"help">>} -> none;
         _ when Now+?RETRY_MS<Deadline -> Now+?RETRY_MS;
         _ -> none
     end,

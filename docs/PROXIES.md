@@ -1,8 +1,8 @@
 # Proxies: a few Devices working for one
 
-Designed 2026-12-30. Built so far: step 1, parts of a summary that merge
-(`swarm_session_report:part/1`, `combine/1`, `finish/4`, unit tested). No Device
-helps another yet.
+Steps 1 and 2 are built (`swarm_report_helpers`): **for tests only, and off unless
+the application setting `report_helpers` is true.** A target does not yet see the
+asker, so do not turn it on in a real Session. Full histories are not built.
 
 A Device that needs something from many others asks a few helpers to each take a
 part. The first job is a Session report: today the asker reads every Device
@@ -20,41 +20,39 @@ standing group. For a summary it keeps nothing after answering; for
 
 ## Choosing helpers
 
-The asker offers the protocol `/beam/proxy` version 1 to its direct neighbours
-([negotiation](SWARM.md#negotiated-neighbours)) and takes at most 8 that accept.
-With none, it reads everything itself, as today. A helper may refuse: it does not
-support the version, it is busy, or it does not allow this asker to inspect it.
+The asker takes up to 3 Devices it has a direct link to. A job is an ordinary read
+sent to one, so no new message or negotiation is needed. A helper refuses when the
+setting is off or its Inspect setting refuses this asker. An older build does not
+answer. With no helper the asker reads everything itself.
 
 ## The work
 
-One addressed request to each helper, answered on the same path:
-
 | Field | Meaning |
 | --- | --- |
-| `job` | random ID of this report |
-| `read` | the read to repeat, such as a summary of a time range |
-| `devices` | at most 32 Device IDs, no ID given to two helpers at once |
-| `deadline_ms` | time left, shorter than the asker's own |
+| `read` | `help`, which asks for a summary |
+| `from_ms`, `to_ms` | the time range |
+| `devices` | at most 8 Device IDs, 32 bytes each: what fits in a signed request |
 
-Eight helpers take 256 IDs. In a larger Session the asker gives a helper its next
-part when it has answered, until all are asked or time runs out.
+The asker splits all IDs into jobs and runs one per helper at a time until all are
+done, so a large Session needs no special case. A helper reads three targets at a
+time within 5 s and answers once with a partial summary as compressed JSON, within
+the ordinary read limit (32 blocks of 720 bytes). A job is not repeated, as a
+repeated read is. Details of one Device are a separate, later read.
 
-A helper runs one part at a time, in one of its collection slots, and reads three
-targets at a time like anyone else. It answers once with a partial summary and a
-status for every assigned ID. The answer keeps to the ordinary read limit
-(32 blocks of 720 bytes), so details of one Device are a separate, later read.
+The asker spends one of its three history slots on each job, which is why there
+are at most 3 helpers. Raising that needs jobs to have a limit of their own.
 
 [Group delivery](SWARM.md#group-delivery) is not used: nobody but the asker needs
 a helper's answer.
 
 ## Coverage
 
-The asker's ID list is the measure. Each ID ends as `answered`, `refused`,
-`timeout` or `not_asked`, and the report gives the counts and how many came
-through helpers. IDs of a helper that refused, failed or returned nothing are
-given once to another helper, else read directly while time remains. An answer
-for an ID not assigned to that helper is dropped. Never report an unread Device
-as fine.
+The asker's ID list is the measure. Devices a helper did not return, and all of a
+refused or failed job's, are read directly by the asker while time remains. They
+are not handed to another helper. A part that mentions a Device outside its job is
+not used at all. `coverage.through_helpers` says how many answers came that way;
+`not_answered` lists the rest with their reason, as before. Never report an unread
+Device as fine.
 
 ## Rights
 
@@ -99,18 +97,18 @@ fetches, so withdrawing Inspect stops further copies from leaving the helper.
 Seeing every graph at once still means downloading all of them to one screen.
 Helpers then save collection time, not the asker's download.
 
-## Worth building?
+## Is it worth it?
 
-Helpers shorten the wait and spread the asker's work. They do not reduce the
-total: every target is still read, and every answer crosses the network twice.
-Build only if a report of a large networked Session misses Devices within its
-60 s, which the [summary change](PROGRESS.md#a-summary-answered-by-every-device--2026-12-30)
-has not been tried against.
+Helpers spread the asker's work. They do not reduce the total: every target is
+still read, and every answer crosses the network twice. With 60 silent local
+Devices they answered for 59 and the report was not faster (7.5 and 12.8 s, against
+6.7 and 3.6 s without). All shared one computer, so this says little about a
+network, where a helper's targets are meant to be nearer than the asker's.
 
-## Steps, if built
+## Steps
 
-1. Partial summaries that merge into the same result as a direct report.
-2. The request, limits and coverage, with all targets allowing everyone.
+1. **Built.** Partial summaries that merge into the same result as a direct report.
+2. **Built.** The request, limits and coverage, with all targets allowing everyone.
 3. The asker's signed request, before any use outside tests.
 4. Compare with direct reports: time, coverage, traffic and the helpers' load.
 5. Full histories: keep, list, fetch and drop, after summaries have proved useful.
