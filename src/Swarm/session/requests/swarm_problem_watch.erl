@@ -2,7 +2,7 @@
 -module(swarm_problem_watch).
 -export([read/3,receive_report/5,answer/2,valid_notice/1,valid_report/1]).
 -ifdef(TEST).
--export([choose/3]).
+-export([choose/3,adjust/2]).
 -endif.
 -define(LEASE,20000).
 -define(ROWS,60).
@@ -52,7 +52,7 @@ read(Budget,Now,S) ->
             Notice=#{<<"problems_per_s">> => Budget,<<"quiet_ppm">> => Q,
                      <<"closer_ppm">> => C,<<"expires_ms">> => Now+?LEASE},
             EndAt=swarm_watch:renew(<<"watch_graph:",Id/binary>>,Notice,Last,Now,?LEASE),
-            Adjusted#{until := EndAt,since => Now,received => 0}
+            Adjusted#{until := EndAt,since => Now,received => 0,problems => 0}
     end,
     Rows=[R || #{received_ms := At}=R <- maps:get(rows,Next),Now-At< ?LEASE],
     View=(maps:with([budget,dropped],Next))#{sample => true,reports => Rows,
@@ -62,11 +62,17 @@ read(Budget,Now,S) ->
 %% Adapt once per renewal, including replies discarded at the local limit.
 adjust(_,#{until := undefined}=S) -> S;
 adjust(Now,#{since := At,received := Count,budget := B,quiet := Q,closer := C}=S) ->
-    Wanted=B*(Now-At),
-    if Count*1000>Wanted ->
-            S#{quiet := Q div 2,closer := max(1,C div 2)};
-       Count*2000<Wanted ->
-            S#{quiet := min(250000,max(1,Q*2)),closer := min(?SCALE,C*2)};
+    Budget=B*(Now-At),
+    Problems=maps:get(problems,S,0)*1000,
+    Quiet=Count*1000-Problems,
+    %% Leave half the budget free for trouble. Only thin problem reports
+    %% when they alone exceed the budget, even with quiet replies silenced.
+    Limit=min(Budget div 2,Budget-Problems),
+    if Problems>Budget -> S#{quiet := 0,closer := max(1,C div 2)};
+       Quiet>Limit -> S#{quiet := Q*Limit div Quiet};
+       Problems*2<Budget,C< ?SCALE -> S#{closer := min(?SCALE,C*2)};
+       Quiet*2<Limit,Q=:=0 -> S#{quiet := min(50000,C)};
+       Quiet*2<Limit -> S#{quiet := min(min(250000,C),Q*2)};
        true -> S
     end.
 
@@ -91,4 +97,8 @@ store(Author,Report,Now,S,Sample,B,N) ->
             Sample#{second => Second,used => Used+1,rows := [Row|lists:sublist(Rows,?ROWS-1)]};
         false -> Sample#{dropped := maps:get(dropped,Sample)+1}
     end,
-    S#{sample := Updated#{received := N+1}}.
+    Problems=maps:get(problems,Sample,0)+case maps:get(<<"health">>,Report) of
+        <<"closer">> -> 1;
+        <<"ok">> -> 0
+    end,
+    S#{sample := Updated#{received := N+1,problems => Problems}}.

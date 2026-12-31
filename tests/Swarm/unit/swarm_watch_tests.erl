@@ -123,6 +123,18 @@ problem_sample_test() ->
     S=#{sample => #{id => a,until => 20000,budget => 1,received => 0,dropped => 0,rows => []}},
     First=swarm_problem_watch:receive_report(p,a,Report,1000,S),
     ?assertEqual(First,swarm_problem_watch:receive_report(p,a,Report#{<<"seq">> := 1},2000,First)),
-    ?assertMatch(#{sample := #{dropped := 1,rows := [#{device := p}]}},
-                 swarm_problem_watch:receive_report(q,a,Report,1001,First)),
+    Trouble=Report#{<<"health">> := <<"closer">>},
+    ?assertMatch(#{sample := #{dropped := 1,received := 2,problems := 1,rows := [#{device := p}]}},
+                 swarm_problem_watch:receive_report(q,a,Trouble,1001,First)),
     ?assertEqual(First,swarm_problem_watch:receive_report(q,a,Report,20000,First)).
+
+healthy_sampling_yields_first_test() ->
+    S=#{until => 20000,since => 0,budget => 20,quiet => 100000,closer => 1000000},
+    Adjust=fun(OK,Bad) -> swarm_problem_watch:adjust(10000,S#{received => OK+Bad,problems => Bad}) end,
+    ?assertMatch(#{quiet := 50000,closer := 1000000},Adjust(200,40)),
+    ?assertMatch(#{quiet := 25000,closer := 1000000},Adjust(100,175)),
+    ?assertMatch(#{quiet := 0,closer := 1000000},Adjust(100,200)),
+    Busy=Adjust(100,201),
+    ?assertMatch(#{quiet := 0,closer := 500000},Busy),
+    ?assertMatch(#{quiet := 0,closer := 1000000},
+                 swarm_problem_watch:adjust(10000,Busy#{received := 0,problems := 0})).

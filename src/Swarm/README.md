@@ -319,7 +319,10 @@ every five seconds while interested. The first result may be empty.
 Each read returns up to 60 recent Devices. The Watch expires after 20 seconds
 without renewal. Each Device with Inspect allowed gets a staggered opportunity
 every five seconds. Quiet Devices start at 5% probability (maximum 25%).
-Devices taking a closer look start at 100%. The collector adjusts both
-probabilities on renewal. The limit (1–50, default 20) caps accepted reports
+Devices taking a closer look start at 100%. At renewal the collector
+targets at most half the budget for quiet replies, cutting them further
+if problem replies need the space. Only problem traffic exceeding the
+entire budget triggers a cut in its own probability. These odds affect
+future sends. Arrivals still share one first-come, first-served limit. The limit (1–50, default 20) caps accepted reports
 per second locally. Excess arrivals count as dropped. It cannot cap traffic
 in transit. This is a sample, with no expectation of a reply from any Device.

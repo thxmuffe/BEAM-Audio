@@ -43,6 +43,30 @@ first injection poll. Quiet sampling rose from 5% to 20%. After a burst the
 controller halved both rates to 10% quiet and 50% closer. Frequent repeats
 mean the fraction of reports marked closer cannot estimate prevalence.
 
+### Healthy replies yield first
+
+Repeated the preceding local trial with the same script and new sampling rule.
+All 500 were authorized at both checks. Joining took 23.36 s. The Watch kept
+problem probability at 100% and quiet probability near 9.84% during injection.
+
+| Measure | Previous | Healthy replies yield first |
+| --- | ---: | ---: |
+| Affected Devices seen by polls 1 / 2 / 3 after injection | 5 / 14 / 17 | 8 / 15 / 20 |
+| First poll showing all 20 cumulatively | 18.23 s | 9.21 s |
+| Other Devices flagged | 0 | 0 |
+| OK / problem arrivals during injection | 637 / 131 | 545 / 234 |
+| Distinct Devices seen across injection polls, including retained rows | 377 | 353 |
+| Cumulative collector drops at last poll | 44 | 4 |
+| Quiet off / on, kB/s | 40.3 / 121.5 | 41.5 / 112.4 |
+| Busy off / on, kB/s | 26.8 / 95.0 | 26.9 / 90.1 |
+
+Subtracting each run's own background gives 81.2 to 70.9 kB/s quiet
+(13% less) and 68.2 to 63.2 kB/s busy (7% less). No replies after expiry.
+One run per policy, fresh identities, random sampling and different links.
+The difference in detection time is an observation, not a guaranteed speedup.
+The healthy sample narrowed. This still tests simulated lag on responsive
+Devices, not blocked workers or audio under load.
+
 ## Graphs without a roll call
 
 A standalone graph now gossips one notice. Partial, watched and one-shot
