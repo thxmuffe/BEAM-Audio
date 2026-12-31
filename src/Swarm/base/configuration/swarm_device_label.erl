@@ -75,6 +75,11 @@ desktop_name() ->
 human(<<>>) -> {"Device",<<>>};
 human(Name) ->
     case binary:split(Name,<<" | ">>,[global]) of
+        [Type,Second] ->
+            case swarm_hex:valid(Second,byte_size(Second)) andalso byte_size(Second)>=6 of
+                true -> {clean(Type),Second};
+                false -> {lists:join(" ",[clean(Type),clean(Second)]),<<>>}
+            end;
         [Type,Second|Rest] ->
             {Given,Model}=case clean(Second) of
                 [16#201C|Chars] when Chars=/=[] ->
@@ -82,6 +87,8 @@ human(Name) ->
                         [16#201D|Reversed] -> {lists:reverse(Reversed),Type};
                         _ -> {[],Type}
                     end;
+                %% An Android hardware name is its model ("Pixel 9").
+                _ when Type =:= <<"Android">> -> {[],Second};
                 _ -> case string:prefix(Second,<<Type/binary," ">>) of
                     nomatch -> {[],Type};
                     _ -> {[],Second}

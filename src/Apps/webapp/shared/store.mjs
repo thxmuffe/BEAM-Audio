@@ -48,7 +48,8 @@ export const computerName = name => {
  const [kind, host, ...rest] = String(name || '').split(' | ').map(p => p.trim());
  return rest.length && host && !host.startsWith('“') && kind !== 'iPhone' && kind !== 'Android' ? host : null;
 };
-export const plainName = name => { const p = nameParts(name); return [p.given, p.model, p.kind, p.id].filter(Boolean).join(' · '); };
+// The same text as swarm_device_label:human/1; the hex end is identity, not a name.
+export const plainName = name => { const p = nameParts(name); return [p.given, p.model, p.kind].filter(Boolean).join(' '); };
 export const session = id => sessions.get(id);
 export const sessionList = () => order.map(id => sessions.get(id)).filter(Boolean);
 export const device = id => devices.get(id) || {id, name: String(id || '').slice(0, 12), local: false};

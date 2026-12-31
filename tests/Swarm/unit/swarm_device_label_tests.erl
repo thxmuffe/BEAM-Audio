@@ -86,3 +86,15 @@ windows_family_type_test() ->
     ?assertEqual(<<"Windows">>,swarm_device_label:family_type(Reg("To be filled by O.E.M."))),
     ?assertEqual(<<"Windows">>,swarm_device_label:family_type(Reg("Default string"))),
     ?assertEqual(<<"Windows">>,swarm_device_label:family_type("ERROR: The system was unable to find the specified registry key or value.")).
+
+%% The same cases as the web UI's plainName (src/Apps/webapp/test/store.test.mjs).
+human_test() ->
+    [?assertEqual(Shown,unicode:characters_to_binary(element(1,swarm_device_label:human(unicode:characters_to_binary(Label)))))
+     || {Label,Shown} <- [{"Linux | “Azure-1” | 17A924C7",<<"Azure-1 Linux"/utf8>>},
+         {"Mac | “Kitchen” | Web | 65013 | A149E45C",<<"Kitchen Mac Web"/utf8>>},
+         {"Mac | BC-CG69GYK56R | 207A0678",<<"Mac"/utf8>>},
+         {"iPhone | A9A23750",<<"iPhone"/utf8>>},
+         {"iPhone | iPhone 12 mini | F2447ECC",<<"iPhone 12 mini"/utf8>>},
+         {"iPhone | iPhoneX | F2447ECC",<<"iPhone"/utf8>>},
+         {"Android | Pixel 9 | F2447ECC",<<"Pixel 9"/utf8>>},
+         {"Android | “Kitchen” | F2447ECC",<<"Kitchen Android"/utf8>>}]].

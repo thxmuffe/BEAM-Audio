@@ -28,16 +28,17 @@ test('Device names: model, kind and short id; given names stay as they are',asyn
  const {nameParts,plainName}=await import('../shared/store.mjs');
  assert.deepEqual(nameParts('Mac | BC-CG69GYK56R | Web | 65013 | A149E45C'),{given:'',model:'Mac',kind:'Web',id:'A149E45C'});
  assert.deepEqual(nameParts('Linux | “Azure-1” | 17A924C7'),{given:'Azure-1',model:'Linux',kind:'',id:'17A924C7'});
- assert.equal(plainName('Linux | “Azure-1” | 17A924C7'),'Azure-1 · Linux · 17A924C7');
- assert.equal(plainName('Mac | “Kitchen” | Web | 65013 | A149E45C'),'Kitchen · Mac · Web · A149E45C');
- assert.equal(plainName('iPhone | A9A23750'),'iPhone · A9A23750');
- assert.equal(plainName('iPhone | iPhone 12 mini | F2447ECC'),'iPhone 12 mini · F2447ECC');
- assert.equal(plainName('iPhone | iPhoneX | F2447ECC'),'iPhone · F2447ECC');
- assert.equal(plainName('Android | Pixel 9 | F2447ECC'),'Pixel 9 · F2447ECC');
- assert.equal(plainName('Android | “Kitchen” | F2447ECC'),'Kitchen · Android · F2447ECC');
- assert.equal(plainName('Android | F2447ECC'),'Android · F2447ECC');
- assert.equal(plainName('Mac | BC-CG69GYK56R | F3F37F0D'),'Mac · F3F37F0D');
- assert.equal(plainName('CLI Mac | Test Mac | 28343654'),'CLI Mac · 28343654');
+ assert.equal(plainName('Linux | “Azure-1” | 17A924C7'),'Azure-1 Linux');
+ assert.equal(plainName('Mac | “Kitchen” | Web | 65013 | A149E45C'),'Kitchen Mac Web');
+ assert.equal(plainName('Mac | BC-CG69GYK56R | 207A0678'),'Mac');
+ assert.equal(plainName('iPhone | A9A23750'),'iPhone');
+ assert.equal(plainName('iPhone | iPhone 12 mini | F2447ECC'),'iPhone 12 mini');
+ assert.equal(plainName('iPhone | iPhoneX | F2447ECC'),'iPhone');
+ assert.equal(plainName('Android | Pixel 9 | F2447ECC'),'Pixel 9');
+ assert.equal(plainName('Android | “Kitchen” | F2447ECC'),'Kitchen Android');
+ assert.equal(plainName('Android | F2447ECC'),'Android');
+ assert.equal(plainName('Mac | BC-CG69GYK56R | F3F37F0D'),'Mac');
+ assert.equal(plainName('CLI Mac | Test Mac | 28343654'),'CLI Mac');
  assert.equal(plainName('Living room'),'Living room');
 });
 
