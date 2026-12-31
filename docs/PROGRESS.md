@@ -1,5 +1,12 @@
 # Current implementation and validation
 
+## A press listens, then settles — 2026-12-31
+
+After a new Automatic choice or parameter the writer listens for 5 to 20 s and
+settles up or down (owner's choice). Before, a lower value was decided after
+250 ms and refused while any listener had not answered. Lowering without a press
+still waits for everyone. Unit tests only; needs a new build of the writer.
+
 ## Each Device says what Response time it needs — 2026-12-31
 
 The graph report carries `needs_ms`, and the list's Needs column shows it. Older

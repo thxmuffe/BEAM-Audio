@@ -277,10 +277,10 @@ plus the Response time.
   yet shows no choice.
 - Automatic's parameter is one number for the whole Session, and only a person changes it.
   Adjustments change the Response time, never the parameter.
-- A new parameter recalculates at once from the delays already measured. Every listener
-  says its latest delay, and 250 ms later the writer sets 120% of the target, up or down.
-  Without a fresh report it uses the last one known, up to 160 s old. For three more
-  seconds the value also follows later reports down. Nothing is measured again first.
+- Choosing Automatic or changing its parameter asks every listener for its latest delay.
+  If the value is too low for what is known, the writer raises it 250 ms later. It then
+  listens for at least five and at most 20 seconds and settles on the highest target
+  heard plus 20%, up or down. A listener silent throughout may drop out.
 - Fixed settings keep delay measurements local.
 - A new Session, or a new writer that has never set a value, first collects samples for at
   least five seconds and at most 20, until three seconds after the last rise of 25 ms or
