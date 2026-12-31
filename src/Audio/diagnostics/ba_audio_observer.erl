@@ -4,7 +4,7 @@
 %% Meters stay local: other Devices see them only in collected graph reports.
 -module(ba_audio_observer).
 -behaviour(gen_server).
--export([start_link/0,level_history/2,trouble/1,flag/1,problem/0]).
+-export([start_link/0,level_history/2,problem/0]).
 -export([gossip_topic/1,gossip_event/1]).
 -ifdef(TEST).
 -export([keep/3,closer_look/2]).
@@ -18,18 +18,15 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
 
-%% This Device saw a fault of its own.
-trouble(Kind) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{trouble,Kind}).
 problem() -> gen_server:call(swarm_session_scope:ref(?MODULE),problem,500).
-%% What came from this neighbour failed: look closer here, and ask it to.
-flag(Peer) -> gen_server:cast(swarm_session_scope:ref(?MODULE),swarm_sticky_labels:attach(needs_attention,Peer)).
 
 %% A neighbour's flag (swarm_gossip_owners): a request to look closer, which lapses.
 gossip_topic(<<"closer">>) -> {closer,addressed,60000,fun(V) when map_size(V)=:=0 -> ok end};
 gossip_topic(_) -> undefined.
 gossip_event({delivered,#{author := A,topic := <<"closer">>}}) ->
     case swarm_session:current() of
-        {ok,#{neighbours := Neighbours}} -> [trouble(flag) || lists:member(A,Neighbours)],ok;
+        {ok,#{neighbours := Neighbours}} -> [gen_server:cast(swarm_session_scope:ref(?MODULE),{trouble,flag})
+             || lists:member(A,Neighbours)],ok;
         _ -> ok
     end;
 gossip_event(_) -> ok.
@@ -40,6 +37,8 @@ level_history(From,To) ->
 
 init([]) ->
     process_flag(trap_exit,true),
+    %% Streams publish what went wrong for them: {trouble,Kind} and needs_attention.
+    swarm_published_state:subscribe(ba_stream_trouble),
     Owner=swarm_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new(swarm_settings:app(level_history_hours,undefined)),load => #{},sync_seen => {none,none}}}.
 handle_call(problem,_,S) ->
     {reply,problem(now_ms(),S),S};
@@ -58,6 +57,7 @@ handle_cast({needs_attention,Peer},S) ->
     end,
     {noreply,closer_look(starved,Now,S#{flagged => Flagged})};
 handle_cast(_,S) -> {noreply,S}.
+handle_info({published_state,_,ba_stream_trouble,What},S) -> handle_cast(What,S);
 handle_info(sample,#{owner := Owner}=S) ->
     erlang:send_after(250,self(),sample),
     Current=read_levels(clock_sync(S)),

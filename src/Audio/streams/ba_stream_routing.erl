@@ -175,7 +175,10 @@ apply_decision(switch,Engine,#{ssrc := Ssrc,conn := Conn},S) ->
     end.
 
 flag_provider(Conn,#{inputs := Inputs}) ->
-    case Inputs of #{Conn := {Peer,_,_}} -> ba_audio_observer:flag(Peer);_ -> ok end.
+    case Inputs of #{Conn := {Peer,_,_}} -> flag(Peer);_ -> ok end.
+%% What came from this neighbour failed: diagnostics looks closer, here and there.
+flag(Peer) ->
+    swarm_published_state:notify(ba_stream_trouble,swarm_sticky_labels:attach(needs_attention,Peer)).
 
 %% 5. A switch recovers only if the new route delivers. Silence there too
 %%    means both providers are gone: replace one now, instead of swapping
@@ -215,7 +218,7 @@ replace_silent(Ssrc,Conn,#{subscriptions := Subs}=S) ->
                 [{Id,#{intent := #{device := Origin,source_key := Source},incarnation := Inc}}|_] ->
                     Pub={Origin,Source,Inc},
                     ba_stream_history:event(starved,both_silent,#{ssrc => Ssrc,conn => Conn,peer => Peer}),
-                    [ba_audio_observer:flag(Silent) || Silent <- [Peer,OldPeer]],
+                    [flag(Silent) || Silent <- [Peer,OldPeer]],
                     Deferred=defer_peer(Id,OldPeer,silent,defer_peer(Id,Peer,silent,S)),
                     #{feeds := Feeds}=Deferred,
                     Forgotten=Deferred#{feeds := Feeds#{Key := ba_stream_route:starved(Feed)},
