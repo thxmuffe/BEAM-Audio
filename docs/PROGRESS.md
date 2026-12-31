@@ -1,5 +1,11 @@
 # Current implementation and validation
 
+## Each Device says what Response time it needs — 2026-12-31
+
+The graph report carries `needs_ms`, and the list's Needs column shows it. Older
+builds ignore the field. Checked with two silent local listeners, which showed
+10 ms each; not tried on real Devices.
+
 ## A late joiner learns who is playing — 2026-12-31
 
 What only neighbours hear (playing, rating) was handed to a new link only when

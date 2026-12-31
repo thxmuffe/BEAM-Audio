@@ -132,7 +132,13 @@ wrong_known_fields_refuse_the_report_test() ->
     [?assertEqual({Field,error},{Field,ba_device_report:decode(ba_device_report:encode(Report#{Field => <<"wrong">>}),Peer,<<"session">>)})
      || Field <- [<<"at_us">>,<<"direct">>,<<"neighbours">>,<<"relayed">>,<<"media">>,<<"errors">>,<<"audio">>,
         <<"audio_measurements">>,<<"clock">>,<<"gossip_transport">>,<<"gossip_kinds">>,<<"gossip_scheduling">>,
-        <<"gossip_synchronization">>,<<"rating">>,<<"addresses">>,<<"build">>]].
+        <<"gossip_synchronization">>,<<"rating">>,<<"addresses">>,<<"build">>,<<"needs_ms">>]].
+
+a_graph_node_carries_the_response_time_its_device_needs_test() ->
+    Peer=binary:copy(<<"B">>,64),
+    Remote=(snapshot(Peer,[],[]))#{<<"relayed">> => [],<<"needs_ms">> => 2100},
+    {ok,Decoded}=ba_device_report:decode(ba_device_report:encode(Remote),Peer,<<"session">>),
+    ?assertMatch({ok,#{devices := #{Peer := #{<<"needs_ms">> := 2100}}}},ba_connection_map:merge([Decoded])).
 
 %% LAN addresses travel with the node for the graph header; only IPv4 text passes.
 graph_nodes_carry_lan_addresses_test() ->

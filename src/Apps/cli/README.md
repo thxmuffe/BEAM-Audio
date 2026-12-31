@@ -988,9 +988,9 @@ Sessions. Colours can be disabled with `NO_COLOR=1`.
 Each Device reports its current meters in collected graphs. Meter history is read separately on demand. Peak levels appear in dBFS in the
 Mic, Speaker, and On air columns when they fit. The Needs column is the Response
 time a Device needs: from capture at the source to the earliest it could play it,
-network, buffering and its speakers included. It shows only what reached this
-Device, mostly reports asking for a higher Response time (see
-[Session time](../../../docs/DESIGN.md)). In every column a dash means there is
+network, buffering and its speakers included. Each Device sends its own figure in the
+graph it answers with; one on an older build shows it only when its delay report
+reached this Device (see [Session time](../../../docs/DESIGN.md)). In every column a dash means there is
 no reading and a tilde marks an old one. Use `--metrics` to include detailed local diagnostics.
 Use `beamaudio inspect device --deviceid ID` for detailed remote diagnostics
 under the Device's Inspect policy.

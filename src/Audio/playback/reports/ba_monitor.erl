@@ -49,7 +49,8 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
             [meter_row(Row,maps:get(Id,Levels,#{})) || #{id := Id}=Row <- ReadRows];
         _ -> ReadRows
     end,
-    Reports=ba_response_time:delay_reports(),
+    %% A collected report carries its Device's own figure, newer than gossip's.
+    Reports=maps:merge(ba_response_time:delay_reports(),needs(Graph)),
     Privileges=case maps:get(state,Session) of
         authorized -> swarm_device_state:device_privileges();
         _ -> #{}
@@ -58,6 +59,11 @@ snapshot(#{metrics := Metrics}=Options) when is_boolean(Metrics) ->
         || #{id := Id}=Row <- Rows],
     Base=(swarm_monitor:network(Session,CollectionError))#{version => maps:get(version,Local),session => reported_session(Session,Devices),device => Self,clock => maps:get(clock,Local),devices => Devices},
     maps:merge(Base,Graph).
+
+needs(#{graph := #{devices := Devices}}) ->
+    maps:from_list([{Id,#{reported_delay_ms => Ms,reported_delay_age_ms => 0}} ||
+        {Id,#{<<"needs_ms">> := Ms}} <- maps:to_list(Devices)]);
+needs(_) -> #{}.
 
 %% The collection may hear a broadcaster before local gossip catches up.
 reported_session(#{state := authorized}=Session,Devices) ->
