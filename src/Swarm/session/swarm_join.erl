@@ -3,7 +3,7 @@
 %% Keep the registered name used by scoped callers and process monitors.
 -define(SERVER,swarm_join).
 -behaviour(gen_server).
--export([start_link/0,create/3,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,ended/1,consent_token/1,set_consent/2,revoke/1]).
+-export([start_link/0,create/3,create/4,join/1,join/2,start/1,status/0,connection/0,disconnect/0,remember/2,leave/0,ended/1,consent_token/1,set_consent/2,revoke/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([disconnect/1,forget_session/1,forget_local/1,published/0]).
 -ifdef(TEST).
@@ -11,9 +11,13 @@
 -endif.
 start_link() -> gen_server:start_link(swarm_session_scope:registration(?SERVER),?MODULE,[],[]).
 %% A scoped Session's ID is derived from this Device's key and the scope's nonce.
-create(Name,Receptions,Nonce) ->
-    Config=case Nonce of undefined -> #{mode => create,name => Name,receptions => Receptions};
+create(Name,Receptions,Nonce) -> create(Name,Receptions,Nonce,#{}).
+%% Options may mark the new Session's invitation remote control (AVOIN plan,
+%% 2026-12-31): accepting it then means accepting to be controlled.
+create(Name,Receptions,Nonce,Options) ->
+    Base=case Nonce of undefined -> #{mode => create,name => Name,receptions => Receptions};
         _ -> #{mode => create,name => Name,receptions => Receptions,nonce => Nonce} end,
+    Config=case maps:get(remote_control,Options,false) of true -> Base#{remote_control => true};false -> Base end,
     start(case swarm_session_scope:current() of undefined -> Config;Id -> Config#{session => Id} end).
 join(Link) -> join(Link,undefined).
 join(Link,undefined) -> start(#{mode => join,invitation => Link});
@@ -271,7 +275,9 @@ owner_fallback(<<>>) -> <<"the hosting Device">>;
 owner_fallback(Id) -> <<"Device ",(binary:part(Id,0,min(12,byte_size(Id))))/binary>>.
 membership_status() ->
     try swarm_session:status() catch exit:_ -> #{state => ending} end.
-valid(#{mode := create,name := Name,receptions := Receptions}) ->
+valid(#{mode := create}=Config) when not is_map_key(remote_control,Config) ->
+    valid(Config#{remote_control => false});
+valid(#{mode := create,name := Name,receptions := Receptions,remote_control := RC}) when is_boolean(RC) ->
     try true = is_binary(Name) andalso byte_size(Name)>0 andalso byte_size(Name)=<128,
         true = is_list(unicode:characters_to_list(Name)),ok = swarm_invitation:urls(Receptions),true
     catch _:_ -> false end;

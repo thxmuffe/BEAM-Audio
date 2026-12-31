@@ -70,7 +70,7 @@ session_test_() ->
       fun ban_needs_its_own_privilege/0,
       fun forget_and_ban_are_about_other_devices/0,
       fun bridge_json_protocol/0,
-      fun owner_name_in_connection/0,
+      fun owner_name_in_connection/0,fun creating_remote_control_marks_the_session/0,
       fun crash_notice_does_not_block_supervision/0,fun chat_restarts_alone/0,fun lanes_restart_alone/0]] end}.
 
 %% Commands run in the Device's first Session tab, as the app's do.
@@ -94,6 +94,19 @@ await_banned(Peer,N) ->
 await_unbanned(Peer,0) -> error({still_banned,Peer});
 await_unbanned(Peer,N) ->
     case swarm_gossip:banned(Peer) of false -> ok;true -> receive after 10 -> ok end,await_unbanned(Peer,N-1) end.
+
+%% Creating with the remote_control option marks the Session's own status,
+%% so a Device can tell it is in one without parsing its own invitation.
+creating_remote_control_marks_the_session() ->
+    #{<<"error">> := null,session_id := Id}=swarm_sessions:request(#{<<"method">> => <<"create_session">>,
+        <<"name">> => <<"Remote Controlled by Paavo">>,<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>],
+        <<"remote_control">> => true}),
+    put(swarm_session_scope,Id),
+    ?assertEqual(true,maps:get(remote_control,swarm_session:status())),
+    end_session(),
+    create(<<"Ordinary">>),
+    ?assertEqual(false,maps:get(remote_control,swarm_session:status())),
+    end_session().
 
 owner_name_in_connection() ->
     Join=swarm_session_scope:ref(swarm_join),Original=sys:get_state(Join),

@@ -40,7 +40,8 @@ boot(#{mode := create,name := Name,receptions := URLs} = Config,#{id := Id} = S)
     Nonce = maps:get(nonce,Config,swarm_hex:random(16)),Session = swarm_invitation:session_id(Id,Nonce),
     case maps:find(session,Config) of {ok,Wanted} -> Session = Wanted;error -> ok end,
     I = #{<<"v">> => 1,<<"type">> => <<"invitation">>,<<"session">> => Session,<<"authority">> => Id,
-          <<"nonce">> => Nonce,<<"secret">> => swarm_hex:random(16),<<"receptions">> => URLs,<<"name">> => Name},
+          <<"nonce">> => Nonce,<<"secret">> => swarm_hex:random(16),<<"receptions">> => URLs,<<"name">> => Name,
+          <<"remote_control">> => maps:get(remote_control,Config,false)},
     %% The link carries no name: joiners learn it from this record.
     Started=start(swarm_invitation:link(I),I,maps:get(reception,Config,hd(URLs)),S),
     publish(swarm_session_records:write(<<"session_name">>,#{<<"name">> => Name},Started));
@@ -64,7 +65,7 @@ start(Link,I,Primary,#{id := Id}=S) ->
     Ready = (swarm_neighbourhoods:start(maps:merge(S,swarm_neighbours:initial())))#{envelope => swarm_authentication:envelope_key(Secret),invitation => Invitation,
         join => swarm_authentication:join(Session,Id,InvitationKey),link => Link,session => Session,authority => Creator,
         cap => swarm_invitation:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
-        held => Held,settings => #{},state => authorized},
+        held => Held,settings => #{},state => authorized,remote_control => maps:get(<<"remote_control">>,I,false)},
     ok = swarm_reception:configure(Session,URLs,Primary,#{}),
     ok = swarm_reception:advertise(maps:get(cap,Ready)),
     publish(checkpoint(swarm_privileges:promise_held(Ready))).
@@ -114,6 +115,7 @@ membership_changed(S,Next) ->
 
 status_view(S) ->
     #{id => maps:get(id,S),session => maps:get(session,S),privileges => swarm_privileges:names(maps:get(held,S)),
+        remote_control => maps:get(remote_control,S,false),
         grant_holders => swarm_privileges:grant_holders(S),name => swarm_session_operations:name(S),owner => maps:get(authority,S),
         requests => swarm_privileges:open_requests(S),
         state => maps:get(state,S),grant_holder_present => grant_holder_present(S),

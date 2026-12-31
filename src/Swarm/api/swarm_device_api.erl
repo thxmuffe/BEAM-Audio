@@ -160,7 +160,8 @@ command(join_session,#{<<"invitation">> := Link}=R) ->
 command(leave_session,_) -> swarm_join:leave();
 %% A Session exists once its invitation link exists: creating one makes its link.
 command(create_session,#{<<"name">> := Name,<<"receptions">> := Receptions}=R) ->
-    case swarm_join:create(Name,Receptions,maps:get(<<"nonce">>,R,undefined)) of
+    Options=#{remote_control => maps:get(<<"remote_control">>,R,false)},
+    case swarm_join:create(Name,Receptions,maps:get(<<"nonce">>,R,undefined),Options) of
         ok ->
             %% The Session said its name before its link was saved.
             _=try {ok,Link}=remember_link(swarm_session:invite(null)),{_,I}=swarm_invitation:parse_invitation(Link),
