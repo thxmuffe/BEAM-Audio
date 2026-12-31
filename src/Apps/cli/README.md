@@ -1361,7 +1361,8 @@ each Device as capacity allows (minimum interval ten seconds by default), keepin
 memory, also what the Devices have since discarded and what a Device that left had
 told. The page is at http://127.0.0.1:8700/, for this computer only. It can show
 the last 15 minutes, the last hour or everything. Ctrl-C saves the whole
-collection in temporary storage (use `--out DIR` to keep it). The reads are Session traffic themselves, so
+collection in temporary storage (use `--out DIR` to keep it). It first says it is
+aborting, and after 30 s quits even if the save has not finished. The reads are Session traffic themselves, so
 choose a longer `--every` in a large Session.
 
 Live collection first requests one page each of recent levels (last eight

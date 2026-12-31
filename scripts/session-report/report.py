@@ -22,6 +22,7 @@ CORE = HERE.parents[1]
 
 MAX_DEVICE_READS = 3
 STOP = threading.Event()
+ABORT_SECONDS = 30  # to stop reads and save after Ctrl-C, before quitting anyway
 
 
 def cli(*args, limit=120):
@@ -53,6 +54,22 @@ def cli(*args, limit=120):
                     pass
         out, _ = run.communicate()
     return out.rpartition("\n")[0], error
+
+
+def interrupt(*_):
+    """The first Ctrl-C says so and limits the wait; more of them change nothing."""
+    if STOP.is_set():
+        return
+    STOP.set()
+
+    def give_up():
+        print("Gave up waiting. The report may be incomplete.", file=sys.stderr, flush=True)
+        os._exit(130)
+    print(f"Aborting, please wait: at most {ABORT_SECONDS} s.", file=sys.stderr, flush=True)
+    timer = threading.Timer(ABORT_SECONDS, give_up)
+    timer.daemon = True
+    timer.start()
+    raise KeyboardInterrupt
 
 
 def pages(out):
@@ -566,11 +583,6 @@ def live(found, port, every, folder):
             with lock:
                 device.busy = False
 
-    def stop(*_):
-        raise KeyboardInterrupt
-    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
-        if hasattr(signal, name):
-            signal.signal(getattr(signal, name), stop)
     try:
         while True:
             began = time.monotonic()
@@ -604,9 +616,6 @@ def live(found, port, every, folder):
         pass
     finally:
         STOP.set()
-        for name in ("SIGINT", "SIGTERM", "SIGHUP"):
-            if hasattr(signal, name):
-                signal.signal(getattr(signal, name), signal.SIG_IGN)
         pool.shutdown(wait=True, cancel_futures=True)
         with lock:
             if found.end > found.start:
@@ -638,6 +647,9 @@ def summary(via, start, end, device):
 
 def main():
     STOP.clear()
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), interrupt)
     parser = argparse.ArgumentParser(prog="beamaudio report", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--last", type=duration, default=900, help="range ending now (default 15m)")
     parser.add_argument("--from", dest="start", type=clock, help="local HH:MM[:SS] or ISO time")
@@ -692,4 +704,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)
