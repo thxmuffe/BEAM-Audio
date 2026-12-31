@@ -73,6 +73,7 @@ session_test_() ->
       fun owner_name_in_connection/0,fun creating_remote_control_marks_the_session/0,
       fun remote_control_authorizes_only_in_a_remote_control_session/0,
       fun remote_control_joins_the_new_session_and_leaves_the_old/0,
+      fun group_join_finds_the_named_sessions_own_tab/0,
       fun crash_notice_does_not_block_supervision/0,fun chat_restarts_alone/0,fun lanes_restart_alone/0]] end}.
 
 %% Commands run in the Device's first Session tab, as the app's do.
@@ -134,7 +135,7 @@ remote_control_joins_the_new_session_and_leaves_the_old() ->
         <<"name">> => <<"Old audio Session">>,<<"receptions">> => [<<"ws://127.0.0.1:4001/reception">>],
         <<"session">> => Blank}),
     put(swarm_session_scope,Control),
-    ?assertEqual([Control,Old],lists:sort(swarm_remote_control:held_sessions())),
+    ?assertEqual(lists:sort([Control,Old]),lists:sort(swarm_remote_control:held_sessions())),
     NewLink=swarm_invitation:link(#{<<"authority">> => binary:copy(<<"9">>,64),<<"nonce">> => binary:copy(<<"8">>,32),
                                    <<"secret">> => binary:copy(<<"7">>,32),<<"receptions">> => [<<"ws://127.0.0.1:4002/reception">>]}),
     Target=swarm_remote_control:target(NewLink),
@@ -152,6 +153,27 @@ await_held(Scope,Want,N) ->
         false -> timer:sleep(10),await_held(Scope,Want,N-1)
     end.
 
+%% A group is only a local name for a link: it is resolved to whichever tab of
+%% THIS Device already holds that Session, never asked for or guessed. Whether
+%% a delivered join command is then carried out is already covered by
+%% remote_control_joins_the_new_session_and_leaves_the_old, which calls
+%% gossip_event directly; this only checks the routing group_join adds on top.
+group_join_finds_the_named_sessions_own_tab() ->
+    #{<<"error">> := null,session_id := Control}=swarm_sessions:request(#{<<"method">> => <<"create_session">>,
+        <<"name">> => <<"Remote Controlled by Paavo">>,<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>],
+        <<"remote_control">> => true}),
+    put(swarm_session_scope,Control),
+    {ok,ControlLink}=swarm_session:invite(null),
+    ?assertMatch(#{<<"remotes">> := _},swarm_remote_groups:set(<<"remotes">>,ControlLink)),
+    ?assertEqual(error,swarm_remote_groups:get(<<"no-such-group">>)),
+    NewLink=swarm_invitation:link(#{<<"authority">> => binary:copy(<<"5">>,64),<<"nonce">> => binary:copy(<<"6">>,32),
+                                   <<"secret">> => binary:copy(<<"7">>,32),<<"receptions">> => [<<"ws://127.0.0.1:4003/reception">>]}),
+    ?assertMatch(#{<<"error">> := <<"No such group.">>},
+        swarm_sessions:request(#{<<"method">> => <<"group_join">>,<<"group">> => <<"wrong-name">>,<<"invitation">> => NewLink})),
+    ?assertMatch(#{<<"error">> := null},
+        swarm_sessions:request(#{<<"method">> => <<"group_join">>,<<"group">> => <<"remotes">>,<<"invitation">> => NewLink})),
+    #{<<"error">> := null}=swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Control}),
+    ?assertEqual(#{},swarm_remote_groups:forget(<<"remotes">>)).
 owner_name_in_connection() ->
     Join=swarm_session_scope:ref(swarm_join),Original=sys:get_state(Join),
     {Pub,Key}=crypto:generate_key(eddsa,ed25519),Id=binary:encode_hex(Pub),Nonce=binary:copy(<<"A">>,32),

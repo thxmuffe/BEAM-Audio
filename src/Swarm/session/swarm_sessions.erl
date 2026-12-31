@@ -293,6 +293,21 @@ prepare(Id,#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Comman
         end
     catch _:_ -> {error,<<"Invalid invitation or Session unavailable.">>} end;
 %% A created Session's ID names its creator, so an empty slot takes that ID.
+%% A named group (swarm_remote_groups) is only ever a local shorthand for the
+%% Session its saved link names; this Device must already be a member, found
+%% among its own tabs, never guessed or asked for.
+prepare(_,#{<<"method">> := <<"group_join">>,<<"group">> := Name},#{tabs := Tabs}) ->
+    case swarm_remote_groups:get(Name) of
+        {ok,Link} ->
+            try
+                {_,#{<<"session">> := Target}}=swarm_invitation:parse_invitation(Link),
+                case [Slot || #{id := Slot,session := S} <- Tabs,S=:=Target] of
+                    [Slot|_] -> {ready,Slot};
+                    [] -> {error,<<"Not a member of that group's Session on this Device.">>}
+                end
+            catch _:_ -> {error,<<"The group's saved link no longer parses.">>} end;
+        error -> {error,<<"No such group.">>}
+    end;
 prepare(Id,#{<<"method">> := <<"create_session">>}=Command,#{tabs := Tabs})
         when not is_map_key(<<"nonce">>,Command) ->
     case blank(Id,Tabs) of

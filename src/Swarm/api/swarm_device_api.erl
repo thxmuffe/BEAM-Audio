@@ -60,6 +60,15 @@ commands() -> [
     {close_session,window,action,<<"Close a Session tab, leaving that Session (answered by swarm_sessions).">>,
         [{<<"session">>,<<"string">>,required,<<"The tab's id from list_sessions.">>}]},
     {forget_saved_session,window,action,<<"Forget a saved Session.">>,[{<<"entry">>,<<"string">>,required,<<"The saved Session's id.">>}]},
+    %% ---- Groups: a local name for one Session's link, never a resolved Device list.
+    {group_set,window,action,<<"Save an invitation link under a local group name.">>,
+        [{<<"group">>,<<"string">>,optional,<<"The group's name; default \"\" if omitted.">>},
+         {<<"link">>,<<"string">>,required,<<"The invitation link to save.">>}]},
+    {group_forget,window,action,<<"Forget a local group name.">>,[{<<"group">>,<<"string">>,required,<<"The group's name.">>}]},
+    {group_list,window,read,<<"The locally saved groups.">>,[]},
+    {group_join,window,action,<<"Ask a group's Session to join another invitation (answered by swarm_sessions, routed into that Session).">>,
+        [{<<"group">>,<<"string">>,optional,<<"The group's name; default \"\" if omitted.">>},
+         {<<"invitation">>,<<"string">>,required,<<"The invitation to ask the group's Session to join.">>}]},
     %% ---- The app's native host
     {network_changed,host,action,<<"The network changed; reconnect where a path is stale.">>,
         [{<<"details">>,<<"object">>,optional,<<"What changed, as the platform reports it.">>}]},
@@ -158,6 +167,16 @@ command(join_session,#{<<"invitation">> := Link}=R) ->
         Other -> Other
     end;
 command(leave_session,_) -> swarm_join:leave();
+%% Groups (AVOIN plan, 2026-12-31): a local name for one Session's link, so a
+%% later command can name the Session instead of repeating its invitation.
+%% "" (the default group's name) is itself a valid, if blunt, choice.
+command(group_set,#{<<"link">> := Link}=R) ->
+    swarm_remote_groups:set(maps:get(<<"group">>,R,<<>>),Link);
+command(group_forget,#{<<"group">> := Name}) -> swarm_remote_groups:forget(Name);
+command(group_list,_) -> swarm_remote_groups:list();
+%% swarm_sessions already ran this inside the group's own Session (its
+%% prepare/3 clause); here it is only the remote control command itself.
+command(group_join,#{<<"invitation">> := Link}) -> swarm_remote_control:join(Link);
 %% A Session exists once its invitation link exists: creating one makes its link.
 command(create_session,#{<<"name">> := Name,<<"receptions">> := Receptions}=R) ->
     Options=#{remote_control => maps:get(<<"remote_control">>,R,false)},

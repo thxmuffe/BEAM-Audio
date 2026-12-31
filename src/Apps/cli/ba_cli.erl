@@ -167,6 +167,14 @@ spec(Root) ->
                         (#{clock_sync := true}=A) -> ba_cli_endpoints:clocks(A);
                         (A) -> swarm_cli_measurements:run(A) end},
       "join" => Device(fun swarm_cli:join/1,[#{name => link,long => "-link",type => string,required => true}]),
+      "group" => #{help => "A local name for one Session's invitation link (a remote control "
+                   "Session, typically). --from saves it; --join sends that Session's members a "
+                   "remote join command for another invitation; with neither, prints the saved groups.",
+          arguments => [#{name => name,long => "-name",type => string,default => "",
+              help => "The group's name; the empty default names the Session this Device last --from'd."},
+           #{name => from,long => "-from",type => string,help => "Save this invitation under the group's name."},
+           #{name => join,long => "-join",type => string,help => "Ask the group's Session to join this invitation."}],
+          handler => fun swarm_cli:group/1},
       "leave" => #{help => "Leave a Session: the one named by its link or ID, all of this Device's, or its first open one.",
           arguments => [#{name => all,long => "-all",action => {store,true},default => false},
                         #{name => session,long => "-session",type => string,help => "The Session's link or ID."}],
