@@ -58,15 +58,11 @@ run(#{<<"method">> := <<"capabilities">>}=Command) ->
                                     <<"request_id">> => swarm_hex:random(16)});
 run(Command) -> swarm_sessions:request(Command).
 
-%% swarm_sessions, not swarm_join directly: it picks an empty tab for the new
-%% Session (or the one already holding it), never this remote control tab.
-
 %% A blank tab to join into, never the one occupied by the remote control
 %% Session itself or any other. Without naming one, swarm_sessions would try
 %% the first tab, which here always holds a Session already.
 blank_tab() ->
-    #{sessions := Tabs}=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
-    case [Id || #{id := Id,session := null} <- Tabs] of
+    case [Id || #{id := Id,session := null} <- tabs()] of
         [Id|_] -> Id;
         [] -> #{session_id := Id}=swarm_sessions:request(#{<<"method">> => <<"new_session">>}),Id
     end.
@@ -89,9 +85,8 @@ close(Held,Keep) ->
 
 %% Every Session this Device already holds, remote control included (it is
 %% filtered out above by this gossip's own scope, after the join).
-held_sessions() ->
-    #{sessions := Tabs}=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
-    [Id || #{session := Id} <- Tabs,is_binary(Id)].
+held_sessions() -> [Id || #{session := Id} <- tabs(),is_binary(Id)].
+tabs() -> maps:get(sessions,swarm_sessions:request(#{<<"method">> => <<"list_sessions">>})).
 
 target(Link) -> try {_,#{<<"session">> := Id}}=swarm_invitation:parse_invitation(Link),Id catch _:_ -> undefined end.
 

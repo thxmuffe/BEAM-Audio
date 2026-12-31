@@ -197,6 +197,8 @@ copy_log(Name,Query,Chunk,F,Size,Version) ->
             copy_log(Name,Q,log_chunk(Name,Q),F,Size,Version);
         false -> fail(1,<<"Log ended before its reported size; retry.">>)
     end.
+leave(#{group := _,all := true}) -> fail(2,<<"A group leaves its current Sessions; drop --all.">>);
+leave(#{group := _,session := _}) -> fail(2,<<"A group leaves its current Sessions; drop --session.">>);
 leave(#{group := _}=A) -> act(A,[#{<<"method">> => <<"leave_session">>}]);
 leave(#{all := true,session := _}) -> fail(2,<<"Name one Session or all, not both.">>);
 leave(#{all := true}=A) ->
@@ -301,10 +303,7 @@ neighbour_id(Name,Text) ->
             end
     end.
 
-call_device(#{group := _,request := Text}=A) when Text=/="-" ->
-    act(A,[json:decode(unicode:characters_to_binary(Text))]);
 call_device(A) ->
-    Name=one_name(A),
     Data=case maps:get(request,A) of
         "-" ->
             ok=io:setopts(standard_io,[binary,{encoding,utf8}]),
@@ -323,7 +322,10 @@ call_device(A) ->
             end;
         _ -> fail(2,<<"Supply a JSON object with a method string.">>)
     catch error:_ -> fail(2,<<"Invalid Device API JSON.">>) end,
-    emit(request(Name,Command)).
+    case A of
+        #{group := _} -> act(A,[Command]);
+        _ -> emit(request(one_name(A),Command))
+    end.
 
 names(#{select := _,devicename := _}) -> fail(2,<<"Use --devicename or --select, not both.">>);
 names(#{select := Re}) -> select_local(Re);
