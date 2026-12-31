@@ -274,6 +274,17 @@ a_promise_is_signed_once_per_change_and_pushed_once_to_each_neighbour_test() ->
         ?assertEqual(2,length(pushed()))
     end).
 
+%% The digest covers river records only: what neighbours alone hear still needs
+%% handing to each new link, or a late joiner never learns it.
+a_new_link_gets_neighbour_promises_even_after_its_digest_test() ->
+    with_state(fun(S,_) ->
+        Made=cast({make,self,<<"playback">>,facts(<<"Phone">>)},S),
+        _=pushed(),
+        {noreply,_}=info({greet,<<"C">>},Made#{greeting := #{}}),
+        ?assertMatch({<<"C">>,#{<<"kind">> := <<"neighbour">>}},udp()),
+        ?assertEqual(none,udp())
+    end).
+
 a_new_chat_line_goes_to_all_eight_neighbours_once_test() ->
     Peers=[integer_to_binary(N) || N <- lists:seq(1,8)],
     with_state(Peers,fun(S,_) ->

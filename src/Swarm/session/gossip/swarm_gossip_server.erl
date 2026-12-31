@@ -269,12 +269,14 @@ handle_info({reception_delivery,_,Peer,Delivered},S) ->
              catch _:_ -> swarm_gossip_receive:rejected(S) end};
 handle_info({datagram,Peer,Sealed},S) -> {noreply,swarm_gossip_receive:datagram(udp,Peer,Sealed,S)};
 %% A new path: each side sends its digest and the one holding more offers it (repair below). A neighbour
-%% that sends none within GREET_MS may be older and still needs the full greeting.
+%% that sends none within GREET_MS may be older and still needs the full greeting. The digest covers
+%% river records only, so what neighbours alone hear is handed to every new path.
 handle_info({path_connected,Peer},#{context := C,greeting := G}=S) when C=/=undefined ->
     erlang:send_after(?GREET_MS,self(),{greet,Peer}),
     {noreply,swarm_gossip_river:probe(Peer,S#{greeting := G#{Peer => true}})};
-handle_info({greet,Peer},#{greeting := G}=S) when is_map_key(Peer,G) ->
-    {noreply,swarm_gossip_river:greet(Peer,S#{greeting := maps:remove(Peer,G)})};
+handle_info({greet,Peer},#{context := C,greeting := G}=S) when C=/=undefined ->
+    What=case is_map_key(Peer,G) of true -> everything;false -> neighbours end,
+    {noreply,swarm_gossip_river:greet(Peer,What,S#{greeting := maps:remove(Peer,G)})};
 handle_info({greet,_},S) -> {noreply,S};
 %% Still missing records after asking: compare again.
 handle_info({timeout,Ref,{state_resync,Peer}},S) -> {noreply,swarm_gossip_river:resync(Peer,Ref,S)};

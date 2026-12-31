@@ -7,7 +7,7 @@
 %% functions work on the gossip process's state; swarm_gossip_send seals and sends.
 -module(swarm_gossip_river).
 -export_type([repair_kind/0]).
--export([greet/2,should_forward/2,forward_river/4,push/5,prune_duplicate/4]).
+-export([greet/3,should_forward/2,forward_river/4,push/5,prune_duplicate/4]).
 -export([check_neighbour/1,inventory/1,digest/1,fingerprint/1,repair/4,repair_send/4,probe/2,resync/3,forget/2,synchronization/1]).
 -ifdef(TEST).
 -export([lazy/4]).
@@ -21,14 +21,15 @@
 
 utc() -> erlang:system_time(millisecond).
 
-greet(Peer,#{id := Id,records := R}=S) ->
+greet(Peer,What,#{id := Id,records := R}=S) ->
     [begin
         swarm_gossip_heard:measure_gossip(greeting,atom_to_binary(Kind),T,P,1),
         swarm_gossip_send:send_record(Peer,swarm_gossip_send:frame(Kind,P),S)
      end
         || #{author := A,packet := P,topic := T}=Record <- maps:values(R),
            Definition <- [swarm_gossip_record:topic(T)],
-           Kind <- greeting(swarm_gossip_record:delivery(Definition),A=:=Id),should_forward(Record,Definition)],
+           Kind <- greeting(swarm_gossip_record:delivery(Definition),A=:=Id),should_forward(Record,Definition),
+           What=:=everything orelse Kind=:=neighbour andalso swarm_gossip_record:stands(Definition)],
     S.
 greeting(river,_) -> [river];
 greeting(neighbours,true) -> [neighbour];

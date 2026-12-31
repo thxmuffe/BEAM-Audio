@@ -1,5 +1,13 @@
 # Current implementation and validation
 
+## A late joiner learns who is playing — 2026-12-31
+
+What only neighbours hear (playing, rating) was handed to a new link only when
+that neighbour sent no digest, so a Device that joined after others were playing
+showed their speakers as ready. It is now handed to every new link. Reproduced
+and checked with four silent local Devices; gossip unit tests pass. Not tried on
+real Devices; needs a new build on the Devices that hand it over.
+
 ## Report helpers removed — 2026-12-31
 
 Helpers that read parts of a report were built for tests (`43eeb381`) and removed
