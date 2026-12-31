@@ -52,3 +52,10 @@ and Android 16 (16 KB pages). The arm64 build compiles and links, and all four
 packaged native files have 16 KB alignment, but **it has not run on a device**.
 Also untested: joining a Session, Reception and direct network paths, name
 resolution, running in the background, and a release or Play build.
+
+## Checked on 2026-12-31: Android 9
+
+The minimum is now API 28. The arm64 build answered the snapshot on a headless
+Android 9 emulator on an Apple Silicon Mac, Erlang connected after 737 ms. The
+first packaging run failed and an unchanged rerun succeeded; the cause was not
+found. No audio engine, Session or real Android 9 device was tried.
