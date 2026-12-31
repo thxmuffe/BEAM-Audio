@@ -201,25 +201,31 @@ class Device:
         self.join_cursor = None
         self.stream_batch = None  # (exclusive before sequence, newest sequence, newest timestamp)
 
-    def read(self, via, end, limit=120, *, live=False):
+    def read(self, via, end, limit=120, *, live=False, history=False):
         """Return what was read; the caller adds it, so a page never shows half of it."""
         since, found = dict(self.since), {}
-        # A large Session takes long to go round, so the first visit is one short read
-        # of the latest levels: something about everyone before much about a few.
+        sample = live and not history
         quick = live and not self.reads
-        for kind in ("levels",) if quick else ("levels", "streams", "joins"):
+        if sample:
+            # One current page per kind. Do not schedule a join-history catch-up.
+            self.next_read["joins"] = float("inf")
+            since["streams"] = max(0, end - 60000)
+        kinds = ("streams", "levels") if sample else ("levels",) if quick else ("levels", "streams", "joins")
+        for kind in kinds:
             if STOP.is_set() or self.next_read.get(kind, 0) > time.monotonic():
                 continue
             began = time.monotonic()
             # Alternate a fresh page with bounded catch-up work. A preview never
             # advances the historical cursor across the intervening gap.
             last = self.reads.get(kind, {}).get("collection", {})
-            preview = quick or live and not last.get("preview") and (
+            preview = sample or quick or live and not last.get("preview") and (
                 kind == "levels" and self.level_from < end - 8000 or
                 kind == "streams" and self.stream_batch is not None and last.get("resumed"))
             if kind == "levels":
-                extra = ["--from-ms", end - 8000 if preview else self.level_from,
-                         "--to-ms", max(end, self.level_from)]
+                # Older Devices can overflow a reply when asked for 48 rich rows.
+                first = max(0, end - 60000) if sample else end - 8000 if preview else self.level_from
+                until = min(end, first + 180000) if live else end
+                extra = ["--from-ms", first, "--to-ms", max(first, until)]
             else:
                 extra = ["--since-ms", since[kind]]
             if live and kind != "joins":
@@ -237,14 +243,16 @@ class Device:
             # Events arrive newest first and may stop, with more left, once they are old enough.
             more = bool(got and got[-1].get("more") and
                         (kind == "levels" or kind == "joins" and self.join_cursor or not self.reached(got, kind)))
-            pending = live and kind != "joins" and (preview or more)
-            if not error and (not got or more and not pending):
+            pending = live and history and kind != "joins" and (preview or more or kind == "levels" and until < end)
+            if not error and (not got or more and not (pending or sample)):
                 error = "incomplete export"
             self.read_metrics[kind] = {"duration_ms": round((time.monotonic() - began) * 1000),
-                                       "preview": preview, "backfill_pending": pending,
+                                       "preview": preview, "sample": sample, "backfill_pending": pending,
                                        "resumed": "--before-seq" in extra,
                                        "bytes": len(out.encode("utf-8")),
                                        "queue_ms": getattr(self, "queue_ms", 0)}
+            if sample and kind == "streams":
+                self.read_metrics[kind]["sample_from_ms"] = since[kind]
             found[kind] = got, error
         return found
 
@@ -331,13 +339,17 @@ class Device:
             requested = self.level_from if kind == "levels" else \
                         dict(self.join_cursor) if kind == "joins" and self.join_cursor else self.since[kind]
             metrics = self.read_metrics.pop(kind, {})
+            if metrics.get("sample"):
+                self.errors.pop("joins", None)
+                if kind == "streams":
+                    requested = max(0, metrics["sample_from_ms"])
             preview = metrics.get("preview")
             if preview and kind == "levels" and got:
                 requested = got[0].get("from_ms", requested)
             if kind == "streams" and self.stream_batch and not preview:
                 requested = {"before_seq": self.stream_batch[0], "since_ms": requested}
             pending = metrics.get("backfill_pending") and not error
-            reset, error = self.check_continuity(kind, got, error, at, pending)
+            reset, error = self.check_continuity(kind, got, error, at, pending or metrics.get("sample"))
             self.reads[kind] = {
                 "attempted_at_ms": at,
                 "succeeded_at_ms": previous.get("succeeded_at_ms") if error else at,
@@ -382,8 +394,11 @@ class Device:
                                             for sample in page["samples"]})
                 self.levels = sorted(self.level_rows.values(), key=lambda row: row[0])
                 received = [s["at_ms"] for p in got for s in p["samples"]]
-                if received and not reset and not preview:
-                    self.level_from = max(self.level_from, max(received) + 1)
+                if not reset and not preview:
+                    if received:
+                        self.level_from = max(self.level_from, max(received) + 1)
+                    if got and not error and not got[-1].get("more") and "to_ms" in got[-1]:
+                        self.level_from = max(self.level_from, got[-1]["to_ms"] + 1)
             else:
                 rows = {(page["history_id"], o["seq"]): o for page in got for o in page[GRAPHS[kind]]["observations"]}
                 self.events[kind].update({key: o for key, o in rows.items() if o["session"] == self.session})
@@ -567,7 +582,7 @@ def start_read(pool, read, devices, origin, now):
     return True
 
 
-def live(found, port, every, folder):
+def live(found, port, every, folder, history=False):
     """Read what is new from every Device until stopped, then save it all."""
     lock, pool, address = threading.Lock(), ThreadPoolExecutor(MAX_DEVICE_READS), None
     next_graph, next_launch = time.monotonic() + max(30, every), 0
@@ -577,10 +592,10 @@ def live(found, port, every, folder):
         try:
             device.interval = every
             device.queue_ms = round((time.monotonic() - device.queued_at) * 1000)
-            got = device.read(via, end, 10, live=True)
+            got = device.read(via, end, 10, live=True, history=history)
             with lock:
                 device.add(got)
-                if len(device.errors) < 3:
+                if any(k not in device.errors for k in got):
                     found.end = max(found.end, end)
         except Exception as fault:  # one Device's strange answer must not end its collection unseen
             with lock:
@@ -668,10 +683,13 @@ def main():
     parser.add_argument("--deviceid", default="", metavar="ID", help="with --summary: read only this Device (a unique start of its ID)")
     parser.add_argument("--ui", action="store_true",
                         help="keep collecting and show the page in the browser; reload it for newer readings")
+    parser.add_argument("--history", action="store_true", help="with --ui: also collect older levels, streams and joins")
     parser.add_argument("--every", type=duration, default=10, help="with --ui: minimum successful-read interval (default 10s; joins at least 60s)")
     parser.add_argument("--port", type=int, default=8700, help="with --ui: the page's port (default 8700, else any free one)")
     words = sys.argv[1:]
     args = parser.parse_args(words[1:] if words[:1] == ["report"] else words)  # beamaudio.cmd passes the word on
+    if args.history and not args.ui:
+        parser.error("--history requires --ui")
     if args.every <= 0:
         parser.error("--every must be greater than zero")
     if args.ui and (args.end or args.open):
@@ -692,7 +710,7 @@ def main():
     if args.out is None:
         args.out = Path(tempfile.mkdtemp(prefix="beamaudio-report-"))
     if args.ui:
-        return live(found, args.port, args.every, args.out)
+        return live(found, args.port, args.every, args.out, args.history)
     print(f"Collecting {len(found.devices)} Devices...", file=sys.stderr)
     found.end = end
     devices = list(found.devices.values())

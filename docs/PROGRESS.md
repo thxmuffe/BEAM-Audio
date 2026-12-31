@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Recent samples and bounded level pages
+
+A 48-row remote reply encoded to 24,282 bytes, above the 23,040-byte limit.
+The provider now shortens pages. In one paced pass against existing builds
+the new live sampler read both streams and levels from 54 of 54 discovered
+Devices without errors or backfill. Two provided meter samples. At the end,
+48 had continuous playback evidence in the last minute and six were unknown.
+This validated recent sampling, not deployment of the new page splitting.
+The collector still reads through one Device. No proxy assignment is involved.
+
 ## Independent report indicators
 
 The HTML report separates recent playback, health and diagnostic availability.

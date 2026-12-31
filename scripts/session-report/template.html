@@ -86,7 +86,7 @@ function deviceStatus(d,end){
  const reads=d.reads||{};
  const fresh=k=>!d.errors[k]&&reads[k]?.succeeded_at_ms>since;
  const health=trouble?'Needs attention':fresh('streams')&&(continuous||fresh('levels'))?'OK':'Unknown';
- const kinds=['joins','streams','levels'];
+ const kinds=reads.streams?.collection?.sample?['streams','levels']:['joins','streams','levels'];
  const complete=kinds.every(k=>reads[k]?.succeeded_at_ms&&!d.errors[k]&&!reads[k].collection?.backfill_pending);
  const diagnostics=complete?'Available':kinds.some(k=>reads[k]?.succeeded_at_ms)?'Partial':'Unavailable';
  return [playback,health,diagnostics];
@@ -94,12 +94,14 @@ function deviceStatus(d,end){
 D.devices.forEach(d=>d.status=deviceStatus(d,D.to));
 function coverage(){
  const kinds=[['joins','Joining'],['streams','Decisions'],['levels','Levels']];
+ const sampled=D.devices.some(d=>d.reads?.streams?.collection?.sample);
  const failed=D.devices.filter(d=>Object.keys(d.errors).length),lost=D.devices.filter(d=>d.rolled.length),absent=D.devices.filter(d=>!d.now);
  const none=D.devices.filter(d=>!d.now&&!Object.values(d.reads||{}).some(r=>r.succeeded_at_ms)&&!d.levels.length&&!d.decisions.length&&!d.joins.length);
  const newest=D.devices.reduce((last,d)=>Math.max(last,d.levels.at(-1)?.[0]||0),0);
  const fresh=D.devices.filter(d=>D.to-d.levels.at(-1)?.[0]<=GAP).length;
  const v=[`${D.devices.length-none.length} of ${D.devices.length} discovered Devices supplied status or history. Session total unknown.`,failed.length?`⚠ ${failed.length} with failed or pending reads.`:'No latest read failed. This does not establish full Session coverage.'];
  const count=state=>D.devices.filter(d=>d.status[0]===state).length;
+ if(sampled)v.push('Recent sample only. Older pages and join history are skipped.');
  v.push(`Last minute of playback · ${count('Continuous')} continuous · ${count('Interrupted')} interrupted · ${count('Unknown')} unknown.`);
  v.push(`${fresh} devices with fresh levels at range end.`);
  if(newest&&D.to-newest>GAP)v.push(`Last level sample ${((D.to-newest)/1000).toFixed(1)} s before range end. Playback after this is unknown from levels alone.`);
@@ -116,7 +118,7 @@ function coverage(){
  table('coverage',['Device','Current status','Meter evidence at range end',...kinds.map(x=>x[1]),'History continuity','Last successful history read','Level data covers','Playback evidence'],D.devices.map(d=>{
   let c=0;d.levels.forEach((r,i)=>{if(i)c+=Math.min(GAP,r[0]-d.levels[i-1][0])});
   const evidence=d.playback_evidence?.at_range_end;
-  return[d.short,d.now?'✓ received':'✗ missing',evidence&&evidence.state!=='ok'?`${evidence.state.replace(/_/g,' ')} (${evidence.reason.replace(/_/g,' ')})`:'unknown',...kinds.map(([k])=>(d.errors[k]?'✗ '+d.errors[k]:d.reads?.[k]?.collection?.backfill_pending?'Partial · collecting':d.reads?.[k]?.succeeded_at_ms?'✓ received':'unknown')+(d.rolled.includes(k)?', older data lost':'')),
+  return[d.short,d.now?'✓ received':'✗ missing',evidence&&evidence.state!=='ok'?`${evidence.state.replace(/_/g,' ')} (${evidence.reason.replace(/_/g,' ')})`:'unknown',...kinds.map(([k])=>sampled&&k==='joins'?'Not requested':(d.errors[k]?'✗ '+d.errors[k]:d.reads?.[k]?.collection?.backfill_pending?'Partial · collecting':d.reads?.[k]?.succeeded_at_ms?'✓ received':'unknown')+(d.rolled.includes(k)?', older data lost':'')),
    Object.entries(d.continuity||{}).map(([k,c])=>`${k}: ${c.issues.length?c.issues.map(i=>i.reason.replace(/_/g,' ')).join(', '):'no discontinuity detected'}${c.issues_omitted?` (${c.issues_omitted} further notices omitted)`:''}`).join(' · ')||'unknown',
    Object.entries(d.reads||{}).map(([k,r])=>`${k}: ${r.succeeded_at_ms?time(r.succeeded_at_ms,1):'never'}`).join(' · ')||'unknown',
    d.levels.length?`${Math.round(100*c/(D.to-D.from))}% of range, from ${time(d.levels[0][0])}`:'none',`${Math.round(100*covered(d,D.from,D.to)/(D.to-D.from))}% of range`]}));

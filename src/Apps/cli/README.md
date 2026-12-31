@@ -1313,7 +1313,8 @@ or physically audible output. The speaker meter measures the combined mix.
 ```sh
 beamaudio report --last 15m --open
 beamaudio report --from 22:50 --to 22:57 --devicename Kitchen
-beamaudio report --ui          # keep collecting; reload the page for newer readings
+beamaudio report --ui          # sample recent playback and levels
+beamaudio report --ui --history  # also catch up on older readings and joins
 beamaudio report --summary --last 5m --deviceid ABCD
 ```
 
@@ -1341,10 +1342,17 @@ per-history `reads`, including receipt times, errors, requested cursors and page
 metadata from the latest attempt and last successful read. Receipt times describe
 the collector, not the age of the Device's underlying measurements.
 
-With `--ui`, the first visit to each Device reads only its latest few seconds of
-levels, and Devices not heard from go first. In a large Session every Device
-appears within a few minutes; streams, joins and earlier levels follow on later
-rounds.
+With `--ui`, each visit samples the newest stream page and one page of
+levels from the past minute. Devices not heard from go first. Diagnostics
+can be Available even with older pages left unread. Sampling skips joins
+and makes no claim to a complete history. Reload the page for new readings.
+
+Use `--ui --history` for join history and bounded catch-up alongside recent
+previews. Level catch-up requests cover up to three minutes at a time for
+compatibility with older Devices. Updated Devices shorten rich pages to
+fit the Swarm reply limit. Update the reading Device and CLI too, as older
+readers require exactly 48 rows on intermediate pages. One-shot reports
+still collect the requested history.
 
 The coverage table and JSON `continuity` also retain history resets, stream
 sequence gaps and retention boundaries across later successful reads. A reset

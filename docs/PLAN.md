@@ -90,7 +90,8 @@ their own sections. Keep changes reviewable one step at a time.
 5. **Messaging.** Resume 5f–g. Compare broadcast, repair and convergence
    separately. Retain the current per-author trees as control. Evaluate
    GossipSub and iroh-gossip, then audit audience, retention and greeting costs.
-6. **Distributed services.** Negotiate proxy collection, bounded assignments,
+6. **Distributed services.** Verify [bounded level pages](PROGRESS.md#recent-samples-and-bounded-level-pages) across updated Devices.
+   Negotiate proxy collection, bounded assignments,
    coverage and summaries. Reuse group snapshots for spatial selection and
    calibration without giving a proxy additional rights. Report collection has a
    [single-collector sample](REPORTING.md) on the existing Watch.

@@ -27,6 +27,34 @@ class DeviceTest(unittest.TestCase):
     def setUp(self):
         self.device = report.Device("A", "S", 1_000_000)
 
+    def test_live_sample_takes_newest_page_without_backfill(self):
+        d = self.device
+        for end in (2_000_000, 2_100_000):
+            d.next_read.clear()
+            replies = [streams((10, end-200, end), more=True), levels(end-100)]
+            with patch.object(report, "cli", side_effect=[(json.dumps(p[0][0]), None) for p in replies]) as cli:
+                d.add(d.read("Inspector", end, live=True))
+            calls = [c.args for c in cli.call_args_list]
+            self.assertEqual([a[1] for a in calls], ["streams", "levels"])
+            for args in calls:
+                self.assertIn(end-60000, args)
+                self.assertEqual(args[-2:], ("--max-pages", 1))
+            self.assertFalse(d.errors)
+            self.assertFalse(d.reads["streams"]["collection"]["backfill_pending"])
+            self.assertIsNone(d.stream_batch)
+            self.assertGreater(d.retry_at, 0)
+
+    def test_empty_history_slice_advances_past_the_requested_range(self):
+        d = self.device
+        d.reads = {"levels": {"collection": {"preview": True}}}
+        d.next_read = {"streams": float("inf"), "joins": float("inf")}
+        page = levels(to_ms=d.start + 180000)[0][0]
+        with patch.object(report, "cli", return_value=(json.dumps(page), None)) as cli:
+            d.add(d.read("Inspector", 2_000_000, live=True, history=True))
+        self.assertIn(d.start + 180000, cli.call_args.args)
+        self.assertEqual(d.level_from, d.start + 180001)
+        self.assertTrue(d.reads["levels"]["collection"]["backfill_pending"])
+
     def test_live_preview_then_bounded_resume(self):
         d = self.device
         d.reads = {"joins": {}}  # visited before, so every due history is read
@@ -34,7 +62,7 @@ class DeviceTest(unittest.TestCase):
             d.next_read = {"joins": float("inf")}
             replies = [(json.dumps(page[0][0]), None) for page in (level_page, stream_page)]
             with patch.object(report, "cli", side_effect=replies) as cli:
-                d.add(d.read("Inspector", 2_000_000, live=True))
+                d.add(d.read("Inspector", 2_000_000, live=True, history=True))
             return [call.args for call in cli.call_args_list]
 
         level_args, stream_args = visit(levels(1_999_900), streams((3, 1_999_900, 2_000_000), more=True))
@@ -370,7 +398,7 @@ class CollectionSchedulingTest(unittest.TestCase):
             asked.append(args)
             return json.dumps(levels(1000)[0][0]), None
         with patch.object(report, "cli", cli):
-            d.add(d.read("Inspector", 100_000, live=True))
+            d.add(d.read("Inspector", 100_000, live=True, history=True))
         self.assertEqual([a[1] for a in asked], ["levels"])
         self.assertIn(92_000, asked[0])
         self.assertEqual((d.level_from, d.retry_at), (0, 0))
