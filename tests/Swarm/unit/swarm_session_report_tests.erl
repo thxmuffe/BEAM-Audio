@@ -40,8 +40,8 @@ merge_test() ->
     ok=ba_device_summary:validate(swarm_cose:decode(swarm_cose:encode(V))),
     ?assertException(error,_,ba_device_summary:validate(V#{<<"now">> := binary:copy(<<"a">>,20000)})),
     D=fun(N) -> #{name => N,id => N} end,
-    R=swarm_session_report:finish(swarm_session_report:part([{D(<<"Calm">>),{ok,V#{<<"playback">> := ba_device_summary:playback([],0,1)}}},{D(<<"Bad">>),{ok,V}},
-                               {D(<<"Gone">>),{error,timeout}}]),3,0,100000),
+    R=swarm_session_report:merge([{D(<<"Calm">>),{ok,V#{<<"playback">> := ba_device_summary:playback([],0,1)}}},{D(<<"Bad">>),{ok,V}},
+                               {D(<<"Gone">>),{error,timeout}}],3,0,100000),
     ?assertMatch(#{devices := [#{name := <<"Bad">>,<<"changes">> := 1,<<"join">> := #{<<"target">> := 7,<<"most_possible">> := 2,<<"started">> := _}},#{name := <<"Calm">>}],
                    not_answered := [#{name := <<"Gone">>,error := timeout}],faults_left_out := 0,changes_left_out := 0,
                    faults := [#{<<"device">> := <<"Bad">>,<<"from">> := _,<<"missing_frames">> := 7}]},R),
@@ -63,26 +63,6 @@ summary_workers_end_with_their_collector_test() ->
 summary_parallel_answers_are_preserved_test() ->
     D=#{id => <<"a">>},
     ?assertEqual([{D,{ok,42}}],swarm_session_report:parallel(fun(_) -> {ok,42} end,[D])).
-
-%% However the Devices are split among helpers, the report is the direct one.
-parts_add_up_to_the_direct_report_test() ->
-    Answer=fun(N) ->
-        Rows=[run(1000*N,1000*N+500,<<"missing_frames">>,N rem 5)],
-        {ok,#{<<"now">> => null,<<"join">> => null,<<"levels">> => null,<<"older_history_lost">> => [],
-              <<"playback">> => ba_device_summary:playback(Rows,0,100000),
-              <<"changes">> => ba_device_summary:changes([#{<<"at_ms">> => 1+N rem 7,<<"action">> => <<"promote">>,
-                                                           <<"reason">> => <<"stalled">>,<<"details">> => #{}}],0)}}
-    end,
-    Device=fun(N) -> Id=integer_to_binary(1000+N),#{name => Id,id => Id} end,
-    Answers=[{Device(N),case N rem 11 of 0 -> {error,timeout};_ -> Answer(N) end} || N <- lists:seq(1,90)],
-    Direct=swarm_session_report:finish(swarm_session_report:part(Answers),90,0,100000),
-    Parts=fun(Sizes) ->
-        {Split,[]}=lists:mapfoldl(fun(Size,Left) -> lists:split(Size,Left) end,lists:reverse(Answers),Sizes),
-        swarm_session_report:finish(swarm_session_report:combine([swarm_session_report:part(P) || P <- Split]),90,0,100000)
-    end,
-    ?assertEqual(Direct,Parts([32,32,26])),
-    ?assertEqual(Direct,Parts([1,0,89])),
-    ?assertMatch(#{devices_answered := 82,devices_left_out := 66,not_answered_count := 8,faults_left_out := 52,changes_left_out := 52},Direct).
 
 %% Reads past what may run at once would be refused as busy, so none are started.
 summary_asks_every_device_a_few_at_a_time_test() ->
