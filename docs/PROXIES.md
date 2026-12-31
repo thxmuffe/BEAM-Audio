@@ -97,6 +97,57 @@ fetches, so withdrawing Inspect stops further copies from leaving the helper.
 Seeing every graph at once still means downloading all of them to one screen.
 Helpers then save collection time, not the asker's download.
 
+## Branching, for 1,000 Devices
+
+Not built, and not decided. Instead of one asker handing out every job, the
+question spreads from neighbour to neighbour and the answers come back merged
+(the echo algorithm, broadcast and convergecast):
+
+1. A job carries a random ID, the read, the asker's signed request and the time
+   left. It carries no Device list.
+2. A Device takes the first job with that ID. Whoever sent it is its parent; later
+   senders are told it is taken. So each Device is counted once.
+3. It asks its other neighbours with less time left than it has, combines their
+   parts with its own summary (`combine/1`) and answers its parent.
+4. A silent branch is reported as such, never as fine. The asker compares the
+   count with the Devices it knows.
+
+It stays inside monitoring: the same addressed read, over links that already
+exist. Gossip, neighbour selection, Session state and audio do not change.
+
+Open before building:
+
+- **Rights.** An answer passes through several Devices. A target can check the
+  asker but not every Device on the way back. Without an answer to this, branching
+  is for tests, or for Sessions where every member may inspect.
+- **Waiting.** A read ends within 7 s. Four or five levels must share that, or a
+  job needs a longer limit of its own.
+- **Limits.** A Device waiting for its branches must not hold a history slot, or
+  two reports at once could block each other.
+- **Traffic.** Each link may carry the question once in each direction, mostly to
+  hear "taken".
+- **Detail.** Only summaries merge. Full histories do not get smaller; the answer
+  can only say which branch holds them, and each is fetched when opened.
+- **Proof.** Whether this Mac can run 1,000 silent Devices is not known.
+
+## Or less collection
+
+Audio never depends on reports. Monitoring is a separate problem, about 3,800
+lines including the pages and CLI views, and it may be put on hold.
+
+| Choice | Keeps | Gives up |
+| --- | --- | --- |
+| Direct reports, as before helpers | every report, in Sessions small enough | large Sessions |
+| One level of helpers (built, off) | the same | nothing; not shown to help |
+| Branching | one merged summary of a large Session | simplicity |
+| One Device at a time | `inspect`, local histories, logs | Session-wide reports |
+| No remote reads | logs on each Device | diagnosing from one place |
+
+Proposed reasons to stop, for the owner to change: branching needs changes to
+gossip, neighbour selection, Session state or audio; it grows past a few hundred
+lines; or it cannot get an answer from nearly all of 1,000 Devices within a minute.
+Then remove the helpers too and keep to one Device at a time.
+
 ## Is it worth it?
 
 Helpers spread the asker's work. They do not reduce the total: every target is
