@@ -10,7 +10,38 @@ and ranking are unchanged. Cross-peer carriage remains experimental.
 
 One opt-in Watch samples voluntary replies without a roster. Eight local
 shared-VM Devices produced an OK sample with Inspect enabled. The opted-out
-Device did not appear. No real playback or large Session tested.
+Device did not appear.
+
+### 500 silent Devices on loopback, 2026-12-31
+
+One reader and 499 peers shared a VM, with Inspect allowed, neighbour target
+four and local Reception. The 499 joined in 23.6 s. All 500 were authorized
+at the start and end. A temporary test build added counters and set a 900 ms
+floor on the local gossip timer lag measurement of 20 selected peers.
+The real busy threshold was 500 ms. This simulates the symptom while leaving
+the workers free to reply. No playback, actual stalls or WAN loss tested.
+
+One continuous Watch, 20 reports/s, polled every three seconds. The reader
+saw 5 affected peers by 3.24 s, 14 by 6.23 s, 17 by 9.23 s, 18 by 12.21 s
+and all 20 by 18.23 s. No other peer appeared busy. These are first sightings
+across polls, not one snapshot. The test harness alone knew the target set.
+
+| Window | Seconds | Gossip sends | Sent bytes | kB/s | OK / closer arrivals |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Quiet before Watch | 30.27 | 10910 | 1219887 | 40.3 | 0 / 0 |
+| Quiet with Watch | 30.30 | 24234 | 3681514 | 121.5 | 296 / 0 |
+| 20 busy with Watch | 60.29 | 42171 | 5727418 | 95.0 | 637 / 131 |
+| 20 busy after expiry | 30.25 | 10608 | 810034 | 26.8 | 0 / 0 |
+
+Aggregate outbound gossip envelopes including forwarding, excluding transport
+headers, ICE and Reception. The observed differences were 81.2 and 68.2 kB/s.
+Background traffic changed over time, so these are estimates from one run.
+During injection peers attempted 132 closer reports. 131 arrived in that
+window, which does not establish a loss. The collector cumulatively discarded
+44 arrivals at its local cap by the last poll, 15 already counted at the
+first injection poll. Quiet sampling rose from 5% to 20%. After a burst the
+controller halved both rates to 10% quiet and 50% closer. Frequent repeats
+mean the fraction of reports marked closer cannot estimate prevalence.
 
 ## Graphs without a roll call
 

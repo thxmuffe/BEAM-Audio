@@ -94,7 +94,9 @@ their own sections. Keep changes reviewable one step at a time.
    coverage and summaries. Reuse group snapshots for spatial selection and
    calibration without giving a proxy additional rights. Report collection has a
    [single-collector sample](REPORTING.md) on the existing Watch.
-   Next check traffic under load before considering three collectors. Holding Session-wide reporting is an accepted outcome, as sharing
+   [500 silent Devices](PROGRESS.md#500-silent-devices-on-loopback-2026-12-31)
+   exposed competition between quiet and problem reports. Next compare cutting
+   quiet sampling first and check real playback before considering three collectors. Holding Session-wide reporting is an accepted outcome, as sharing
    audio is the purpose.
 
 Keep [Device extraction](#device-extraction), the
