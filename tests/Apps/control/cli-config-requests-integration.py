@@ -67,12 +67,16 @@ def main():
         assert call("host", "snapshot")["configuration"]["preset"] == "friendly"
         wait("the host did not hear the answers", 15, lambda: chat("host"), lambda lines:
              "agreed to always approve calibration, speaker" in lines and "declined to switch to the Friendly settings" in lines)
+        # That made "open" Friendly again, which asks about changes: accept them again.
+        call("open", "policy", key="config_requests", value="always")
         call("host", "send", text="/volume 85%")
         wait("the volume request had no answer", 15, lambda: chat("host"),
              lambda lines: "plays on a speaker without a volume control" in lines)
         # An on-air right is enough to ask for a speaker. Null output has none outside.
         cli.grant("host", "open")
         refused("open", "/volume 50%")
+        # The host is Friendly too, and it is the one that answers this.
+        call("host", "policy", key="config_requests", value="always")
         call("open", "send", text="/speaker external")
         wait("the speaker request had no answer", 15, lambda: chat("open"),
              lambda lines: any(l.startswith(("has no external speaker", "could not play")) for l in lines))
