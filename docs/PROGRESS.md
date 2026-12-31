@@ -67,6 +67,44 @@ The difference in detection time is an observation, not a guaranteed speedup.
 The healthy sample narrowed. This still tests simulated lag on responsive
 Devices, not blocked workers or audio under load.
 
+### Native playback during a problem Watch
+
+Local CLI trial with one synth broadcaster, nine native listeners rendering
+to null outputs at 200 ms, and 490 shared-VM silent Devices joining during
+playback. All 500 were admitted. The reader polled every three seconds with
+a 20/s budget. The CLI readiness check now considers only audio counters,
+so enabling Inspect no longer makes it wait for an impossible counter.
+
+Without induced loss the ten audio Devices had Inspect enabled. No missing
+frames, late packets or timing jumps during joins, two roughly 30 s windows
+each with reporting off and on, or the broadcaster test clock shift and
+recovery. The engine corrected its clock. Runtime stalls still appeared.
+
+Repeated with Inspect available across the Swarm and 25% simulated sender
+loss, including resends. Native counter deltas summed over nine listeners,
+each window about 31 seconds, with a 22 s wait for expiry before the last.
+
+| Watch | Packets | Backup recoveries | Missing frames | Late | Jumps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 69,297 | 3,359 | 0 | 0 | 0 |
+| On | 69,001 | 3,397 | 0 | 0 | 0 |
+| Off again | 69,066 | 3,525 | 5,568 | 0 | 0 |
+
+The Watch saw 130 distinct respondents across polls, zero collector drops
+and all eight listeners with recorded slow operations by the 6.2 s poll.
+Those operations began before the Watch. The ninth had no stall. Seven
+listeners lost frames in the final off window, with one primary change.
+No observed playback penalty while reporting. The two off windows differ,
+so this comparison cannot establish causation or a protective effect.
+
+A separate four-Device check used 45% simulated sender loss, 80 ms
+response and a Watch on the broadcaster. All three native listeners lost
+frames (1,344 combined during the window). All three reported playback
+trouble by the 9.23 s poll. One had a gap before the Watch began. The last
+two gap windows ended after the last poll, so this verifies affected
+listeners, not delivery of every incident. No physical speakers, radio
+links or audible synchronization tested.
+
 ## Graphs without a roll call
 
 A standalone graph now gossips one notice. Partial, watched and one-shot

@@ -96,8 +96,9 @@ their own sections. Keep changes reviewable one step at a time.
    [single-collector sample](REPORTING.md) on the existing Watch.
    [500 silent Devices](PROGRESS.md#500-silent-devices-on-loopback-2026-12-31)
    [heard all 20 simulated problems](PROGRESS.md#healthy-replies-yield-first)
-   with healthy replies yielding first. Next check real playback under load
-   before considering three collectors. Holding Session-wide reporting is an accepted outcome, as sharing
+   with healthy replies yielding first. [Native playback under load](PROGRESS.md#native-playback-during-a-problem-watch)
+   showed no measured Watch penalty locally. Next compare Watch off/on/off
+   on physical Devices over Wi-Fi before considering three collectors. Holding Session-wide reporting is an accepted outcome, as sharing
    audio is the purpose.
 
 Keep [Device extraction](#device-extraction), the
