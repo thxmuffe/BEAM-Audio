@@ -1,5 +1,21 @@
 # Current implementation and validation
 
+## First speaker software baseline — 2027-01-01
+
+Two silent local listeners followed fixed changes within a second and
+converged on 240, 480, 240, 60 and 30 ms through the five Automatic changes
+in AVOIN's response fixture. Separately, with one listener already streaming,
+a late listener reached audio-flowing, lost fresh audio when broadcasting
+stopped and reached audio-flowing again after restart. Starting the CLI
+broadcast before any listener timed out as documented.
+
+AVOIN's 15 focused tests included ten synthetic speakers split into groups
+of eight and three sharing a reference. In the simulated native room two
+CLI Devices applied the same automatic Solfeggio round on join. The Android
+headless service now reattaches to an existing connection. Kotlin compiled
+offline. No app installation, physical power cycle, listening, motion,
+microphone hardware, cross-network preference or ten-Device room check.
+
 ## Reference output and recovery checks — 2027-01-01
 
 Solfeggio invitations can name the first member as the reference for

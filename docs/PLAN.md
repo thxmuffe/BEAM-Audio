@@ -19,10 +19,15 @@ Devices remains a scale target.
 
 ## Now
 
-### Before the first speaker prototypes — 2027-01-01
+### First speaker prototype — 2027-01-01
 
-Work in this order, one change at a time. The target is a room with about
-ten physical speakers. Keep the two repositories through this work.
+**Next: design one Linux speaker.** Choose a board, audio interface,
+microphone, amplifier and power arrangement together. Validate native
+capture and output on a development board before committing to ten units.
+The Linux adapter currently renders to a timer and has no capture.
+Keep the two repositories and pause broader software architecture work.
+
+### Software readiness
 
 1. **Done.** BEAM Audio depends on the [Swarm OTP application](../src/Swarm/README.md#standalone-otp-application).
    Core release and local lifecycle checked. Verify mobile and product packaging
@@ -31,21 +36,21 @@ ten physical speakers. Keep the two repositories through this work.
 2. **Open, deferred.** Should physical volume buttons change local volume
    alone or also step Session volume? If linked, how can users adjust
    each separately? Keep current behaviour while this is open.
-3. **Next.** Support automatic delay calibration during playback. AVOIN decides when
-   and how to combine rounds. Core supplies native per-output marking and
-   measurement if experiments justify it. Prove a common timing reference
-   across overlapping groups beyond the current eight-member round without
-   requiring a Session roster. Keep manual calibration available.
-4. Finish headless startup, saved Session return, authorized remote control
-   and recovery after network or source loss. Extend Device only as needed.
-5. Check playback on existing physical Devices in a small Session, including
-   late join, source loss, local provider selection and automatic response time.
-6. Record results and remaining limits, update usage docs and pause broader
-   architecture work. Product decisions belong in AVOIN docs/internal/PLAN.md.
+3. **Opt-in.** AVOIN starts audible Solfeggio rounds for new eligible
+   neighbours. Two simulated Devices applied a round. A synthetic solver
+   check covered ten outputs across two groups with a shared reference.
+   Real coverage, perceptual masking, motion and drift detection remain open.
+4. **Headless.** Session restoration and remote control have local checks.
+   Android service reattachment compiled. Verify cold boot, saved Session
+   return, speaker state and network recovery on the target.
+5. **Local playback passed.** Late join, broadcast return, primary path
+   failover and automatic response time worked with silent outputs.
+   Check actual sound, local provider preference across networks and
+   speaker-to-microphone timing on physical Devices.
 
-Then design one Linux speaker, implement native output and microphone input
-(the Linux lab adapter discards output), and validate one physical prototype
-before building about ten. Develop spatial playback in that room.
+Use the first prototype with existing Devices for these checks. Measure
+repeatability and audibility before scaling to the room and 3D playback.
+See [progress](PROGRESS.md) and AVOIN docs/internal/PLAN.md for limits.
 
 ## Deferred large-Session work
 
