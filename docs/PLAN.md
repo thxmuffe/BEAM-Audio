@@ -24,10 +24,10 @@ Devices remains a scale target.
 Work in this order, one change at a time. The target is a room with about
 ten physical speakers. Keep the two repositories through this work.
 
-1. Make Swarm an independent OTP application here. [Standalone build and local Device lifecycle](../src/Swarm/README.md#standalone-otp-application) verified.
-   Next make BEAM Audio consume that application, preserve supervision order and
-   check releases and app packaging. Move to a third repository later.
-2. Settle Session volume with AVOIN. Decide initial level, who may adjust it,
+1. **Done.** BEAM Audio depends on the [Swarm OTP application](../src/Swarm/README.md#standalone-otp-application).
+   Core release and local lifecycle checked. Verify mobile and product packaging
+   on their next builds. Move to a third repository later.
+2. **Next.** Settle Session volume with AVOIN. Decide initial level, who may adjust it,
    physical keys, local level, calibrated gain and behaviour on return.
 3. Support automatic delay calibration during playback. AVOIN decides when
    and how to combine rounds. Core supplies native per-output marking and
@@ -247,7 +247,7 @@ Session IDs, rights, return behaviour, CLI contracts and native media paths.
 5. **Prove group operations.** Add neighbour and protocol selectors, group algebra and immutable snapshots. Use explicit area assignments first. Run the silent cinema case with indirect members, a missing speaker, duplicated replies and a changing route. Support mixed versions explicitly. Only then extend calibration planning and execution.
 6. **Add spatial selection and visualization.** Start with a local 2D floor plan, explicit speaker assignments and position uncertainty. Evaluate Voronoi cells for coverage previews and Delaunay edges for nearby candidates. Expose points, polygons and edges in the same coordinate frame to the UI. Draw measured connectivity and actual stream routes separately. Keep manual assignments authoritative. Geometry alone cannot determine acoustic coverage or link quality.
 7. **Scale Reception when evidence warrants it.** First restore the correct mailbox after owner restart, distinguish lookup and setup failover, and bound lookup and presence work. Compare NATS for inter-worker signalling only when splitting a single busy swarm across workers. Keep direct peer traffic independent.
-8. **Prove independent use.** Once the consumers use the public interface, isolate Swarm as an OTP application inside BEAM-Audio. Check that the dependencies point from BEAM Audio to Swarm and that the warehouse example can use discovery and request/reply without audio, AVOIN or an external broker. Preserve the two-repository build. Retire compatibility wrappers only after all callers have moved.
+8. **Prove independent use.** Swarm is a separate OTP application inside BEAM-Audio. Check that the warehouse example can use discovery and request/reply without audio, AVOIN or an external broker. Preserve the two-repository build. Retire compatibility wrappers only after all callers have moved.
 
 At every step, compare behaviour against the existing implementation. Keep the
 wire unchanged until a separately reviewed protocol revision is necessary.

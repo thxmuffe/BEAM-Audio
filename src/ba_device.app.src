@@ -5,7 +5,7 @@
                   swarm_reception_sup,swarm_clock_sup,swarm_clock,ba_response_time,ba_streams_sup,ba_audio_device,ba_audio_sup,ba_stream_host,swarm_reception,
                   swarm_session,swarm_reads,swarm_gossip,swarm_direct_path,ba_session_device_sup,ba_session_device_handler,ba_session_device_worker_sup]},
     {mod, {ba_app, []}},
-    {applications, [kernel, stdlib, elixir, inets, crypto, gun, ex_ice, cbor]},
+    {applications, [kernel, stdlib, swarm]},
     %% The gossip lanes: each its process, the process it waits for (or none)
     %% and the parts that own its records (swarm_gossip_owners).
     %% What this Device answers Session-wide collections (swarm_collection).

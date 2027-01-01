@@ -58,11 +58,10 @@ init(default) ->
 init([]) ->
     %% If pg dies, discard its dependent Devices and their permission tokens.
     {ok,{#{strategy => rest_for_one,intensity => 5,period => 10},
-         [pg_child(swarm_devices_pg)|vm_children()]}}.
+         [pg_child(swarm_devices_pg)]}}.
 
-%% Workers the application runs once in a VM, for all its Devices. Each is
-%% registered by its id: whichever of the default Device and this host starts
-%% first runs it, and the other uses it.
+%% The launcher that needs application workers owns them. Starting the
+%% networking dependency alone must not start a loaded application's workers.
 vm_children() -> [C || #{id := Id}=C <- application:get_env(ba_device,vm_children,[]),whereis(Id)=:=undefined].
 
 pg_child(Name) -> #{id => Name,start => {pg,start_link,[Name]}}.

@@ -1,5 +1,20 @@
 # Current implementation and validation
 
+## BEAM Audio depends on Swarm — 2027-01-01
+
+The root project builds both OTP applications. Swarm owns its network
+dependencies. The default Device retains its audio worker. The shared CLI
+uses the host started by OTP and adds its VM workers before any Devices.
+Mobile staging and the dependency and runtime checks include both applications.
+
+Standalone and combined compilation passed. The core release contains 117
+Swarm and 94 BEAM Audio modules with no overlap, unresolved imports or missing
+applications. No upward calls. Five focused EUnit tests passed. Starting
+and stopping a fresh default Device left the Swarm host running. The local
+shared CLI test passed join, bidirectional requests, leave, rejoin and restart.
+No physical audio, WAN, mobile builds or AVOIN packaging checked. Some Swarm
+settings still use the `ba_device` environment for host configuration.
+
 ## Standalone Swarm OTP application — 2027-01-01
 
 The [independent build](../src/Swarm/README.md#standalone-otp-application)

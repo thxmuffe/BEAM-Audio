@@ -34,6 +34,8 @@ main(Args) ->
     Ebin=os:getenv("BA_EBIN",filename:join(Root,"builds/intermediates/control/default/lib/ba_device/ebin")),
     Places=places(Root),
     xref:start(s),xref:set_default(s,[{warnings,false}]),
+    Swarm=filename:join([filename:dirname(filename:dirname(Ebin)),"swarm","ebin"]),
+    {ok,_}=xref:add_directory(s,Swarm),
     {ok,_}=xref:add_directory(s,Ebin),
     {ok,Modules}=xref:q(s,"AM"),
     {ok,Edges}=xref:q(s,"ME"),

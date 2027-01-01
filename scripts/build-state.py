@@ -47,7 +47,8 @@ def main(action, *targets):
         STATE.mkdir(parents=True, exist_ok=True)
     for target in targets:
         stamp = STATE / target
-        files = ["intermediates/control/default/lib/ba_device/ebin/ba_device.app", *PRODUCTS[target]]
+        files = ["intermediates/control/default/lib/ba_device/ebin/ba_device.app",
+                 "intermediates/control/default/lib/swarm/ebin/swarm.app", *PRODUCTS[target]]
         if any(not (BUILD / f).is_file() for f in files):
             sys.exit(f"Missing BEAM-Audio {target} products. Run build {target} in the workspace root.")
         if action == "finish":

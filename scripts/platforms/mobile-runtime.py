@@ -35,7 +35,7 @@ shutil.copytree(ROOT / 'builds/intermediates/control/default/lib/ba_device/ebin'
                 resources / 'lib/ba_device-0.1.0/ebin', dirs_exist_ok=True)
 # ex_ice (the OTP layer's direct paths), cbor (gossip and control encoding,
 # swarm_cose) and the Elixir runtime they need.
-for name in ['gun', 'cowlib', 'ex_ice', 'ex_stun', 'ex_turn', 'elixir_uuid', 'cbor', 'elixir', 'logger']:
+for name in ['swarm', 'gun', 'cowlib', 'ex_ice', 'ex_stun', 'ex_turn', 'elixir_uuid', 'cbor', 'elixir', 'logger']:
     shutil.copytree(ROOT / f'builds/intermediates/control/default/lib/{name}/ebin',
                     resources / f'lib/{name}/ebin', dirs_exist_ok=True)
     for license in (ROOT / f'builds/intermediates/control/default/lib/{name}').glob('LICENSE*'):

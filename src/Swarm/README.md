@@ -29,7 +29,7 @@ rebar3 compile
 rebar3 shell --apps swarm
 ```
 
-The [application](host/swarm.app.src) starts the shared host with no Devices.
+The [application](src/swarm.app.src) starts the shared host with no Devices.
 In the shell try:
 
 ```erlang
@@ -43,8 +43,9 @@ dependencies on the code path, use `application:ensure_all_started(swarm)`.
 The launcher configures the VM logger and local bind address. For an embedded
 host with its own VM settings see the manual startup example below.
 
-The root build still compiles these modules into `ba_device`. Use one build
-per VM until the core consumes the standalone application.
+The root build compiles this same application alongside `ba_device`.
+Starting `ba_device` starts `swarm` as an OTP dependency. The default
+Device belongs to `ba_device`. Stopping it leaves the Swarm host available.
 
 ## Source layout
 

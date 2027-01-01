@@ -12,10 +12,16 @@ artifacts live under each repository's `builds/` directory.
 
 ## Where things live
 
-The source and test trees are grouped by responsibility. Apps combines
-Audio and Swarm into one OTP application. Audio can call Swarm. Neither
-library calls Apps. Website builds independently and shares the public
+The root rebar3 project builds two OTP applications. `ba_device` depends on
+[`swarm`](../src/Swarm/README.md#standalone-otp-application), which declares
+the network dependencies and also builds independently. Audio can call Swarm.
+Neither library calls Apps. Website builds independently and shares the public
 styles with the web client. The product lives in AVOIN.
+
+When upgrading a checkout built before the split, move the generated
+`builds/intermediates/control/{default,test}/lib/ba_device/ebin` directories
+aside once before recompiling. A normal clean can leave old Swarm modules
+in the Audio application, causing duplicate modules during release assembly.
 
 The [dependency check](../tests/Swarm/control/dependency-check.escript)
 uses each module's location. It rejects upward calls. An application can

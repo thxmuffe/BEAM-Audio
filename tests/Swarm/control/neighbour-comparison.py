@@ -112,7 +112,7 @@ def traffic(graph, previous):
 
 def locations(folder, total):
     """Five regions around a ring, interleaved in launch order."""
-    ebin = ROOT / "builds/intermediates/control/default/lib/ba_device/ebin"
+    ebin = ROOT / "builds/intermediates/control/default/lib/swarm/ebin"
     code = """
         lists:foreach(fun(Dir) ->
             ok=swarm_device_store:private_dir(Dir),

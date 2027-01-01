@@ -36,9 +36,8 @@ boot() ->
     true=os:putenv("BA_CLI_HOME",Home),
     ba_cli_device:defaults(Root),
     ok=application:load(ba_device),
-    {ok,Apps}=application:get_key(ba_device,applications),
-    [{ok,_}=application:ensure_all_started(App) || App <- Apps],
-    {ok,_}=swarm_devices:start(shared),
+    {ok,_}=application:ensure_all_started(swarm),
+    [{ok,_}=supervisor:start_child(swarm_devices,C) || C <- swarm_devices:vm_children()],
     {ok,L}=gen_tcp:listen(0,[binary,{ip,{127,0,0,1}},{active,false},{packet,line},{packet_size,1024}]),
     {ok,Port}=inet:port(L),
     Token=swarm_hex:random(32),
@@ -69,8 +68,8 @@ serve(L,Token,Root) ->
             gen_tcp:send(S,[json:encode(Reply),$\n]),gen_tcp:close(S),
             serve(L,Token,Root);
         {error,timeout} ->
-            case proplists:get_value(active,supervisor:count_children(swarm_devices)) of
-                1 -> ok; %% only pg remains
+            case proplists:get_value(supervisors,supervisor:count_children(swarm_devices)) of
+                0 -> ok; %% no Device supervisors remain
                 _ -> serve(L,Token,Root)
             end
     end.

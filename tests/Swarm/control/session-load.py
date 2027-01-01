@@ -173,7 +173,7 @@ def main():
         parser.error("--change-publisher needs audio and at least 3 Devices")
     if not (2 <= args.devices <= 4096 and 1 <= args.wait <= 600):
         parser.error("use 2–4096 Devices and 1–600 seconds a step")
-    if not (ROOT / "builds/intermediates/control/default/lib/ba_device/ebin/swarm_session.beam").is_file():
+    if not (ROOT / "builds/intermediates/control/default/lib/swarm/ebin/swarm_session.beam").is_file():
         parser.error("run ./build.sh core first (BEAM-Audio build missing)")
     if not (ROOT / "builds/Swarm/Reception/default/lib/reception/ebin/reception.app").is_file():
         parser.error("run ./build.sh core first (local Reception build missing)")

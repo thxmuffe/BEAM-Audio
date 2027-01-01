@@ -148,8 +148,10 @@ groups, then the graph and its dependants. The stall monitor follows the
 Session supervisor. A monitor failure therefore leaves earlier workers
 running. Shutdown runs in reverse order, including dynamically added children.
 
-The optional shared root `swarm_devices` starts one `swarm_devices_pg` before
-its temporary Device supervisors. Stopping one Device leaves its siblings
+The `swarm` OTP application starts the shared root `swarm_devices` with
+one `swarm_devices_pg`. The shared CLI adds VM workers before its temporary
+Device supervisors. In a default launch `ba_device` owns the audio worker
+in its original restart order. Stopping `ba_device` leaves `swarm` running. Stopping one Device leaves its siblings
 alone. Losing the registry stops the dependent Devices and invalidates their
 handles. After the registry restarts the caller may start fresh Devices.
 Neither root owns the other.
