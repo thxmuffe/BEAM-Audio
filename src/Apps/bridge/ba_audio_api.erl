@@ -65,6 +65,8 @@ commands() -> [
     {speakers,window,read,<<"The outputs this Device can play on, the one in use first, and the chosen one (empty: the system's default).">>,[]},
     {choose_speaker,window,action,<<"Play on this output, also after a restart.">>,
         [{<<"output">>,<<"string">>,required,<<"An id from speakers; empty follows the system's default; ios opens the iPhone's own list.">>}]},
+    {output_delay,window,action,<<"Set by hand how long the output playing now is delayed in this Session.">>,
+        [{<<"ms">>,<<"number">>,required,<<"Milliseconds, 0 to 10000.">>}]},
     {offset,window,action,<<"Set the Session's Response time (needs the right to change it).">>,
         [{<<"offset_ms">>,<<"integer">>,required,<<"Response time in ms (0 to 10000), or a string: automatic, or automatic-4 (fastest) to automatic+4 (safest).">>},
          {<<"ack_only">>,<<"boolean">>,optional,<<"Reply without the snapshot; the published policy confirms it.">>}]},
@@ -144,6 +146,8 @@ command(offset,#{<<"ack_only">> := true,<<"offset_ms">> := Offset}) ->
 command(silence,#{<<"target">> := Target}) -> ba_session_policy:silence(Target);
 command(microphone_live,#{<<"enabled">> := B}) when is_boolean(B) ->
     ok=swarm_device_config:take_control(microphone,B),swarm_settings:put(mic_live,B);
+command(output_delay,#{<<"ms">> := Ms}) when is_number(Ms),Ms>=0,Ms=<10000 -> ba_session_alignment:edit(Ms);
+command(output_delay,_) -> {error,<<"Expected a delay from 0 to 10000 ms.">>};
 command(speaker_mute,#{<<"muted">> := B}) when is_boolean(B) ->
     ok=swarm_device_config:take_control(speaker,not B),
     ok=swarm_settings:put(muted,B);
