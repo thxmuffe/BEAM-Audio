@@ -169,6 +169,7 @@ schedule(E,Sound,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers)
         ok ?= check(Remaining>300 andalso Remaining=<5000,
                     [io_lib:format("The round starts in ~B ms by this Device's clock; it must be 300 to 5000 ms away.",[Remaining]),
                      ahead(Answers,Mine div 1000000)]),
+        ba_sounds:planned(sounds(Sound,Start,Slots,starts(Sound,Stack))),
         {ok,#{sound => Sound,starts => starts(Sound,Stack),falls_from => falls_from(Stack),first_host_ns => Host+Start*1000000-Now,remaining => Remaining,
               offset => length(lists:takewhile(fun({D,_}) -> D=/=Self end,Slots)),channels => K,switch_after => W}}
     else
@@ -177,6 +178,12 @@ schedule(E,Sound,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers)
         {error,Reason} -> {error,Reason};
         _ -> {error,<<"Output count changed.">>}
     end.
+
+%% Each slot of the round that a speaker plays, for ba_sounds.
+sounds(Sound,Start,Slots,Starts) ->
+    {F1,F2}=case Sound of sweep -> {20,20000};solfeggio -> {528,528} end,
+    [#{device => binary:part(D,0,16),channel => C,at => Start+At,ms => ?LENGTH(Sound),f1 => F1,f2 => F2,level => 1.0}
+     || {{D,C},At} <- lists:zip(Slots,lists:sublist(Starts,length(Slots))),C>0].
 
 %% The volume a round plays at: the Session's (ba_session_volume).
 volume() -> case ba_session_volume:current() of none -> 100;V -> V end.

@@ -50,6 +50,7 @@ prefix(Id) -> binary:part(binary:decode_hex(Id),0,8).
 heard(Author,#{<<"for">> := <<First:8/binary,_/binary>>}=V) ->
     case prefix(Author)=:=First of true -> play(V);false -> ok end.
 play(#{<<"for">> := Members,<<"start_ms">> := Start}=V) ->
+    ba_sounds:planned(sounds([binary:encode_hex(M) || <<M:8/binary>> <= Members],Start,V)),
     maybe
         #{state := authorized,id := Self} ?= swarm_session:published_status(),
         {_,Index} ?= lists:keyfind(prefix(Self),1,lists:zip([M || <<M:8/binary>> <= Members],lists:seq(0,byte_size(Members) div 8-1))),
@@ -59,6 +60,16 @@ play(#{<<"for">> := Members,<<"start_ms">> := Start}=V) ->
     else
         _ -> ok
     end.
+%% Every member's part, as a view shows it.
+sounds(Members,Start,#{<<"turns">> := Turns}) ->
+    [#{device => lists:nth(I+1,Members),channel => 0,at => Start+At,ms => Ms,f1 => F1,f2 => case F1 of 0 -> 0;_ -> F2 end,level => 1.0}
+     || <<I,At:24,Ms:16,_:16,_:24,F1:16,F2:16,Level:16/signed>> <= Turns,Level> -8000];
+sounds(Members,Start,#{<<"ms">> := Ms,<<"path">> := Path,<<"notes">> := Notes,<<"speakers">> := Speakers}) ->
+    Rows=[[I,C,X,Y,Z] || <<I,C,X:16/signed,Y:16/signed,Z:16/signed>> <= Speakers],
+    Points=[[X,Y,Z] || <<X:16/signed,Y:16/signed,Z:16/signed>> <= Path],
+    [#{device => lists:nth(I+1,Members),channel => C,at => Start+At,ms => 180,f1 => Hz,f2 => Hz,level => Level}
+     || [I,C|_] <- Rows,{Left,Right} <- [chime_gains(I,Rows,Points)],<<At:16,Hz:16>> <= Notes,
+        Level <- [lists:nth(1+round(At/Ms*(length(Points)-1)),case C of 1 -> Left;2 -> Right end)],Level>0.25].
 part(Engine,Index,Start,#{<<"turns">> := Turns}) ->
     case own_turns(Index,Turns) of
         [] -> ok;
