@@ -96,7 +96,7 @@ tell_applied(Delays,Hardware,#{output := Now,outputs := Old}=S) ->
     case [Text || Text <- Changed,Text=/=same] of
         [] -> ok;
         Texts -> swarm_chat:notice(calibration,maps:get(device,S,<<>>),
-            unicode:characters_to_binary(["applied a delay: ",lists:join(", ",Texts),"."]),info)
+            unicode:characters_to_binary(["applied an offset: ",lists:join(", ",Texts),"."]),info)
     end.
 saved_ms(Id,Outputs,Hardware) ->
     case Outputs of #{Id := #{ms := Ms}} -> Ms+Hardware; _ -> none end.
