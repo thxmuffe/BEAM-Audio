@@ -61,8 +61,9 @@ kind(open_request) -> #{subject => self,news => true,forwarding => until_handled
 kind(ruling) -> #{subject => device,news => true,observed => true};
 %% A request to one Device, kept so that a copy does not act twice.
 kind(read) -> #{subject => device,delivery => path,now_only => true,route => true};
-%% A choice for the whole Session: the newest from any author stands.
-kind(setting) -> #{subject => session};
+%% A choice for the whole Session: the newest from any author stands. Every
+%% Device saves it (copied), so any of them can give it to a joiner after restarts.
+kind(setting) -> #{subject => session,copied => true};
 %% Everyone acts on it at once, or never.
 kind(alarm) -> #{subject => self,news => true,now_only => true};
 %% A standing request, renewed while it is wanted, and a question asked once.

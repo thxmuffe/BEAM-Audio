@@ -1658,6 +1658,32 @@ repair_history_rotates_instead_of_repeating_a_random_subset_test() ->
         ?assertEqual(#{<<"peers">> => [],<<"omitted">> => 0},swarm_gossip_river:synchronization(Closed))
     end).
 
+%% A Device that only received the Session's name offers it again after a restart.
+received_session_setting_is_saved_and_put_back_test() ->
+    Env=[{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
+    Dir=filename:join(os:getenv("TMPDIR","/tmp"),"ba-setting-"++binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(8)))),
+    ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),
+    os:putenv("BA_IDENTITY_SEED",binary_to_list(binary:encode_hex(crypto:strong_rand_bytes(32)))),
+    try with_state([<<"B">>],fun(Origin,_) ->
+        _=cast({make,session,<<"session_name">>,#{<<"name">> => <<"PCS">>}},Origin),
+        Name=repair_wire(<<"river">>),
+        {ok,Store}=swarm_gossip_store:start_link(),unlink(Store),
+        try
+            Joiner=Origin#{id := <<"receiver">>},
+            _=swarm_gossip_store:put_back(Joiner),
+            Learned=deliver_wire(Name,Joiner),
+            ok=swarm_gossip_store:flush(),
+            %% Restarted: nothing held but what is on disk.
+            Restarted=swarm_gossip_store:put_back(Joiner),
+            ?assertEqual(1,map_size(maps:get(records,Learned))),
+            ?assertEqual(maps:keys(maps:get(records,Learned)),maps:keys(maps:get(records,Restarted)))
+        after gen_server:stop(Store) end
+    end)
+    after
+        [case V of false -> os:unsetenv(K);_ -> os:putenv(K,V) end || {K,V} <- Env],
+        file:del_dir_r(Dir)
+    end.
+
 offer_ids(Wires) ->
     lists:append([[Fp || <<Fp:16/binary>> <= Data] || W <- Wires,
         #{<<"kind">> := <<"offer">>,<<"record">> := Data} <- [open(W)]]).

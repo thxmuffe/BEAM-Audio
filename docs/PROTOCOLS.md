@@ -85,6 +85,8 @@ not prove any right.
   One Device writes Automatic's changes: grant holders come first, then `on_air` holders,
   each by lowest Device ID. It gossips `watch_delay` while it does; the record lives one minute,
   and the next Device takes over when it ends.
+  Every Device saves the `session_name` record it holds, signed by its author, and offers it
+  again after a restart, so a joiner gets the name from any of them.
 - **Ban.** A holder of `ban` writes a `ban` record about a Device. The newest record from any
   author stands, every Device refuses a banned Device's records, and the banned Device leaves
   and forgets the link. How Kick and Ban should work is to be designed.

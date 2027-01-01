@@ -592,7 +592,7 @@ swarm_device_sup                     rest_for_one: later children depend on earl
 ├─ swarm_sessions_sup                one_for_all: both restart together
 │  ├─ swarm_session_trees_sup        one_for_one; one tree per open Session
 │  │  └─ swarm_session_sup <id>      one_for_one
-│  │     ├─ swarm_gossip_store       this Device's own records, saved for this Session
+│  │     ├─ swarm_gossip_store       own records and Session settings, saved for this Session
 │  │     ├─ swarm_reception          mailbox and routing for this Session
 │  │     ├─ swarm_join               joining; starts the runtime below
 │  │     └─ swarm_session_runtime_sup   rest_for_one, stops when swarm_session ends

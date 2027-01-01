@@ -208,6 +208,8 @@ keep(Peer,Packet,#{author := A,subject := Subj,topic := Topic,revision := Rev}=R
             Routed=case maps:is_key(route,Definition) of true -> Record#{reply_via => Peer};false -> Record end,
             Stored=swarm_gossip_table:store(Key,Routed#{packet => Packet},S),
             learn(A,Peer,Definition),
+            %% Another author's Session setting is kept here too.
+            [swarm_gossip_store:maybe_save(Definition,Key,Packet,S) || is_map_key(copied,Definition)],
             applied(Peer,Key,Packet,Record,Definition,Via,Stored)
     end.
 

@@ -1,5 +1,5 @@
-%% A Device's own word, saved: its promises and the Session settings it wrote
-%% are kept on disk per Session and put back when that Session starts again.
+%% What a Device says again after a restart, saved: its own promises and the
+%% Session settings, its own or another's, kept on disk per Session.
 %% One file writer per Session slot. Signing and forwarding never wait for disk.
 -module(swarm_gossip_store).
 -behaviour(gen_server).
@@ -62,11 +62,11 @@ persist(_,Next) ->
     try swarm_stall:measure({swarm_device_store,save,2},fun() -> swarm_device_store:save(gossip_own,Next) end)
     catch _:Reason -> {error,Reason} end.
 
-%% ---- Own records, inside the gossip process -------------------------------------------
-%% A Device remembers its own word: its promises and the Session settings it
-%% wrote (topics that never expire and are not addressed to one Device) are
-%% saved and put back, signed as they were, when its Session starts again. A
-%% newer record from anyone still wins. Records by others are not saved.
+%% ---- Saved records, inside the gossip process -----------------------------------------
+%% A Device remembers its own word (topics that never expire and are not
+%% addressed to one Device) and every Session setting it holds. They are put back,
+%% signed as they were, when its Session starts again. A newer record from anyone
+%% still wins. Others' other records are not saved.
 remembered(#{subject := Kind,lifetime := Life}=Definition) ->
     maps:get(remember,Definition,Life=:=infinity andalso Kind=/=device).
 maybe_save(Definition,Key,Packet,S) ->
@@ -81,9 +81,10 @@ put_back(#{id := Id,context := #{session := Session}=C}=S) ->
     Saved=try restore(Session) catch _:_ -> #{} end,
     Restored=maps:fold(fun(_,Packet,Acc) ->
         case swarm_gossip_record:check(Packet,C,erlang:system_time(millisecond)) of
-            {ok,#{author := Id,subject := Subj,topic := Topic}=Record} ->
-                case remembered(swarm_gossip_record:topic(Topic)) of
-                    true -> swarm_gossip_table:store({Id,Subj,Topic},Record#{packet => Packet},Acc);
+            {ok,#{author := Author,subject := Subj,topic := Topic}=Record} ->
+                Definition=swarm_gossip_record:topic(Topic),
+                case remembered(Definition) andalso (Author=:=Id orelse is_map_key(copied,Definition)) of
+                    true -> swarm_gossip_table:store({Author,Subj,Topic},Record#{packet => Packet},Acc);
                     false -> Acc
                 end;
             _ -> Acc

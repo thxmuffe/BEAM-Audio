@@ -27,7 +27,7 @@
                         lifetime := pos_integer() | infinity, check := fun((term()) -> ok),
                         delivery => delivery(), forwarding => forwarding(),
                         priority => immediate | staggered, tracked => true,
-                        observed => true, retain => boolean(), remember => boolean(), news => boolean(),
+                        observed => true, retain => boolean(), remember => boolean(), copied => true, news => boolean(),
                         now_only => boolean(), route => true,
                         deadline => true, back => [binary()]}.
 
