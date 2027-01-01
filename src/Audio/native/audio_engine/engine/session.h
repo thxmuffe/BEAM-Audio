@@ -55,6 +55,16 @@ struct Engine {
     // sweeps play. Streams go on underneath, so they return in time.
     std::atomic<uint64_t> hush_until_ns{0};
     Turns turns;  // applies the hush too
+    // Other outputs open for a sound that plays on every speaker: their rates
+    // by group, 0 when closed.
+    std::array<std::atomic<uint32_t>, Turns::Groups> extra_rates{};
+    bool extras_open = false;  // control thread
+    void close_extras() {
+        if (!extras_open) return;
+        adapter.stop_extra_outputs();
+        for (auto &r : extra_rates) r = 0;
+        extras_open = false;
+    }
     Recorder recorder;  // tests: the mix as the speaker gets it
     static_assert(std::atomic<float>::is_always_lock_free);
     std::atomic<float> output_gain{1.0f}, output_limit{1.0f};  // the mix's share, its deepest limit

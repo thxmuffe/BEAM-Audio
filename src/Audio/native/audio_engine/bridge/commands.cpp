@@ -106,6 +106,7 @@ json Engine::measurement_command(const std::string &op, const json &c) {
         // The Session's own output, so that streams may come and go meanwhile.
         if (over_music && !out_rate.load()) open_output();
         try {
+            close_extras();
             return measurement.start(adapter, out_rate.load(), c.value("all_outputs", false), op != "speaker_open", over_music);
         } catch (...) {
             close_unused_output();
@@ -165,14 +166,39 @@ json Engine::measurement_command(const std::string &op, const json &c) {
         if (!clock.map(uint64_t(int64_t(now) + playback_correction()), session)) fail("the audio clock has no Session time yet");
         const int64_t wait = c.at("start_ns").get<int64_t>() - session;
         const uint64_t from = now + static_cast<uint64_t>(std::max<int64_t>(wait, 0));
-        const auto gains = [&c](const char *key) {
-            std::vector<float> out;
-            for (const auto &g : c.at(key)) out.push_back(std::clamp(g.get<float>(), 0.f, 1.f));
-            return out;
-        };
+        // Channels are numbered over the outputs, the running one first, as in
+        // a calibration round.
+        struct Place { size_t group, channel; };
+        std::vector<Place> places;
+        bool beside = false;
+        for (const auto &s : c.at("speakers")) beside |= s.at("channel").get<int>() > int(Channels);
+        std::vector<Adapter::Output> outputs;
+        if (beside && !measurement.open) outputs = adapter.outputs();
+        for (size_t i = 0; i < outputs.size() && i < Turns::Groups; ++i)
+            for (size_t k = 0; k < std::min<uint32_t>(outputs[i].channels, Channels); ++k) places.push_back({i, k});
+        std::vector<Turns::Speaker> speakers;
+        for (const auto &s : c.at("speakers")) {
+            const size_t n = s.at("channel").get<size_t>();
+            if (!n) continue;
+            Place place{0, n - 1};
+            if (n <= places.size()) place = places[n - 1];
+            else if (n > Channels) continue;
+            if (place.group && !extra_rates[place.group]) {
+                const uint32_t rate = adapter.start_extra_output(place.group, unsigned(place.group));
+                if (!rate) continue;
+                extra_rates[place.group] = rate, extras_open = true;
+            }
+            Turns::Speaker speaker{place.group, place.channel, int64_t(s.at("late_ms").get<double>() * -1e6), {}};
+            for (const auto &g : s.at("gains")) speaker.gains.push_back(std::clamp(g.get<float>(), 0.f, 1.f));
+            speakers.push_back(std::move(speaker));
+        }
         std::vector<Turns::Note> notes;
         for (const auto &n : c.at("notes")) notes.push_back({n.at(0).get<float>() / 1000, n.at(1).get<float>()});
-        turns.chime(from, from + std::min<uint64_t>(c.at("ms").get<uint64_t>(), 30000) * 1000000, gains("left"), gains("right"), notes);
+        turns.chime(from, from + std::min<uint64_t>(c.at("ms").get<uint64_t>(), 30000) * 1000000, speakers, notes);
+        return json::object();
+    }
+    if (op == "chime_done") {
+        close_extras();
         return json::object();
     }
     if (op == "local_result") return measurement.result();

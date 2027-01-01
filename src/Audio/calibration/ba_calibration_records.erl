@@ -78,12 +78,12 @@ valid_record(#{<<"for">> := For,<<"start_ms">> := Start,<<"turns">> := Turns}=V)
 valid_record(#{<<"for">> := For,<<"start_ms">> := Start,<<"ms">> := Ms,<<"path">> := Path,<<"notes">> := Notes,<<"speakers">> := Speakers}=V)
         when map_size(V)=:=6,is_integer(Start),Start>0,is_integer(Ms),Ms>=1000,Ms=<30000,
              is_binary(For),byte_size(For)>0,byte_size(For)=<64,byte_size(For) rem 8=:=0,
-             is_binary(Path),byte_size(Path)>=12,byte_size(Path)=<288,byte_size(Path) rem 6=:=0,
+             is_binary(Path),byte_size(Path)>=12,byte_size(Path)=<192,byte_size(Path) rem 6=:=0,
              is_binary(Notes),byte_size(Notes)>0,byte_size(Notes)=<256,byte_size(Notes) rem 4=:=0,
-             is_binary(Speakers),byte_size(Speakers)>0,byte_size(Speakers)=<128,byte_size(Speakers) rem 8=:=0 ->
+             is_binary(Speakers),byte_size(Speakers)>0,byte_size(Speakers)=<200,byte_size(Speakers) rem 10=:=0 ->
     N=byte_size(For) div 8,
-    true=lists:all(fun(B) -> B end,[At<Ms andalso Hz>=50 andalso Hz=<12000 || <<At:16,Hz:16>> <= Notes]),
-    true=lists:all(fun(B) -> B end,[I<N andalso (C=:=1 orelse C=:=2) || <<I,C,_:6/binary>> <= Speakers]),ok;
+    true=lists:all(fun(B) -> B end,[At<Ms andalso (Hz=:=0 orelse (Hz>=50 andalso Hz=<12000)) || <<At:16,Hz:16>> <= Notes]),
+    true=lists:all(fun(B) -> B end,[I<N andalso C>=1 andalso C=<8 || <<I,C,_:8/binary>> <= Speakers]),ok;
 %% Bluetooth: a bit per output; absent from Devices before 2026-12-21.
 valid_record(#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M,<<"switch">> := W,<<"reach_mm">> := R}=V)
         when map_size(V)=:=5 orelse map_size(V)=:=6,is_integer(T),T>0,is_integer(N),N>=0,N=<16,is_integer(M),M>=0,M<(1 bsl N),

@@ -37,6 +37,7 @@ Engine::~Engine() {
 
 // The owner is gone: release devices and streams; the next owner starts clean.
 void Engine::reset() {
+    close_extras();
     if (measurement.open) {
         try { measurement.stop(adapter); } catch (const CommandError &) {}  // no owner for an incomplete result
     }
@@ -149,9 +150,13 @@ void Engine::capture(int slot, const float *in, uint32_t frames, uint64_t host_t
 extern "C" void ba_engine_render_output(unsigned group, float *out, uint32_t frames, uint64_t host_time_ns) {
     memset(out, 0, size_t(frames) * ba::Channels * sizeof(float));
     ba::ReadSessions guard;
-    for (auto &slot : ba::sessions)
-        if (auto *e = slot.load(); e && e->measurement.open)
-            e->measurement.render_extra(group, out, frames, host_time_ns);
+    for (auto &slot : ba::sessions) {
+        auto *e = slot.load();
+        if (!e) continue;
+        if (e->measurement.open) e->measurement.render_extra(group, out, frames, host_time_ns);
+        else if (group < ba::Turns::Groups && host_time_ns >= e->hush_until_ns.load(std::memory_order_relaxed))
+            e->turns.add_chimes(out, frames, host_time_ns, e->extra_rates[group].load(std::memory_order_relaxed), group);
+    }
 }
 
 static void render_session(ba::Engine *e, float *out, uint32_t frames, uint64_t host_time_ns) {

@@ -189,11 +189,14 @@ handle_cast({session_volume,V},S) ->
     {noreply,async(#{op => session_volume,volume => V},aligned,S)};
 handle_cast({hush,Ms,Extend},S) -> {noreply,async(#{op => hush,ms => Ms,extend => Extend},aligned,S)};
 handle_cast({turns,Turns},S) -> {noreply,async(#{op => turns,turns => Turns},aligned,S)};
-handle_cast({chime,StartNs,Ms,Left,Right,Notes},S) ->
-    {noreply,async(#{op => chime,start_ns => StartNs,ms => Ms,left => Left,right => Right,notes => Notes},aligned,S)};
+handle_cast({chime,StartNs,Ms,Speakers,Notes},S) ->
+    {noreply,async(#{op => chime,start_ns => StartNs,ms => Ms,speakers => Speakers,notes => Notes},aligned,
+                   close_chime_later(StartNs,Ms,S))};
 handle_cast({clock_synced,IntervalMs},S) -> {noreply,clock_probe(1,[],IntervalMs,S)};
 handle_cast(_,S) -> {noreply,S}.
 
+%% Outputs opened for a sound are closed when the last of them has ended.
+handle_info(chime_done,S) -> {noreply,async(#{op => chime_done},aligned,maps:remove(chime_end,S))};
 handle_info({published_state,_,clock_synced,IntervalMs},S) -> handle_cast({clock_synced,IntervalMs},S);
 handle_info(trace_watchdog,#{trace_at := Last}=S) ->
     erlang:send_after(1000,self(),trace_watchdog),Now=erlang:monotonic_time(millisecond),
@@ -220,6 +223,15 @@ handle_info({Port,{exit_status,Status,Served}},#{port := Port,crash_file := Cras
     {stop,{native_engine_exit,Status},maps:remove(port,S)};
 handle_info({'EXIT',Port,Reason},#{port := Port}=S) -> {stop,{native_engine_port,Reason},maps:remove(port,S)};
 handle_info(_,S) -> {noreply,S}.
+
+close_chime_later(StartNs,Ms,S) ->
+    Wait=case swarm_clock:session_time(erlang:monotonic_time(nanosecond)) of
+        {ok,Now} -> max(0,(StartNs-Now) div 1000000)+Ms+1500;
+        _ -> Ms+10000
+    end,
+    End=max(erlang:monotonic_time(millisecond)+Wait,maps:get(chime_end,S,0)),
+    case S of #{chime_timer := Old} -> _ = erlang:cancel_timer(Old);_ -> ok end,
+    S#{chime_end => End,chime_timer => erlang:send_after(End,self(),chime_done,[{abs,true}])}.
 
 terminate(_,#{kind := shared,port := Port}) -> ba_audio_device:detach(Port);
 terminate(_,#{kind := Kind,port := Port}) -> ba_audio_engine_transport:close(Kind,Port);
