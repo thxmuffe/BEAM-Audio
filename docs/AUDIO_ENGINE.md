@@ -26,7 +26,7 @@ C++ engine (src/Audio/native/audio_engine)            one codebase, all platform
 Platform adapter (src/Audio/native/audio_engine/adapters/<platform>)
   permissions, audio session, device callbacks, system capture
         │
-OS audio (Core Audio, WASAPI, AAudio/Oboe, PipeWire)
+OS audio (Core Audio, WASAPI, AAudio/Oboe, planned ALSA)
 ```
 
 ## What does what
@@ -178,7 +178,7 @@ than behind a portable audio library.
 | iOS | Core Audio (AudioUnit), `AVAudioSession` | Objective-C++ + Swift |
 | Windows | WASAPI (incl. loopback) | C++ |
 | Android | AAudio | C++ + Kotlin |
-| Linux | PipeWire | C++ |
+| Linux | Null today, ALSA proposed for headless hardware | C++ |
 
 ## Source layout (`src/Audio/native/audio_engine/`)
 
@@ -247,6 +247,85 @@ A Linux hardware-audio backend is not implemented. `adapters/Linux/adapter.cpp` 
 no-sound-device adapter for lab VMs: output is rendered on a timer and discarded, it has no
 capture of its own (the synth feeds the engine's local input), and ICE, SRTP, clock and meters run as everywhere else. Build it with
 `scripts/platforms/Linux/build-engine.sh` (used by the Azure lab; no new Linux build was run during cleanup).
+
+## Linux speaker plan
+
+**Hold until the first hardware order and confirmed parts list.** No Linux
+hardware audio or multichannel playback changes have been made. The design
+assumes a dedicated computer, one multichannel DAC and a separate microphone.
+Confirm the board revision, OS, kernel driver, clock arrangement and physical
+connectors before selecting formats, buffer sizes or channel assignments.
+
+### 1. Prove the hardware before writing the adapter
+
+Start with [ALSA libasound](https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html)
+and alsa-utils. Direct hardware PCM gives the dedicated service control over
+the device, frame layout and queue without a desktop session. Revisit
+[PipeWire](https://docs.pipewire.org/page_streams.html) if another application
+must share the hardware or we need system audio capture. First scope is
+speaker playback and microphone capture only.
+
+On the actual image, inspect aplay -l and arecord -l and dump hardware
+parameters for each PCM. Verify simultaneous playback and recording under
+the service account after cold boot. Use speaker-test at low level with
+amplifiers initially disconnected to map each channel to its jack. Check
+the microphone recording independently. Require one synchronous playback
+PCM for all intended channels. If the driver exposes only pairs, stop and
+review the driver or DAC before building around separate clocks.
+
+### 2. Duplex I/O and timing
+
+Keep ALSA in adapters/Linux. Reuse the Device engine and hardware leases
+across Sessions. Open the selected playback PCM once at its actual width.
+Start with a known signal on one channel and silence on the rest. Open mic
+capture independently, including capture-only operation. Feed the existing
+native recording, measurement and broadcast paths. Preserve explicit null
+output for labs. Report busy, missing and unsupported devices visibly.
+Replace ba_calibration_player's Linux exclusion with actual playback
+capability, keeping Inspectors and null sinks excluded.
+
+Use [ALSA status timestamps and queue depths](https://docs.kernel.org/sound/designs/timestamping.html)
+to estimate the first frame's presentation or acquisition time on the
+engine host clock. Track frame positions and rates separately for DAC and
+USB mic. Reuse native clock mapping and rate correction. Check timestamp
+quality against loopback and measure drift over a long recording. On an
+underrun, overrun or reconnect, invalidate affected measurements, re-anchor
+timing and report the gap. Never use callback arrival as acoustic time.
+
+### 3. One interface, independently timed speakers
+
+The normal render contract in adapters/adapter.h assumes stereo. Make the
+physical buffer width explicit while preserving existing stereo callers.
+Keep routing in the shared native mixer. Map source channels to selected
+outputs explicitly, initially duplicating a test signal only on request.
+Do not require a new network format, one Session per speaker or 3D rendering.
+
+Identify each speaker by stable interface ID and physical channel within
+that interface. Keep the room label separate. Verify the mapping on reopen.
+If identity or wiring changes, require confirmation before reusing corrections.
+Extend ba_session_alignment from one active output delay to simultaneous
+channel values per Session invitation. Preserve existing single-output
+settings and Device-wide /offset. Store manual channel trims separately
+from measured alignment. Keep the hardware correction counted once.
+
+For each Session, schedule the earliest required channel within available
+Response time and delay the others relative to it in preallocated native
+buffers before mixing Sessions. For example, a path arriving 3 ms later
+must launch 3 ms earlier than its neighbour. At 48 kHz that difference is
+144 frames. Preserve the common Session target across Devices. Report
+insufficient lead time instead of silently shifting the box. Apply a set
+of corrections together at a frame boundary with a short transition.
+Erlang sends settings and receives bounded diagnostics only.
+
+### 4. Acceptance before scaling
+
+Verify channel isolation, mute and delay sign with a known impulse and
+a simultaneous reference. Record the residual for every path and repeat
+after rejoin and reboot. Test two Sessions with different corrections,
+unchanged stereo clients, capture during playback, missing mic, hot unplug,
+and sustained duplex operation with clock drift and xrun counts reported.
+Use the public CLI for system checks. Verify acoustic arrival separately
+from electrical loopback. Keep group solving and room policy in the product.
 
 ## Windows audio and hosting plan
 

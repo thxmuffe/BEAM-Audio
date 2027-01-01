@@ -21,11 +21,11 @@ Devices remains a scale target.
 
 ### First speaker prototype — 2027-01-01
 
-**Next: design one Linux speaker.** Choose a board, audio interface,
-microphone, amplifier and power arrangement together. Validate native
-capture and output on a development board before committing to ten units.
-The Linux adapter currently renders to a timer and has no capture.
-Keep the two repositories and pause broader software architecture work.
+**Planning only. Hold implementation until the first hardware is ordered
+and the actual parts and driver support are known.** Then follow the
+[Linux playback, capture and channel alignment plan](AUDIO_ENGINE.md#linux-speaker-plan).
+Verify one physical unit before scaling. Keep the two repositories and
+pause broader software architecture work.
 
 ### Software readiness
 
