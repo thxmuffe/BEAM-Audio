@@ -15,6 +15,8 @@
 -define(TIMELINE,<<"utc">>).
 -define(STEP_NS,50000000).
 -define(QUERY_TIMEOUT_MS,2000).
+%% This many failed readings in a row, 15 minutes by default, is worth telling.
+-define(FAILURES,3).
 -define(BURST,4).
 -define(WAKE_CHECK_MS,1000).
 %% As ba_audio_engine's step: more than this is sleep or a clock set by hand.
@@ -160,14 +162,21 @@ apply_reading(Source,{ok,#{offset_ns := Offset,sampled_at := At}=R},#{clock := D
     reading_saved(save(S#{clock := D#{mapping => Mapping,synced_at => At,source => Source,last_error := null,
         round_trip_ns => maps:get(round_trip_ns,R,0),uncertainty_ns => maps:get(uncertainty_ns,R,null),
         change_ns => Offset-Before,
-        Count := maps:get(Count,D)+1,ntp_readings := Readings}})).
+        Count := maps:get(Count,D)+1,ntp_readings := Readings},
+        failures => case Source of ntp -> 0;system -> maps:get(failures,S,0) end})).
 %% Subscribers receive one notification per successful reading, even if
 %% the mapping itself did not change.
 reading_saved(#{interval := Interval}=S) ->
     swarm_published_state:notify(clock_synced,Interval),
     S.
 %% The mapping keeps running on the monotonic clock; only the error is shown.
-failed(Reason,#{clock := D}=S) -> save(S#{clock := D#{last_error := Reason}}).
+failed(Reason,#{clock := D}=S) ->
+    Failures=maps:get(failures,S,0)+1,
+    %% Said once; a time server that refuses us is not asked again.
+    [swarm_chat:notice(clock,swarm_authentication:device_id(),
+        <<"cannot reach a time server, so its timing may drift from the others.">>,error)
+     || Failures=:=?FAILURES orelse Reason=:=kiss_of_death],
+    save(S#{failures => Failures,clock := D#{last_error := Reason}}).
 
 measure(system) ->
     %% The OS clock itself: Erlang's system time follows it only now and then.

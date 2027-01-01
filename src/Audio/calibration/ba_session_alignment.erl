@@ -10,7 +10,7 @@
 %% Device: in a Session with other Devices they would be wrong. An output without one plays with what the OS reports.
 -module(ba_session_alignment).
 -behaviour(gen_server).
--export([start_link/0,set/2,measured/2,output/2,ms/0,settings/0]).
+-export([start_link/0,set/2,measured/2,output/2,ms/0,settings/0,problem_level/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 %% Until 2026-12-25 the delay was saved among a round's results. Reading that
 %% record needs its atoms, and the module that wrote it may not be loaded yet.
@@ -36,6 +36,14 @@ measured(Delays,Round) -> gen_server:call(swarm_session_scope:ref(?MODULE),{meas
 output(Id,Name) -> [gen_server:cast(Pid,{output,Id,Name}) || Pid <- swarm_session_scope:all(?MODULE)],ok.
 
 ms() -> swarm_published_state:get(?MODULE,[ms],0).
+
+%% How Chat shows a calibration problem: critical only while the output playing
+%% has no delay at all. With an earlier one it plays about right.
+problem_level() ->
+    case lists:any(fun(#{playing := Playing}) -> Playing end,swarm_published_state:get(?MODULE,[outputs],[])) of
+        true -> debug;
+        false -> error
+    end.
 settings() ->
     Hardware=ba_audio_engine:output_correction_ms(),
     Relative=ms(),
@@ -57,6 +65,7 @@ handle_call({set,Delays,Round},_,#{output := Now,outputs := Old}=S) ->
     New=#{case Id of unknown -> Now; _ -> Id end => #{name => Name,ms => Ms-Hardware,round => Round}
           || {#{id := Id,name := Name},Ms} <- Delays},
     remember(Delays,Round,S),
+    tell_applied(Delays,Hardware,S),
     {reply,ok,change(S#{outputs := maps:merge(Old,New)},S)};
 handle_call({measured,Delays,Round},_,S) -> {reply,remember(Delays,Round,S),S};
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
@@ -65,11 +74,31 @@ handle_cast({output,Id,Name},#{output := unknown,outputs := #{unknown := Delay}=
     {noreply,change(S#{output := Id,outputs := maps:merge(#{Id => Delay#{name := Name}},maps:remove(unknown,Outputs))},S)};
 handle_cast({output,Id,Name},#{output := Old,outputs := Outputs}=S) when Id=/=Old ->
     [swarm_chat:notice(calibration,maps:get(device,S,<<>>),
-        <<"is now playing on ",Name/binary,", which is not calibrated in this Session, so it may be out of sync until the next calibration.">>,info)
+        <<"is now playing on ",Name/binary,", which is not calibrated in this Session, so it may be out of sync until the next calibration.">>,error)
      || map_size(Outputs)>0,not is_map_key(Id,Outputs)],
     {noreply,change(S#{output := Id},S)};
 handle_cast(_,S) -> {noreply,S}.
 handle_info(_,S) -> {noreply,S}.
+
+%% One Chat line for the delays that changed.
+tell_applied(Delays,Hardware,#{output := Now,outputs := Old}=S) ->
+    Changed=[change_text(Name,Ms,saved_ms(case Id of unknown -> Now; _ -> Id end,Old,Hardware))
+             || {#{id := Id,name := Name},Ms} <- Delays],
+    case [Text || Text <- Changed,Text=/=same] of
+        [] -> ok;
+        Texts -> swarm_chat:notice(calibration,maps:get(device,S,<<>>),
+            unicode:characters_to_binary(["applied a delay: ",lists:join(", ",Texts),"."]),info)
+    end.
+saved_ms(Id,Outputs,Hardware) ->
+    case Outputs of #{Id := #{ms := Ms}} -> Ms+Hardware; _ -> none end.
+change_text(Name,Ms,Before) ->
+    Output=case Name of <<>> -> <<"its speaker">>; _ -> Name end,
+    Value=fun(V) -> io_lib:format("~.1f ms",[float(V)]) end,
+    case Before of
+        none -> [Output," ",Value(Ms)];
+        _ when abs(Ms-Before)<0.05 -> same;
+        _ -> [Output," ",Value(Ms)," (was ",Value(Before),")"]
+    end.
 
 remember(Delays,Round,#{output := Now}=S) ->
     ba_speaker_history:add([{Id,Name,Ms} || {#{id := Known,name := Name},Ms} <- Delays,

@@ -1,5 +1,13 @@
 # Current implementation and validation
 
+## Quieter calibration Chat — 2027-01-01
+
+Round progress is a debug line. A delay that changes is one ordinary line. A
+calibration problem is an error only while the output playing has no delay at
+all. A Device that cannot reach a time server three times in a row, 15 minutes
+by default, says so as an error. The error rule is unit tested; the new Chat
+lines have not been seen in a running Session.
+
 ## Offers are taken during the setup wait — 2027-01-01
 
 A slow join on a Mac and two iPhones showed setups failing with no remote

@@ -1,6 +1,20 @@
 -module(ba_session_alignment_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+%% A calibration problem is critical only without a delay for the output playing.
+problem_level_test() -> in_directory(fun(_) ->
+    swarm_session_scope:run(<<"tab1">>,fun() ->
+        _=swarm_published_state:open(ba_session_alignment),
+        Level=fun(Outputs) ->
+            ok=swarm_published_state:publish(ba_session_alignment,#{outputs => Outputs}),
+            ba_session_alignment:problem_level()
+        end,
+        ?assertEqual(error,Level([])),
+        ?assertEqual(error,Level([#{playing => false}])),
+        ?assertEqual(debug,Level([#{playing => true}]))
+    end)
+end).
+
 %% Delays saved by older builds move once to the Device's own settings file.
 moved_test() -> in_directory(fun(Dir) ->
     A=binary:copy(<<"A">>,32),B=binary:copy(<<"B">>,32),

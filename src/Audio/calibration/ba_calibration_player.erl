@@ -245,8 +245,10 @@ failed(Id,Self,Reason) ->
     problem(Self,["Calibration failed. ",Text]),
     event(failed,Id,#{error => brief(Text)}),
     publish(Id,#{<<"failed">> => unicode:characters_to_binary(string:slice(Text,0,160))}).
-notice(Self,Text) -> swarm_chat:notice(calibration,Self,iolist_to_binary(Text),info).
-problem(Self,Text) -> swarm_chat:notice(calibration,Self,iolist_to_binary(Text),error).
+%% Progress is for whoever debugs a round.
+notice(Self,Text) -> swarm_chat:notice(calibration,Self,iolist_to_binary(Text),debug).
+problem(Self,Text) ->
+    swarm_chat:notice(calibration,Self,iolist_to_binary(Text),ba_session_alignment:problem_level()).
 %% For the report: the history keeps texts of up to 64 bytes.
 event(What,Id,Details) -> ba_stream_history:event(calibration,What,Details#{round => Id}).
 brief(Text) when is_binary(Text),byte_size(Text)=<64 -> Text;
