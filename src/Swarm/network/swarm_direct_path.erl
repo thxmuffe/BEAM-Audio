@@ -161,16 +161,20 @@ on_cast(network_changed,#{paths := Paths}=S) ->
     logger:notice("Direct paths: network changed; setting up again"),
     Restarted=maps:fold(fun(Peer,Path,Acc) -> renew(Peer,Path,Acc) end,maps:remove(backoff,S),Paths),
     {noreply,Restarted};
+%% The other side's setup shows it is there now, so the wait after a failed try
+%% does not apply: dropping it let two Devices keep missing each other.
 on_cast({setup,Peer,Value},S0) ->
-    #{paths := Paths}=S=open(Peer,none,S0),
+    #{paths := Paths}=S=open_link(Peer,none,S0),
     {noreply,case maps:find(Peer,Paths) of
         {ok,#{link := Link}=Path} ->
-            case swarm_link:accept(Value,Link) of
+            Accepted=swarm_link:accept(Value,Link),
+            log_received(Peer,element(1,Accepted),cooling(Peer,erlang:monotonic_time(millisecond),S)),
+            case Accepted of
                 {ignore,_} -> S;
                 {send,Next} -> Sent=Path#{link := Next,search := none},promise(Peer,Sent),put_path(Peer,Sent,S);
                 {restarted,Next} -> put_path(Peer,(unavailable(Peer,Path))#{link := Next,search := none},S)
             end;
-        error -> S
+        error -> log_received(Peer,no_room,false),S
     end};
 on_cast(_,S) -> {noreply,S}.
 
@@ -215,9 +219,14 @@ terminate(_,#{paths := Paths}) ->
 %% ---- Paths ------------------------------------------------------------------------
 role(Peer,#{id := Id}) -> case Id<Peer of true -> controlling;false -> controlled end.
 
-open(Peer,Search,#{paths := Paths,handles := Handles}=S) ->
-    case maps:is_key(Peer,Paths) orelse map_size(Paths)>=?MAX_PATHS
-            orelse cooling(Peer,erlang:monotonic_time(millisecond),S) of
+open(Peer,Search,S) ->
+    case cooling(Peer,erlang:monotonic_time(millisecond),S) of
+        true -> S;
+        false -> open_link(Peer,Search,S)
+    end.
+
+open_link(Peer,Search,#{paths := Paths,handles := Handles}=S) ->
+    case maps:is_key(Peer,Paths) orelse map_size(Paths)>=?MAX_PATHS of
         true -> S;
         false ->
             Link=swarm_link:open(role(Peer,S),(swarm_settings:component(network_events)):ice_servers(Peer)),
@@ -277,6 +286,10 @@ backoff(Peer,Now,S) ->
         false -> Recent
     end,
     S#{backoff => Kept#{Peer => {Window,Now+Delay,Now}}}.
+
+log_received(Peer,Outcome,Waiting) ->
+    logger:notice("Direct path setup received from ~ts: ~ts~ts",[binary:part(Peer,0,min(12,byte_size(Peer))),
+        Outcome,case Waiting of true -> " (during the wait)";false -> "" end]).
 
 %% Bounded setup facts survive in the ordinary CLI-readable log after close.
 %% No ICE passwords, candidate addresses or process internals are exposed.

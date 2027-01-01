@@ -1,5 +1,15 @@
 # Current implementation and validation
 
+## Offers are taken during the setup wait — 2027-01-01
+
+A slow join on a Mac and two iPhones showed setups failing with no remote
+candidates. One possible reason in the code: a Device waiting after a failed
+setup also dropped the other side's new offer, so two Devices could keep
+missing each other. An incoming setup now starts a path during the wait. Logs
+record each setup sent, and received with what was done. Two iPhones that tried
+at the same moment and heard nothing suggest that setups are also lost on the
+way; that cause is still unknown. Unit tested only. Not tried on Devices.
+
 ## Test isolation after the Swarm split — 2027-01-01
 
 Two fixtures started ba_device with its Swarm dependency and only stopped

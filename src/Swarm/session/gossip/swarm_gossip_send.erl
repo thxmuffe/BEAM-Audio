@@ -188,16 +188,21 @@ send_reception(To,Payload,S) ->
 send_path(reception,Peer,Packet,S) -> send_setup(Peer,Packet,S);
 send_path(callback,Peer,Packet,S) ->
     case send_record(Peer,control(Packet),S) of
-        ok -> S;
+        ok -> log_setup_sent(Peer,"sent through the Session"),S;
         {error,_} -> send_setup(Peer,Packet,S)
     end.
+log_setup_sent(To,Outcome) ->
+    logger:notice("Direct path setup for ~ts ~ts",[binary:part(To,0,min(12,byte_size(To))),Outcome]).
+
 %% An ICE offer generated while the signalling socket is unavailable has
 %% not been sent. Hand off only the latest offer when the socket reopens.
 send_setup(To,Packet,S) ->
     Pending=maps:get(setup_pending,S,#{}),
     Next=case send_reception(To,control(Packet),S) of
-        ok -> maps:remove(To,Pending);
-        {error,_} -> Pending#{To => Packet}
+        ok -> log_setup_sent(To,"handed to Reception"),maps:remove(To,Pending);
+        {error,Reason} ->
+            log_setup_sent(To,io_lib:format("not sent, kept for later: ~0p",[Reason])),
+            Pending#{To => Packet}
     end,
     S#{setup_pending => Next}.
 send_target(To,Payload,#{peers := Peers}=S) ->

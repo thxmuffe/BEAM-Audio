@@ -22,7 +22,7 @@ reconnecting_neighbour_frees_its_slot_and_has_a_deadline_test() ->
         ?assertEqual(#{},maps:get(paths,Expired)),
         ?assert(swarm_direct_path:cooling(Peer,erlang:monotonic_time(millisecond),Expired)),
         [?assertEqual({noreply,Expired},swarm_direct_path:handle_cast(M,Expired))
-            || M <- [{probe,Peer},{callback,Peer,search},{setup,Peer,#{}}]],
+            || M <- [{probe,Peer},{callback,Peer,search}]],
         {noreply,Changed}=swarm_direct_path:handle_cast(network_changed,Expired),
         ?assertNot(swarm_direct_path:cooling(Peer,erlang:monotonic_time(millisecond),Changed)),
         ?assertNot(ets:member(swarm_direct_path,{neighbour,Peer}))
@@ -174,6 +174,26 @@ turn_servers_reach_ice_test() ->
 
 %% Inject the iPhone's socket event into an actual ExICE owner. A late
 %% notification must not take down a replacement socket.
+%% An offer from the other side is taken during the wait; the wait's history stays.
+incoming_setup_ends_the_wait_test() ->
+    {ok,Graph}=swarm_local_graph:start_link(),
+    _=swarm_published_state:open(swarm_direct_path_state),
+    Table=ets:new(swarm_direct_path,[named_table,public]),
+    Owned=[T || T <- [swarm_turn,swarm_turn_need],ets:whereis(T)=:=undefined],
+    [ets:new(T,[named_table,public,set]) || T <- Owned],
+    Peer=binary:copy(<<"A">>,64),
+    S=swarm_direct_path:backoff(Peer,erlang:monotonic_time(millisecond),
+        #{id => binary:copy(<<"F">>,64),paths => #{},handles => #{}}),
+    try
+        ?assertEqual({noreply,S},swarm_direct_path:handle_cast({probe,Peer},S)),
+        {noreply,#{paths := #{Peer := #{link := #{agent := Agent}}},backoff := #{Peer := _}}}=
+            swarm_direct_path:handle_cast({setup,Peer,#{<<"ufrag">> => <<"theirs">>,<<"pwd">> => <<"secretsecretsecretsecret">>,
+                <<"candidates">> => #{},<<"to">> => null}},S),
+        unlink(Agent),'Elixir.ExICE.ICEAgent':stop(Agent)
+    after
+        [ets:delete(T) || T <- Owned],ets:delete(Table),gen_server:stop(Graph)
+    end.
+
 udp_disconnect_stops_current_agent_test() ->
     {ok,A}=swarm_ice_agent:start_link([{role,controlling}]),
     Ref=monitor(process,A),

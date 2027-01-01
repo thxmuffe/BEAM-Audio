@@ -357,8 +357,10 @@ Existing listener slots can still renegotiate. No wire changes.
 
 ## Failed link setup
 
-After a failed setup the Session's direct path owner skips new probes,
-callbacks and incoming setups for that peer for 1–2 seconds. Each failure
+After a failed setup the Session's direct path owner skips new probes and
+callbacks for that peer for 1–2 seconds. A setup arriving from that peer is
+taken at once: it is there now, and its own wait limits how often it offers.
+Each failure
 doubles the window up to 30–60 seconds, with a fresh random delay in its
 upper half. Existing discovery drives the next attempt, so actual waits
 can be longer. No extra retry timers or changes to search deadlines.
