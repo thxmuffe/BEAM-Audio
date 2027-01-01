@@ -73,7 +73,7 @@ session_graph_says_how_many_devices_rate_slow_or_busy_test() ->
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [],<<"graph_scope">> => <<"session">>,
            <<"graph_stats">> => Stats,<<"graph_coverage">> => #{<<"reported">> => 7,<<"missing">> => []}},
     Out=iolist_to_binary(ba_cli_monitor:render(View#{<<"recent_gossip">> => []})),
-    ?assertMatch({match,_},re:run(Out,<<"Slow 2/7 \\| Busy 0/7\n">>)).
+    ?assertMatch({match,_},re:run(Out,<<"Faint 2/7 \\| Struggling 0/7\n">>)).
 
 silent_monitor_uses_broadcaster_report_test() ->
     Session=#{state => authorized,activity => quiet},

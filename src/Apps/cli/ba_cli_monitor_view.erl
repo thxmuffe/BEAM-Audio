@@ -68,7 +68,7 @@ rating_lines(#{<<"ratings">> := Ratings}) when map_size(Ratings)>0 ->
     Count=fun(Kind,Worst) ->
         Counts=maps:get(Kind,Ratings,#{}),
         [integer_to_list(maps:get(Worst,Counts,0)),"/",integer_to_list(lists:sum(maps:values(Counts)))] end,
-    [" | Slow ",Count(<<"delay">>,<<"slow">>)," | Busy ",Count(<<"availability">>,<<"busy">>)];
+    [" | Faint ",Count(<<"delay">>,<<"slow">>)," | Struggling ",Count(<<"availability">>,<<"busy">>)];
 rating_lines(_) -> [].
 
 %% The five topic families with the most gossip bytes, with what happened to them.
