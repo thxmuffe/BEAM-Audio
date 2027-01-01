@@ -21,6 +21,10 @@ gossip_topic(<<"loudness">>) -> {loudness,group_promise,infinity,fun valid_loudn
 %% It also tells the whole Session that a round began. Builds before 2026-12-25
 %% move their volume knob to it.
 gossip_topic(<<"calibration_volume">>) -> {calibration_volume,promise,3600000,fun valid_volume/1};
+%% Where a Device's speakers were put by hand, for its neighbours, and an edit of
+%% them sent to the Device they belong to.
+gossip_topic(<<"speaker_places">>) -> {speaker_places,neighbour_promise,infinity,fun valid_places/1};
+gossip_topic(<<"place_speakers">>) -> {place_speakers,command,10000,fun valid_places/1};
 gossip_topic(_) -> undefined.
 
 gossip_event({delivered,#{author := A,topic := <<"calibrate:",Id/binary>>,value := V}}) ->
@@ -34,7 +38,17 @@ gossip_event({delivered,#{author := A,topic := <<"calibration_volume">>,value :=
     end;
 %% The retained model is read from gossip by round. Replaying a saved
 %% placement never starts a sound or changes an existing alignment.
+gossip_event({delivered,#{author := A,subject := Device,topic := <<"place_speakers">>,value := V}}) ->
+    case swarm_session:published_status() of
+        #{id := Device} -> ba_calibration:event({move,A,V});
+        _ -> ok
+    end;
 gossip_event(_) -> ok.
+
+%% Eleven bytes a thing: channel, when, and three centimetre coordinates.
+valid_places(#{<<"from">> := From,<<"rows">> := Rows}=R)
+        when map_size(R)=:=2,is_binary(Rows),byte_size(Rows)=<440,byte_size(Rows) rem 11=:=0 ->
+    true=swarm_hex:valid(From,64),ok.
 
 valid_volume(#{<<"round">> := Id,<<"volume">> := V}=R) when map_size(R)=:=2,is_integer(V),V>=1,V=<100 ->
     true=swarm_hex:valid(Id,32),ok.
