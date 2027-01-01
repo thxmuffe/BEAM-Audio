@@ -66,6 +66,12 @@ commands() -> [
     {choose_speaker,window,action,<<"Play on this output, also after a restart.">>,
         [{<<"output">>,<<"string">>,required,<<"An id from speakers; empty follows the system's default; ios opens the iPhone's own list.">>}]},
     {sounds,window,read,<<"The test sounds about to play or playing: device (start of its ID), channel, in_ms, ms, pitch f1 to f2 in Hz, level; raw ones skip the delay correction.">>,[]},
+    {moving_sound,window,action,<<"Play notes moving along a path through the room, on this Device and its neighbours.">>,
+        [{<<"speakers">>,<<"array">>,required,<<"Where the speakers are: device, channel, position [x,y,z] in metres (Y up) and, optionally, late_ms.">>},
+         {<<"path">>,<<"array">>,required,<<"2 to 32 positions [x,y,z] in metres, evenly spaced over the time.">>},
+         {<<"notes">>,<<"array">>,required,<<"1 to 64 [at ms, Hz]; 0 Hz is a puff of hiss.">>},
+         {<<"ms">>,<<"integer">>,required,<<"How long, 1000 to 30000.">>},
+         {<<"after_ms">>,<<"integer">>,optional,<<"Start this much later, to follow another sound.">>}]},
     {output_delay,window,action,<<"Set by hand how long the output playing now is delayed in this Session.">>,
         [{<<"ms">>,<<"number">>,required,<<"Milliseconds, 0 to 10000.">>}]},
     {offset,window,action,<<"Set the Session's Response time (needs the right to change it).">>,
@@ -148,6 +154,15 @@ command(silence,#{<<"target">> := Target}) -> ba_session_policy:silence(Target);
 command(microphone_live,#{<<"enabled">> := B}) when is_boolean(B) ->
     ok=swarm_device_config:take_control(microphone,B),swarm_settings:put(mic_live,B);
 command(sounds,_) -> {ok,ba_sounds:coming()};
+command(moving_sound,#{<<"speakers">> := Speakers,<<"path">> := Path,<<"notes">> := Notes,<<"ms">> := Ms}=R)
+        when is_list(Speakers),is_list(Path),is_list(Notes),is_integer(Ms) ->
+    After=maps:get(<<"after_ms">>,R,0),
+    case {swarm_session:published_status(),ba_calibration:participants()} of
+        {#{state := authorized,id := Self},{ok,Neighbours}} when is_integer(After),After>=0,After=<30000 ->
+            ba_cues:moving_sound(Self,Neighbours,Speakers,Path,Notes,Ms,After);
+        {_,{error,_}=Error} -> Error;
+        _ -> {error,<<"Join a Session first; after_ms is 0 to 30000.">>}
+    end;
 command(output_delay,#{<<"ms">> := Ms}) when is_number(Ms),Ms>=0,Ms=<10000 -> ba_session_alignment:edit(Ms);
 command(output_delay,_) -> {error,<<"Expected a delay from 0 to 10000 ms.">>};
 command(speaker_mute,#{<<"muted">> := B}) when is_boolean(B) ->
