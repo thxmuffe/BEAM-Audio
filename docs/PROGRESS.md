@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Reference output and recovery checks — 2027-01-01
+
+Solfeggio invitations can name the first member as the reference for
+overlapping rounds. Existing invitations are unchanged. Older players
+reject the extra field. The initiating and solving policy stays in AVOIN.
+
+90 focused tests passed for invitations, playback participation, Device
+recovery, saved Sessions, remote control, response time and stream routes.
+In the local CLI primary-switch check, all three null-output listeners
+reported zero missing frames, late packets or jumps. A backup recovered
+ten packets and stayed primary when the blocked path returned. This checks
+path failover, not loss of the broadcaster, WAN or physical playback.
+
 ## Gain dips during playback — 2027-01-01
 
 [Offline NumPy experiment](../tests/Audio/control/playback-markers.py).

@@ -121,3 +121,10 @@ mixed_calibration_group_test() ->
     Snapshot=swarm_group:snapshot({resolved,swarm:current(),<<"/beamaudio/calibration/player">>,
         #{a => 1,b => 0,c => unknown,d => unknown}}),
     ?assertEqual([a,c],ba_calibration:participants(Snapshot,[#{author => P} || P <- [b,c,e]])).
+
+reference_invitation_test() ->
+    {calibration,_,_,Check}=ba_calibration_records:gossip_topic(<<"calibrate:",(binary:copy(<<"A">>,32))/binary>>),
+    A=binary:copy(<<"1">>,64),B=binary:copy(<<"2">>,64),
+    V=ba_calibration_player:invitation([A,B],solfeggio,true),
+    ?assertEqual(ok,Check(V#{<<"reference">> => A})),
+    ?assertException(error,_,Check(V#{<<"reference">> => B})).
