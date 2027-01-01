@@ -19,13 +19,12 @@ Devices remains a scale target.
 
 ## Now
 
-### First speaker prototype — 2027-01-01
+### Linux audio — 2027-01-01
 
-**Planning only. Hold implementation until the first hardware is ordered
-and the actual parts and driver support are known.** Then follow the
-[Linux playback, capture and channel alignment plan](AUDIO_ENGINE.md#linux-speaker-plan).
-Verify one physical unit before scaling. Keep the two repositories and
-pause broader software architecture work.
+[Playback, capture and channel alignment](AUDIO_ENGINE.md#linux-audio-software-plan)
+remain on hold pending confirmation of the target devices. Track observed
+support in the [compatibility list](COMPATIBILITY.md). Keep the two
+repositories and pause broader software architecture work.
 
 ### Software readiness
 
@@ -48,8 +47,7 @@ pause broader software architecture work.
    Check actual sound, local provider preference across networks and
    speaker-to-microphone timing on physical Devices.
 
-Use the first prototype with existing Devices for these checks. Measure
-repeatability and audibility before scaling to the room and 3D playback.
+Check repeatability and audibility on physical Devices.
 See [progress](PROGRESS.md) and AVOIN docs/internal/PLAN.md for limits.
 
 ## Deferred large-Session work

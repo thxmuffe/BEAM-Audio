@@ -248,15 +248,13 @@ no-sound-device adapter for lab VMs: output is rendered on a timer and discarded
 capture of its own (the synth feeds the engine's local input), and ICE, SRTP, clock and meters run as everywhere else. Build it with
 `scripts/platforms/Linux/build-engine.sh` (used by the Azure lab; no new Linux build was run during cleanup).
 
-## Linux speaker plan
+## Linux audio software plan
 
-**Hold until the first hardware order and confirmed parts list.** No Linux
-hardware audio or multichannel playback changes have been made. The design
-assumes a dedicated computer, one multichannel DAC and a separate microphone.
-Confirm the board revision, OS, kernel driver, clock arrangement and physical
-connectors before selecting formats, buffer sizes or channel assignments.
+Implementation is on hold pending confirmation of the target hardware
+and its Linux drivers. Record verified capabilities in the
+[compatibility list](COMPATIBILITY.md).
 
-### 1. Prove the hardware before writing the adapter
+### 1. Native libraries
 
 Start with [ALSA libasound](https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html)
 and alsa-utils. Direct hardware PCM gives the dedicated service control over
@@ -264,14 +262,6 @@ the device, frame layout and queue without a desktop session. Revisit
 [PipeWire](https://docs.pipewire.org/page_streams.html) if another application
 must share the hardware or we need system audio capture. First scope is
 speaker playback and microphone capture only.
-
-On the actual image, inspect aplay -l and arecord -l and dump hardware
-parameters for each PCM. Verify simultaneous playback and recording under
-the service account after cold boot. Use speaker-test at low level with
-amplifiers initially disconnected to map each channel to its jack. Check
-the microphone recording independently. Require one synchronous playback
-PCM for all intended channels. If the driver exposes only pairs, stop and
-review the driver or DAC before building around separate clocks.
 
 ### 2. Duplex I/O and timing
 
