@@ -17,10 +17,37 @@ Reception helps peers find each other. [Protocol comparisons](SWARM-COMPARISON.m
 distinguish implemented mechanisms from research references. A million
 Devices remains a scale target.
 
-## Now
+## Before the first speaker prototypes — 2027-01-01
 
-The [largest live Session](PROGRESS.md#largest-live-session-azure-in-two-subscriptions--2026-12-29),
-about 330 Devices, sets the order. Work from the top, one change at a time.
+Work in this order, one change at a time. The target is a room with about
+ten physical speakers. Keep the two repositories through this work.
+
+1. Make Swarm an independent OTP application here. First build and start
+   the network-only host and exercise Device lifecycle without Audio. Then
+   make BEAM Audio consume that application, preserve supervision order and
+   check releases and app packaging. Move to a third repository later.
+2. Settle Session volume with AVOIN. Decide initial level, who may adjust it,
+   physical keys, local level, calibrated gain and behaviour on return.
+3. Support automatic delay calibration during playback. AVOIN decides when
+   and how to combine rounds. Core supplies native per-output marking and
+   measurement if experiments justify it. Prove a common timing reference
+   across overlapping groups beyond the current eight-member round without
+   requiring a Session roster. Keep manual calibration available.
+4. Finish headless startup, saved Session return, authorized remote control
+   and recovery after network or source loss. Extend Device only as needed.
+5. Check playback on existing physical Devices in a small Session, including
+   late join, source loss, local provider selection and automatic response time.
+6. Record results and remaining limits, update usage docs and pause broader
+   architecture work. Product decisions belong in AVOIN docs/internal/PLAN.md.
+
+Then design one Linux speaker, implement native output and microphone input
+(the Linux lab adapter discards output), and validate one physical prototype
+before building about ten. Develop spatial playback in that room.
+
+## Deferred large-Session work
+
+Keep the [largest live Session](PROGRESS.md#largest-live-session-azure-in-two-subscriptions--2026-12-29)
+as evidence for future scale work. Resume when needed.
 
 1. **[T-Man and application-defined neighbourhoods](NEIGHBOURHOODS.md).**
    [Repair trials](SWARM-COMPARISON.md#repair-with-and-without-ranking)
@@ -68,9 +95,10 @@ about 330 Devices, sets the order. Work from the top, one change at a time.
    screen feed rests as long as its last build took. Neither the crash nor the stale
    list has been reproduced or retested in the apps.
 
-## Architectural renewal
+## Architectural renewal backlog
 
-These phases order the work below. Original step identifiers still refer to
+Defer topology experiments, alternative libraries, distributed reporting,
+shared-VM comparisons and further Azure runs until the room needs them. Original step identifiers still refer to
 their own sections. Keep changes reviewable one step at a time.
 
 1. **[Two overlays](OVERLAYS.md) documented.** Keep control discovery and
