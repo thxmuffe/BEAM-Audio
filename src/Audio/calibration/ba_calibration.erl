@@ -57,6 +57,9 @@ request(Command) ->
 unavailable(results) -> {ok,results(null,null,#{})};
 unavailable(_) -> {error,<<"This build can play calibration sounds but cannot start or configure a round.">>}.
 
+%% Turns are only playing: no controller is involved. Their first member sent them.
+event({record,Author,_,#{<<"turns">> := _,<<"for">> := [Author|_]}=V}) -> ba_calibration_player:turns(V);
+event({record,_,_,#{<<"turns">> := _}}) -> ok;
 event(Event) ->
     case Event of {record,_,_,Value} -> ba_calibration_player:hush(Value);_ -> ok end,
     case swarm_session_scope:whereis(?MODULE) of

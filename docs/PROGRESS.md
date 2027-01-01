@@ -1,5 +1,14 @@
 # Current implementation and validation
 
+## Timed calibration turns — 2027-01-01
+
+A `turns` record lets a round's first member tell each member when to play its
+sound quieter, up to 150 ms later, or with a chirp or seeded noise added, for
+the calibration permission and without stopping the programme. The engine
+applies it before the meter and the speaker recorder, which now also show a
+hush. A local test with a simulated sound card checks the delay, level and added
+sounds; real hardware was tried on one Mac speaker only. Not deployed.
+
 ## Quieter calibration Chat — 2027-01-01
 
 Round progress is a debug line. A delay that changes is one ordinary line. A

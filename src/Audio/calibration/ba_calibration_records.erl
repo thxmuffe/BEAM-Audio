@@ -65,6 +65,18 @@ valid_record(#{<<"members">> := _,<<"apply">> := false}=V) when map_size(V)=:=2 
 valid_record(#{<<"members">> := _,<<"sound">> := <<"solfeggio">>}=V) -> valid_record(maps:remove(<<"sound">>,V));
 valid_record(#{<<"members">> := Members}=V) when map_size(V)=:=1,is_list(Members),Members=/=[],length(Members)=<8 ->
     true=lists:all(fun(Id) -> swarm_hex:valid(Id,64) end,Members),ok;
+%% Timed turns (ba_calibration_player:start_turns/3).
+valid_record(#{<<"for">> := Members,<<"start_ms">> := Start,<<"turns">> := Turns}=V)
+        when map_size(V)=:=3,is_integer(Start),Start>0,is_list(Members),Members=/=[],length(Members)=<8,
+             is_list(Turns),Turns=/=[],length(Turns)=<32 ->
+    N=length(Members),
+    true=lists:all(fun(Id) -> swarm_hex:valid(Id,64) end,Members),
+    true=lists:all(fun([I,At,Ms,Db,Delay,F1,F2,Level]=T) ->
+                       lists:all(fun is_integer/1,T) andalso I>=0 andalso I<N andalso At>=0 andalso At=<600000
+                       andalso Ms>0 andalso Ms=<30000 andalso Db>=-8000 andalso Db=<0 andalso Delay>=0 andalso Delay=<150000
+                       andalso F1>=0 andalso F1=<20000 andalso F2>=0 andalso F2=<20000
+                       andalso Level>=-8000 andalso Level=<-1200;
+                      (_) -> false end,Turns),ok;
 %% Bluetooth: a bit per output; absent from Devices before 2026-12-21.
 valid_record(#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M,<<"switch">> := W,<<"reach_mm">> := R}=V)
         when map_size(V)=:=5 orelse map_size(V)=:=6,is_integer(T),T>0,is_integer(N),N>=0,N=<16,is_integer(M),M>=0,M<(1 bsl N),

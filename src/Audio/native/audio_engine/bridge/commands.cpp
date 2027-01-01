@@ -133,6 +133,31 @@ json Engine::measurement_command(const std::string &op, const json &c) {
         if (!c.value("extend", false) || held > now) hush_until_ns = std::max(held, now + c.at("ms").get<uint64_t>() * 1000000);
         return json::object();
     }
+    // Timed turns from Session times; they replace any earlier ones.
+    if (op == "turns") {
+        const uint64_t now = host_now_ns();
+        int64_t session = 0;
+        if (!clock.map(now, session)) fail("the audio clock has no Session time yet");
+        const auto gain = [](float db) { return std::pow(10.f, std::clamp(db, -80.f, 0.f) / 20.f); };
+        std::vector<Turn> set;
+        for (const auto &t : c.at("turns")) {
+            const int64_t wait = t.at("start_ns").get<int64_t>() - session;
+            const uint64_t ms = std::min<uint64_t>(t.at("ms").get<uint64_t>(), 30000);
+            if (wait + static_cast<int64_t>(ms) * 1000000 <= 0) continue;
+            Turn turn;
+            turn.from_ns = now + static_cast<uint64_t>(std::max<int64_t>(wait, 0));
+            turn.until_ns = turn.from_ns + ms * 1000000;
+            turn.gain = gain(t.at("db").get<float>());
+            turn.delay_us = std::min(t.at("delay_us").get<uint32_t>(), Turns::MaxDelayUs);
+            turn.f1 = t.at("f1").get<float>(), turn.f2 = t.at("f2").get<float>();
+            // Never louder than a quarter of full scale.
+            const float level = t.at("level_db").get<float>();
+            turn.level = level <= -80 ? 0 : gain(std::min(level, -12.f));
+            set.push_back(turn);
+        }
+        turns.set(set);
+        return json::object();
+    }
     if (op == "local_result") return measurement.result();
     if (op == "local_play") return measurement.play(c);
     if (op == "local_switch") return measurement.switch_output(adapter);

@@ -180,6 +180,8 @@ static void render_session(ba::Engine *e, float *out, uint32_t frames, uint64_t 
     e->output_gain.store(e->mix.share(), std::memory_order_relaxed);
     const float deepest = e->mix.take_deepest();
     if (deepest < e->output_limit.load(std::memory_order_relaxed)) e->output_limit.store(deepest, std::memory_order_relaxed);
+    // Before the meter and the recorder: both see what the speaker gets.
+    e->turns.apply(out, frames, host_time_ns, rate, host_time_ns < e->hush_until_ns.load(std::memory_order_relaxed));
     e->output_level.sample(out, frames * ba::Channels, ba::host_now_ns());
     e->recorder.push(out, frames, host_time_ns, mapped ? present : -1, rate);
 }
@@ -202,11 +204,8 @@ extern "C" void ba_engine_render(float *out, uint32_t frames, uint64_t host_time
         render_session(e, buffer, frames, host_time_ns);
         if (frames > ba::MaxCallback) continue;
         bool audible = false;
-        const float wanted = host_time_ns < e->hush_until_ns.load(std::memory_order_relaxed) ? 0.f : 1.f;
-        const float step = 50.f / session_rate;  // a 20 ms fade
         for (size_t i = 0; i < samples; ++i) {
-            if (i % ba::Channels == 0) e->hush_gain += std::clamp(wanted - e->hush_gain, -step, step);
-            const float sample = buffer[i] * e->hush_gain;
+            const float sample = buffer[i];
             out[i] += sample;
             audible |= sample != 0;
         }

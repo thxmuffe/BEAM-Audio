@@ -1,5 +1,6 @@
 // Internal state of one Session. Adapters only need engine.h.
 #pragma once
+#include "../playback/turns.h"
 #include "device_io.h"
 #include "common.h"
 #include "../clock/session_clock.h"
@@ -53,7 +54,7 @@ struct Engine {
     // Until then this Session's sound is silent at the speaker: a neighbour's
     // sweeps play. Streams go on underneath, so they return in time.
     std::atomic<uint64_t> hush_until_ns{0};
-    float hush_gain = 1;  // audio thread only
+    Turns turns;  // applies the hush too
     Recorder recorder;  // tests: the mix as the speaker gets it
     static_assert(std::atomic<float>::is_always_lock_free);
     std::atomic<float> output_gain{1.0f}, output_limit{1.0f};  // the mix's share, its deepest limit
