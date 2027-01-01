@@ -195,10 +195,13 @@ json Engine::measurement_command(const std::string &op, const json &c) {
         std::vector<Turns::Note> notes;
         for (const auto &n : c.at("notes")) notes.push_back({n.at(0).get<float>() / 1000, n.at(1).get<float>()});
         turns.chime(from, from + std::min<uint64_t>(c.at("ms").get<uint64_t>(), 30000) * 1000000, speakers, notes);
+        // The running output carries it: open it when nothing else is playing.
+        if (!measurement.open && !out_rate.load()) open_output();
         return json::object();
     }
     if (op == "chime_done") {
         close_extras();
+        if (!measurement.open) close_unused_output();
         return json::object();
     }
     if (op == "local_result") return measurement.result();
