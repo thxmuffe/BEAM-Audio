@@ -1,5 +1,18 @@
 # Current implementation and validation
 
+## Gain dips during playback — 2027-01-01
+
+[Offline NumPy experiment](../tests/Audio/control/playback-markers.py).
+Four seconds of identical coloured noise with pauses at 16 kHz, distinct
+smooth 2% gain dips per output, one reflection per output and unequal levels.
+Direct correlation missed all ten. Fitting and subtracting the common
+programme response first recovered all ten delays within 1 ms, as did
+amplitude-scaled additive marks. An experimental eight-standard-deviation
+cutoff accepted none of the unmarked, very quiet or moving cases (4 ms
+travel change). One deterministic fixture with a known dry signal and
+sample-aligned outputs. No listening test, music, codec, clock drift or
+physical room evidence. Keep this out of live playback until measured.
+
 ## BEAM Audio depends on Swarm — 2027-01-01
 
 The root project builds both OTP applications. Swarm owns its network
