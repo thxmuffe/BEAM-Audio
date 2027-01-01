@@ -160,6 +160,10 @@ Then read the logs and histories from the time you noted.
 - A round in which one Device is `not_solved` and others are not: it was not
   heard well enough. It keeps its old correction, however wrong.
 
+- A microphone can stamp sound as arriving before it was played. The built-in
+  speakers and microphone of an M4 MacBook Air report 21.8 ms more latency than a
+  speaker-to-mic loop takes. Time the loop before blaming the network or buffers.
+
 **Finding the cause**
 - Compare Devices first. The same fault at the same moment points to the source or
   the Session; one Device alone points to its network, output or build.
