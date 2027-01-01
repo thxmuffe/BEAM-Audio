@@ -164,6 +164,12 @@ Then read the logs and histories from the time you noted.
   speakers and microphone of an M4 MacBook Air report 21.8 ms more latency than a
   speaker-to-mic loop takes. Time the loop before blaming the network or buffers.
 
+- When the CLI cannot read an iPhone, copy its log over USB or Wi-Fi with
+  `xcrun devicectl device copy from --device UDID --domain-type appDataContainer
+  --domain-identifier BUNDLE --source "Library/Application Support/org.opensound.beamaudio/cluster/runtime.log"
+  --destination FILE`. A failed direct path with no `remote_candidates` means the
+  other side's setup never took effect.
+
 **Finding the cause**
 - Compare Devices first. The same fault at the same moment points to the source or
   the Session; one Device alone points to its network, output or build.
