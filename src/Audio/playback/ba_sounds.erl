@@ -4,7 +4,8 @@
 -module(ba_sounds).
 -export([planned/1,coming/0]).
 %% device: the first 16 hex digits of its ID. at: Session time in ms. f1, f2:
-%% the pitch from start to end in Hz, 0 for noise. level: 0 to 1.
+%% the pitch from start to end in Hz, 0 for noise. level: 0 to 1. raw: played without
+%% the speaker's delay correction, as a calibration run is, so heard late by it.
 -define(MOST,800).
 
 planned([]) -> ok;

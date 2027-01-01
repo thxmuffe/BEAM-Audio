@@ -65,7 +65,7 @@ commands() -> [
     {speakers,window,read,<<"The outputs this Device can play on, the one in use first, and the chosen one (empty: the system's default).">>,[]},
     {choose_speaker,window,action,<<"Play on this output, also after a restart.">>,
         [{<<"output">>,<<"string">>,required,<<"An id from speakers; empty follows the system's default; ios opens the iPhone's own list.">>}]},
-    {sounds,window,read,<<"The test sounds about to play or playing: device (start of its ID), channel, in_ms, ms, pitch f1 to f2 in Hz, level.">>,[]},
+    {sounds,window,read,<<"The test sounds about to play or playing: device (start of its ID), channel, in_ms, ms, pitch f1 to f2 in Hz, level; raw ones skip the delay correction.">>,[]},
     {output_delay,window,action,<<"Set by hand how long the output playing now is delayed in this Session.">>,
         [{<<"ms">>,<<"number">>,required,<<"Milliseconds, 0 to 10000.">>}]},
     {offset,window,action,<<"Set the Session's Response time (needs the right to change it).">>,

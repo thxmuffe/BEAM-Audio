@@ -182,7 +182,7 @@ schedule(E,Sound,Self,#{<<"start_ms">> := Start,<<"stack">> := Stack},N,Answers)
 %% Each slot of the round that a speaker plays, for ba_sounds.
 sounds(Sound,Start,Slots,Starts) ->
     {F1,F2}=case Sound of sweep -> {20,20000};solfeggio -> {528,528} end,
-    [#{device => binary:part(D,0,16),channel => C,at => Start+At,ms => ?LENGTH(Sound),f1 => F1,f2 => F2,level => 1.0}
+    [#{device => binary:part(D,0,16),channel => C,at => Start+At,ms => ?LENGTH(Sound),f1 => F1,f2 => F2,level => 1.0,raw => true}
      || {{D,C},At} <- lists:zip(Slots,lists:sublist(Starts,length(Slots))),C>0].
 
 %% The volume a round plays at: the Session's (ba_session_volume).
