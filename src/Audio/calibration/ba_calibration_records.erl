@@ -45,9 +45,9 @@ gossip_event({delivered,#{author := A,subject := Device,topic := <<"place_speake
     end;
 gossip_event(_) -> ok.
 
-%% Eleven bytes a thing: channel, when, and three centimetre coordinates.
+%% Twelve bytes a thing: channel, locked, when, and three centimetre coordinates.
 valid_places(#{<<"from">> := From,<<"rows">> := Rows}=R)
-        when map_size(R)=:=2,is_binary(Rows),byte_size(Rows)=<440,byte_size(Rows) rem 11=:=0 ->
+        when map_size(R)=:=2,is_binary(Rows),byte_size(Rows)=<480,byte_size(Rows) rem 12=:=0 ->
     true=swarm_hex:valid(From,64),ok.
 
 valid_volume(#{<<"round">> := Id,<<"volume">> := V}=R) when map_size(R)=:=2,is_integer(V),V>=1,V=<100 ->
