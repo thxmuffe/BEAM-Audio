@@ -90,9 +90,9 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(any('/.claude/' in t.name for t in tests), 'agent worktree copies are not tests')
 
     def test_every_runnable_test_script_belongs_to_a_level(self):
-        # Checks that play sound or need a person, tools that read other runs' results, and neighbour comparisons.
+        # Checks that play sound or need a person, tools that read other runs' results, neighbour comparisons and offline experiments.
         manual = {'acoustic-tones.py', 'system-audio-recording.py', 'system-audio-route.py', 'gossip_latency.py',
-                  'neighbour-baseline.py', 'neighbour-comparison.py', 'neighbour_swaps.py'}
+                  'neighbour-baseline.py', 'neighbour-comparison.py', 'neighbour_swaps.py', 'playback-markers.py'}
         registered = {str(Path(a).resolve()) for t in runner.catalog(runner.CORE.parent/'AVOIN', scope='core') for a in t.command[1:]}
         missing = [p.name for p in runner.files(runner.CORE/'tests')
                    if p.suffix == '.py' and '__main__' in p.read_text(encoding='utf-8') and str(p.resolve()) not in registered]
