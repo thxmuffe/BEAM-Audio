@@ -1,5 +1,13 @@
 # Current implementation and validation
 
+## Test isolation after the Swarm split — 2027-01-01
+
+Two fixtures started ba_device with its Swarm dependency and only stopped
+ba_device. Stop both at final teardown so later tests can start their own
+host. All 911 EUnit tests passed with local sockets enabled. All eight
+Python runner tests passed after listing the offline marker experiment
+among manually interpreted scripts. No full system run or deployment.
+
 ## First speaker software baseline — 2027-01-01
 
 Two silent local listeners followed fixed changes within a second and

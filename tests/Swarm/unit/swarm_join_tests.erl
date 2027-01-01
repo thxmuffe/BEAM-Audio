@@ -41,6 +41,7 @@ device_startup_restores_participation_test() ->
         ?assert(filelib:is_regular(filename:join(Dir,"user.device.config")))
     after
         application:stop(ba_device),
+        application:stop(swarm),
         [case V of false -> os:unsetenv(K);_ -> os:putenv(K,V) end || {K,V} <- Env],
         file:del_dir_r(Dir)
     end.

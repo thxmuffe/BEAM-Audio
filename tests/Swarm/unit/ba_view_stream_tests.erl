@@ -37,6 +37,7 @@ view_stream_reads_published_state_test() ->
     try view_stream_reads_with_owners_suspended()
     after
         application:stop(ba_device),
+        application:stop(swarm),
         [case Value of false -> os:unsetenv(K);_ -> os:putenv(K,Value) end || {K,Value} <- Env],
         file:del_dir_r(Dir)
     end.
