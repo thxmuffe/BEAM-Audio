@@ -1,4 +1,4 @@
-# The Device runtime (ba_device)
+# Swarm and the Device runtime
 
 The runtime uses local OTP supervision and authenticated scoped messages.
 [`network/swarm_link`](network/swarm_link.erl) is the link to one peer and the only
@@ -17,6 +17,36 @@ Swarm owns Device networking, independent of the audio runtime and its
 clients. [Audio](../Audio/) adds media workers and playback policy.
 [Apps](../Apps/) composes the OTP application and supplies the CLI and
 native bridges. The local web service has its own rebar3 project.
+
+## Standalone OTP application
+
+With the same Erlang, Elixir and rebar3 tools as the core, run from the
+repository root:
+
+```sh
+cd src/Swarm
+rebar3 compile
+rebar3 shell --apps swarm
+```
+
+The [application](host/swarm.app.src) starts the shared host with no Devices.
+In the shell try:
+
+```erlang
+{ok, A} = swarm_device:start(#{name => <<"A">>}),
+swarm_device:id(A).
+ok = application:stop(swarm).
+```
+
+Stopping the application shuts down its Devices. In a standalone VM with
+dependencies on the code path, use `application:ensure_all_started(swarm)`.
+The launcher configures the VM logger and local bind address. For an embedded
+host with its own VM settings see the manual startup example below.
+
+The root build still compiles these modules into `ba_device`. Use one build
+per VM until the core consumes the standalone application.
+
+## Source layout
 
 | Folder | Holds |
 | --- | --- |

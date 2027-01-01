@@ -17,14 +17,15 @@ Reception helps peers find each other. [Protocol comparisons](SWARM-COMPARISON.m
 distinguish implemented mechanisms from research references. A million
 Devices remains a scale target.
 
-## Before the first speaker prototypes — 2027-01-01
+## Now
+
+### Before the first speaker prototypes — 2027-01-01
 
 Work in this order, one change at a time. The target is a room with about
 ten physical speakers. Keep the two repositories through this work.
 
-1. Make Swarm an independent OTP application here. First build and start
-   the network-only host and exercise Device lifecycle without Audio. Then
-   make BEAM Audio consume that application, preserve supervision order and
+1. Make Swarm an independent OTP application here. [Standalone build and local Device lifecycle](../src/Swarm/README.md#standalone-otp-application) verified.
+   Next make BEAM Audio consume that application, preserve supervision order and
    check releases and app packaging. Move to a third repository later.
 2. Settle Session volume with AVOIN. Decide initial level, who may adjust it,
    physical keys, local level, calibrated gain and behaviour on return.

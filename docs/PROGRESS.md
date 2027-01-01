@@ -1,5 +1,19 @@
 # Current implementation and validation
 
+## Standalone Swarm OTP application — 2027-01-01
+
+The [independent build](../src/Swarm/README.md#standalone-otp-application)
+compiled all 117 Swarm modules. In a VM without Audio on the code path,
+`application:ensure_all_started(swarm)` started the shared supervisor. Two
+temporary Devices had different identities. After one stopped the other
+answered readiness. Stopping the application removed the host. The sandbox
+denied mDNS socket access. No network join, media or release checks.
+
+The combined root build compiled unchanged. It still owns the default
+Device and includes Swarm modules. Consolidate dependency declarations and
+move the remaining `ba_device` configuration lookups behind the application
+boundary when integrating the builds.
+
 ## Recent samples and bounded level pages
 
 A 48-row remote reply encoded to 24,282 bytes, above the 23,040-byte limit.

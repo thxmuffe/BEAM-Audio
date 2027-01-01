@@ -1,0 +1,8 @@
+{application, swarm, [
+    {description, "Swarm networking and Device host"},
+    {vsn, "0.1.0"},
+    {registered, [swarm_devices, swarm_devices_pg]},
+    {mod, {swarm_app, []}},
+    {applications, [kernel, stdlib, elixir, inets, crypto, gun, ex_ice, cbor]},
+    {licenses, ["Apache-2.0"]}
+]}.
