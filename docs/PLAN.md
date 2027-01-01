@@ -26,10 +26,12 @@ ten physical speakers. Keep the two repositories through this work.
 
 1. **Done.** BEAM Audio depends on the [Swarm OTP application](../src/Swarm/README.md#standalone-otp-application).
    Core release and local lifecycle checked. Verify mobile and product packaging
-   on their next builds. Move to a third repository later.
-2. **Next.** Settle Session volume with AVOIN. Decide initial level, who may adjust it,
-   physical keys, local level, calibrated gain and behaviour on return.
-3. Support automatic delay calibration during playback. AVOIN decides when
+   on their next builds. Preserve the complete shared Git history in both
+   repositories when separating Swarm later.
+2. **Open, deferred.** Should physical volume buttons change local volume
+   alone or also step Session volume? If linked, how can users adjust
+   each separately? Keep current behaviour while this is open.
+3. **Next.** Support automatic delay calibration during playback. AVOIN decides when
    and how to combine rounds. Core supplies native per-output marking and
    measurement if experiments justify it. Prove a common timing reference
    across overlapping groups beyond the current eight-member round without
