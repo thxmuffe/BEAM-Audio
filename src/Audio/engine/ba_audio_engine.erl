@@ -189,6 +189,8 @@ handle_cast({session_volume,V},S) ->
     {noreply,async(#{op => session_volume,volume => V},aligned,S)};
 handle_cast({hush,Ms,Extend},S) -> {noreply,async(#{op => hush,ms => Ms,extend => Extend},aligned,S)};
 handle_cast({turns,Turns},S) -> {noreply,async(#{op => turns,turns => Turns},aligned,S)};
+handle_cast({chime,StartNs,Ms,Left,Right,Notes},S) ->
+    {noreply,async(#{op => chime,start_ns => StartNs,ms => Ms,left => Left,right => Right,notes => Notes},aligned,S)};
 handle_cast({clock_synced,IntervalMs},S) -> {noreply,clock_probe(1,[],IntervalMs,S)};
 handle_cast(_,S) -> {noreply,S}.
 

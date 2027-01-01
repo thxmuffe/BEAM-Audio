@@ -111,20 +111,6 @@ handle_call(started,_,S) -> {reply,ok,S}.
 handle_cast(_,S) -> {noreply,S}.
 
 %% Only a round of sweeps silences those who hear of it.
-%% A turns record holds up to 32 turns; each member takes its own.
-turns_test() ->
-    A=binary:copy(<<"A">>,64),B=binary:copy(<<"B">>,64),
-    One=[0,0,3000,-600,0,0,0,-8000],Two=[1,5000,3000,0,2500,2000,6000,-3000],
-    ?assertEqual([Two],ba_calibration_player:own_turns(B,[A,B],[One,Two])),
-    ?assertEqual([],ba_calibration_player:own_turns(B,[A],[One])),
-    ?assertMatch([#{<<"device">> := A,<<"at_ms">> := 0},#{<<"device">> := B,<<"at_ms">> := 5000}],
-                 ba_calibration_player:default_turns([A,B])),
-    {calibration,neighbour_once,_,Valid}=ba_calibration_records:gossip_topic(<<"calibrate:",(binary:copy(<<"A">>,32))/binary>>),
-    Record=#{<<"for">> => [A,B],<<"start_ms">> => 1000,<<"turns">> => [One,Two]},
-    ?assertEqual(ok,Valid(Record)),
-    ?assertError(_,Valid(Record#{<<"turns">> => [[2|tl(One)]]})),
-    ?assertError(_,Valid(Record#{<<"turns">> => lists:duplicate(33,One)})).
-
 hush_test() ->
     Invite=fun(Sound) -> ba_calibration_player:invitation([<<"a">>],Sound,true) end,
     ?assertMatch({_,false},ba_calibration_player:hush_ms(Invite(sweep))),

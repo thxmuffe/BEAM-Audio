@@ -6,9 +6,8 @@
 -export([can_play/0,invited/2,join/3,decline/3,acquire/2,patience/1,forward/3]).
 -export([invitation/3,sound/1,open/3,tell_entry/3,missing_hardware/2,slots/1,starts/2,schedule/6,play/5,switch/1,stop/1,close/1]).
 -export([hush/1,publish/2,played/2,failed/3,notice/2,problem/2,event/3,brief/1,volume/0,volumes/1]).
--export([start_turns/3,turns/1]).
 -ifdef(TEST).
--export([can_play/3,reach_mm/1,hush_ms/1,own_turns/3,default_turns/1]).
+-export([can_play/3,reach_mm/1,hush_ms/1]).
 -endif.
 
 %% A round's sound (signals.h): sweep, alone, or solfeggio, over the music. How
@@ -154,58 +153,6 @@ starts(solfeggio,Stack) ->
     end || {_,C} <- slots([Entry])] || [_,_,_,_,_|Rest]=Entry <- Stack,Bluetooth <- [case Rest of [B] -> B;[] -> 0 end]]),
     {Up,Down}=lists:split(falls_from(Stack)-1,Lengths),
     lists:reverse(lists:foldl(fun(Ms,[At|_]=Starts) -> [At+Ms|Starts] end,[0],Up++[max(hd(Down),?NEXT_BLUETOOTH)|tl(Down)])).
-
-%% Timed turns while the programme goes on, so that a microphone can tell the
-%% speakers apart: each names a member, when it begins after the round's start,
-%% how long it lasts, how much quieter (cdB) and later (us) the programme then
-%% plays, and a test sound to add: a sweep from F1 to F2 Hz, or with F1 0 noise
-%% seeded by F2, at a level in cdB. Whoever starts them records and analyses.
--define(TURNS_LEAD_MS,3000).
--define(QUIET,-8000).
-%% Turns: maps with device (a member's ID or its start), at_ms, ms and any of
-%% db, delay_ms, f1, f2 and level_db; [] gives default_turns/1.
-start_turns(Self,Peers,Turns) ->
-    Members=lists:sublist([Self|Peers--[Self]],8),
-    try [wire(T,Members) || T <- case Turns of [] -> default_turns(Members);_ -> Turns end] of
-        Wired ->
-            {ok,Now}=swarm_clock:session_time(erlang:monotonic_time(nanosecond)),
-            Start=Now div 1000000+?TURNS_LEAD_MS,
-            Id=swarm_hex:random(16),
-            V=#{<<"for">> => Members,<<"start_ms">> => Start,<<"turns">> => Wired},
-            {calibration,_,_,Valid}=ba_calibration_records:gossip_topic(<<"calibrate:",Id/binary>>),
-            ok=Valid(V),
-            publish(Id,V),
-            turns(V),
-            {ok,#{round => Id,start_ms => Start,members => Members,turns => Wired}}
-    catch
-        error:_ -> {error,<<"A turn needs device (a member), at_ms and ms; at most 32 turns.">>}
-    end.
-%% Each member in order plays 6 dB quieter for 3 s, every 5 s.
-default_turns(Members) ->
-    [#{<<"device">> => M,<<"at_ms">> => I*5000,<<"ms">> => 3000,<<"db">> => -6}
-     || {I,M} <- lists:enumerate(0,Members)].
-wire(#{<<"device">> := Prefix,<<"at_ms">> := At,<<"ms">> := Ms}=T,Members) ->
-    [Index]=[I || {I,M} <- lists:enumerate(0,Members),string:prefix(M,Prefix)=/=nomatch],
-    N=fun(Key,Default,Scale) -> round(maps:get(Key,T,Default)*Scale) end,
-    [Index,At,Ms,N(<<"db">>,0,100),N(<<"delay_ms">>,0,1000),N(<<"f1">>,0,1),N(<<"f2">>,0,1),
-     max(?QUIET,N(<<"level_db">>,-80,100))].
-
-%% This Device's turns, if it takes part in calibration and is playing.
-turns(#{<<"for">> := Members,<<"start_ms">> := Start,<<"turns">> := Turns}) ->
-    maybe
-        #{state := authorized,id := Self} ?= swarm_session:published_status(),
-        [_|_]=Own ?= own_turns(Self,Members,Turns),
-        true ?= ba_audio_policy:calibration_role()=/=skip,
-        Engine=swarm_session_scope:whereis(ba_audio_engine),
-        true ?= is_pid(Engine),
-        gen_server:cast(Engine,{turns,[#{start_ns => (Start+At)*1000000,ms => Ms,db => Db/100,delay_us => Delay,
-                                         f1 => F1,f2 => F2,level_db => Level/100}
-                                       || [_,At,Ms,Db,Delay,F1,F2,Level] <- Own]})
-    else
-        _ -> ok
-    end.
-own_turns(Self,Members,Turns) ->
-    [T || [I|_]=T <- Turns,lists:nth(I+1,Members)=:=Self].
 
 %% This Device's turn in the plan, by its audio clock. N: its outputs now.
 %% Answers: the entries heard, which tell whose clock set a wrong start.

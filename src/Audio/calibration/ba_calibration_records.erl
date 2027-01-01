@@ -65,18 +65,25 @@ valid_record(#{<<"members">> := _,<<"apply">> := false}=V) when map_size(V)=:=2 
 valid_record(#{<<"members">> := _,<<"sound">> := <<"solfeggio">>}=V) -> valid_record(maps:remove(<<"sound">>,V));
 valid_record(#{<<"members">> := Members}=V) when map_size(V)=:=1,is_list(Members),Members=/=[],length(Members)=<8 ->
     true=lists:all(fun(Id) -> swarm_hex:valid(Id,64) end,Members),ok;
-%% Timed turns (ba_calibration_player:start_turns/3).
-valid_record(#{<<"for">> := Members,<<"start_ms">> := Start,<<"turns">> := Turns}=V)
-        when map_size(V)=:=3,is_integer(Start),Start>0,is_list(Members),Members=/=[],length(Members)=<8,
-             is_list(Turns),Turns=/=[],length(Turns)=<32 ->
-    N=length(Members),
-    true=lists:all(fun(Id) -> swarm_hex:valid(Id,64) end,Members),
-    true=lists:all(fun([I,At,Ms,Db,Delay,F1,F2,Level]=T) ->
-                       lists:all(fun is_integer/1,T) andalso I>=0 andalso I<N andalso At>=0 andalso At=<600000
-                       andalso Ms>0 andalso Ms=<30000 andalso Db>=-8000 andalso Db=<0 andalso Delay>=0 andalso Delay=<150000
-                       andalso F1>=0 andalso F1=<20000 andalso F2>=0 andalso F2=<20000
-                       andalso Level>=-8000 andalso Level=<-1200;
-                      (_) -> false end,Turns),ok;
+%% Turns and moving sounds (ba_cues), packed; their largest forms still fit one record.
+valid_record(#{<<"for">> := For,<<"start_ms">> := Start,<<"turns">> := Turns}=V)
+        when map_size(V)=:=3,is_integer(Start),Start>0,
+             is_binary(For),byte_size(For)>0,byte_size(For)=<64,byte_size(For) rem 8=:=0,
+             is_binary(Turns),byte_size(Turns)>0,byte_size(Turns)=<544,byte_size(Turns) rem 17=:=0 ->
+    N=byte_size(For) div 8,
+    true=lists:all(fun(B) -> B end,
+        [I<N andalso At=<600000 andalso Ms=<30000 andalso Db>=-8000 andalso Db=<0 andalso Delay=<150000
+         andalso F1=<20000 andalso F2=<20000 andalso Level>=-8000 andalso Level=<-1200
+         || <<I,At:24,Ms:16,Db:16/signed,Delay:24,F1:16,F2:16,Level:16/signed>> <= Turns]),ok;
+valid_record(#{<<"for">> := For,<<"start_ms">> := Start,<<"ms">> := Ms,<<"path">> := Path,<<"notes">> := Notes,<<"speakers">> := Speakers}=V)
+        when map_size(V)=:=6,is_integer(Start),Start>0,is_integer(Ms),Ms>=1000,Ms=<30000,
+             is_binary(For),byte_size(For)>0,byte_size(For)=<64,byte_size(For) rem 8=:=0,
+             is_binary(Path),byte_size(Path)>=12,byte_size(Path)=<288,byte_size(Path) rem 6=:=0,
+             is_binary(Notes),byte_size(Notes)>0,byte_size(Notes)=<256,byte_size(Notes) rem 4=:=0,
+             is_binary(Speakers),byte_size(Speakers)>0,byte_size(Speakers)=<128,byte_size(Speakers) rem 8=:=0 ->
+    N=byte_size(For) div 8,
+    true=lists:all(fun(B) -> B end,[At<Ms andalso Hz>=50 andalso Hz=<12000 || <<At:16,Hz:16>> <= Notes]),
+    true=lists:all(fun(B) -> B end,[I<N andalso (C=:=1 orelse C=:=2) || <<I,C,_:6/binary>> <= Speakers]),ok;
 %% Bluetooth: a bit per output; absent from Devices before 2026-12-21.
 valid_record(#{<<"ready_ms">> := T,<<"outputs">> := N,<<"onboard">> := M,<<"switch">> := W,<<"reach_mm">> := R}=V)
         when map_size(V)=:=5 orelse map_size(V)=:=6,is_integer(T),T>0,is_integer(N),N>=0,N=<16,is_integer(M),M>=0,M<(1 bsl N),

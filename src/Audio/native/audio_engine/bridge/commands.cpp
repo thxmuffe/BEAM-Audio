@@ -137,7 +137,8 @@ json Engine::measurement_command(const std::string &op, const json &c) {
     if (op == "turns") {
         const uint64_t now = host_now_ns();
         int64_t session = 0;
-        if (!clock.map(now, session)) fail("the audio clock has no Session time yet");
+        // As the programme is timed: what this output adds is taken off.
+        if (!clock.map(uint64_t(int64_t(now) + playback_correction()), session)) fail("the audio clock has no Session time yet");
         const auto gain = [](float db) { return std::pow(10.f, std::clamp(db, -80.f, 0.f) / 20.f); };
         std::vector<Turn> set;
         for (const auto &t : c.at("turns")) {
@@ -156,6 +157,22 @@ json Engine::measurement_command(const std::string &op, const json &c) {
             set.push_back(turn);
         }
         turns.set(set);
+        return json::object();
+    }
+    if (op == "chime") {
+        const uint64_t now = host_now_ns();
+        int64_t session = 0;
+        if (!clock.map(uint64_t(int64_t(now) + playback_correction()), session)) fail("the audio clock has no Session time yet");
+        const int64_t wait = c.at("start_ns").get<int64_t>() - session;
+        const uint64_t from = now + static_cast<uint64_t>(std::max<int64_t>(wait, 0));
+        const auto gains = [&c](const char *key) {
+            std::vector<float> out;
+            for (const auto &g : c.at(key)) out.push_back(std::clamp(g.get<float>(), 0.f, 1.f));
+            return out;
+        };
+        std::vector<Turns::Note> notes;
+        for (const auto &n : c.at("notes")) notes.push_back({n.at(0).get<float>() / 1000, n.at(1).get<float>()});
+        turns.chime(from, from + std::min<uint64_t>(c.at("ms").get<uint64_t>(), 30000) * 1000000, gains("left"), gains("right"), notes);
         return json::object();
     }
     if (op == "local_result") return measurement.result();

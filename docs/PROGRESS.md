@@ -1,5 +1,12 @@
 # Current implementation and validation
 
+## Moving sound — 2027-01-01
+
+A round's first member can send bell notes, a path and speaker positions; each
+member works out how loud its own two channels are along the path. AVOIN's
+spiral add-on uses it after a successful calibration. Tested with a simulated
+sound card only; not heard on real speakers, not deployed.
+
 ## Timed calibration turns — 2027-01-01
 
 A `turns` record lets a round's first member tell each member when to play its
