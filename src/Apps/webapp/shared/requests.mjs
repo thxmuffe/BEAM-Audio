@@ -23,7 +23,12 @@ export function installRequests({selection,pending,schedule,run,fail,joinLink}){
   const errors=online?deviceErrors(state).filter(x=>!dismissedErrors.has(x.key)).map(x=>({...x,error:true,info:true,name:'',session:'This Device'})):[];
   const invitations=online?sessionInvitations(joinedSessions().flatMap(s=>s.snapshot||[]),state.contacts?.sessions,answeredInvitations)
    .map(i=>({info:true,invite:i.link,time:i.time,key:i.link,text:i.text,name:plainName(device(i.from).name),session:i.via,busy:pending.has('invite-'+i.link)})):[];
-  const asks=[...errors,...invitations,...own,...joinedSessions().flatMap(s=>(s.snapshot&&online?openRequests(s.snapshot):[]).map(r=>({...r,slot:s.id,session:s.name,name:plainName(device(r.device).name),busy:pending.has(answerKey(r))})))];
+  // That this Device now runs a new version (ba_update_notice), until dismissed.
+  const updates=online?[state,...joinedSessions().map(s=>s.snapshot)].flatMap(s=>s?.messages||[])
+   .filter(m=>m.topic==='update'&&m.sender===state.device&&m.text.startsWith('was updated')).slice(-1)
+   .map(m=>({info:true,dismiss:true,key:'update '+m.text,text:'This Device '+m.text,name:'',session:'This Device'}))
+   .filter(x=>!dismissedErrors.has(x.key)):[];
+  const asks=[...errors,...updates,...invitations,...own,...joinedSessions().flatMap(s=>(s.snapshot&&online?openRequests(s.snapshot):[]).map(r=>({...r,slot:s.id,session:s.name,name:plainName(device(r.device).name),busy:pending.has(answerKey(r))})))];
   const count=$('requests-count');count.hidden=!asks.length;count.textContent=String(asks.length);
   $('requests-button').dataset.has=String(!!asks.length);$('requests-button').setAttribute('aria-label',asks.length?asks.length+' notifications':'Notifications');
   $('requests-button').dataset.error=String(!!errors.length);
