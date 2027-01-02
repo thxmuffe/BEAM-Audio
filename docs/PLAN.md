@@ -421,6 +421,15 @@ A **job Session**:
 
 The asker is a member and reads its own copy, so it needs no read port.
 
+### Joining a job Session (owner, 2027-01-02)
+
+A Device joins by contacting a Device already in it, not Reception. The
+invitation says either "you are first", or lists members to contact. The link
+setup (ICE offer and answer) travels through the parent Session, which both are
+in. A contact that does not answer is skipped for the next. Reception is only a
+fallback when none answers; relay credentials still come from the parent
+Session's Reception connection.
+
 ### Syncing by gossip (owner, 2027-01-02)
 
 A job Session is small, so its members may know and reach each other and hold
