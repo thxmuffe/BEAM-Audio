@@ -441,6 +441,15 @@ collector for comparison; it has coped in the tests so far.
 1. **Measure.** 55 silent Devices in one Session, then a second Session of 6 of
    them: time to form, traffic, memory, and what remains after closing. Check
    that the apps run two live Sessions.
+   **First result, 2027-01-02**, three runs of
+   [job-session-measure.py](../tests/Swarm/control/job-session-measure.py): 55
+   silent Devices in one VM on a Mac, local Reception, job of 6, no code made
+   cheaper. All had a link after 0.85-0.88 s and all were linked to each other
+   after 1.1-2.6 s; a line reached everyone in 0.4 s; closing took 0.25 s
+   (times include about 0.2 s of CLI delay). The VM grew by about 5 MB, not
+   returned within 20 s. Tabs closed and parent links stayed. Not measured:
+   traffic, what stays on disk, real networks, where ICE setup takes seconds,
+   or the apps with two live Sessions.
 2. **Make it cheap** where the measurement says: join over the parent Session's
    links without Reception, one link serving several Sessions, a low neighbour
    target, no audio processes, no saved state. Aim: formed in under a second.
