@@ -63,6 +63,11 @@ part is **voluntary** or **mandatory**.
 
 A task declares no end: the job ends and its members dispose of everything.
 
+A task runs as a process of the job's own runtime. A product adds its process
+under `job` in the `runtime_children` application setting; graph collection is
+always there. Starting a job still offers no way to add a product's conditions on
+who is invited.
+
 A member accepts or reports that it cannot. One that cannot, or stops
 performing, is removed and replaced where taking part is voluntary. Where it is
 mandatory there is no substitute, so the job reports who is missing and what
