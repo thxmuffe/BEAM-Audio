@@ -253,8 +253,13 @@ publish(Id,Value) ->
     Say=fun() -> swarm_gossip:promise(<<"calibrate:",Id/binary>>,Value) end,
     case swarm_jobs:info(Id) of
         none -> Say();
-        _ -> swarm_scope:run(Id,Say)
+        _ -> quiet(Id,Value),swarm_scope:run(Id,Say)
     end.
+%% Neighbours outside the job hear none of its records and still must be silent:
+%% they are told the two that say for how long, and nothing else.
+quiet(Id,#{<<"members">> := _}=Value) -> swarm_gossip:promise(<<"quiet:",Id/binary>>,Value);
+quiet(Id,#{<<"start_ms">> := _}=Value) -> swarm_gossip:promise(<<"quiet:",Id/binary>>,Value);
+quiet(_,_) -> ok.
 %% The end of a round without recording: an empty result.
 played(Id,Self) ->
     publish(Id,#{<<"detected">> => 0,<<"total">> => 0,<<"clipped">> => 0,<<"arrivals">> => []}),

@@ -12,6 +12,11 @@ gossip_topic(<<"calibrate:",Id/binary>>) ->
     {calibration,neighbour_once,6000,fun valid_record/1};
 %% A Device with a speaker says so once. One without says nothing about
 %% calibration at all, and no starter waits for it.
+%% A job's round, told to neighbours outside it so that they are silent for it.
+gossip_topic(<<"quiet:",Id/binary>>) ->
+    true=swarm_hex:valid(Id,32),
+    {calibration_quiet,neighbour_once,6000,fun(#{<<"members">> := _}=V) -> valid_record(V);
+                                             (#{<<"start_ms">> := _}=V) -> valid_record(V) end};
 gossip_topic(<<"calibrates">>) -> {calibrates,promise,infinity,fun(true) -> ok end};
 %% What a member of a round heard, for that round's group only: <<"group">> is the
 %% round's ID.
@@ -27,6 +32,7 @@ gossip_topic(<<"speaker_places">>) -> {speaker_places,neighbour_promise,infinity
 gossip_topic(<<"place_speakers">>) -> {place_speakers,command,10000,fun valid_places/1};
 gossip_topic(_) -> undefined.
 
+gossip_event({delivered,#{topic := <<"quiet:",_/binary>>,value := V}}) -> ba_calibration_player:hush(V);
 %% A round run for a job says its records there, and plays in the parent Session.
 gossip_event({delivered,#{author := A,topic := <<"calibrate:",Id/binary>>,value := V}}) ->
     case swarm_jobs:info(swarm_scope:current()) of
