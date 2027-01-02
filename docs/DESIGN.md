@@ -446,6 +446,9 @@ has not opened in 15 s is stopped.
   waits up to 2 s for the engine to confirm; each native cleanup command takes up to 1 s.
 - **Several Sessions are on:** the wish to be on air is the Device's, like its microphone and
   speaker. It applies to all of them and to one turned on later; each still needs its own right.
+- **A Device restarts:** the wish is saved (`on_air_wanted`), so one that was on air goes on air
+  again where it still has the right. Taking it off air, losing the right or an emergency stop
+  clears it. This is an experiment (owner, 2027-01-02) and may be removed.
 - **The on-air right is taken or refused:** in that Session the Device also stops wanting to be on air. When
   the right returns, its user presses ON AIR again.
 - **The app is killed while on air:** its saved `publication:` still says on air. At the next

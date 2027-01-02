@@ -8,7 +8,7 @@ resources() ->
     Base#{protected := [speaker,microphone,calibrate_microphone,calibrate_speaker,dsp|maps:get(protected,Base)],
           uses := [playback_control|maps:get(uses,Base)],
           rights := Rights#{<<"on_air">> => on_air_requests},
-          revoked := #{<<"on_air">> => fun() -> swarm_join:revoke(broadcast) end},
+          revoked := #{<<"on_air">> => fun() -> ba_session_policy:off_air() end},
           live := [speaker,microphone],required := [broadcast,microphone,speaker],
           extra := [broadcast],preserve := [playback_control],
           groups := #{calibration => [calibrate_microphone,calibrate_speaker]},

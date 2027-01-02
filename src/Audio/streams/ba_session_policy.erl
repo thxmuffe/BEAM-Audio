@@ -3,7 +3,7 @@
 -behaviour(swarm_session_policy).
 -behaviour(swarm_gossip_owners).
 -export([init/0,session_changed/1,handle_call/3,handle_cast/2,folded/2]).
--export([broadcast/1,join_consent/0,silence/1,gossip_topic/1,gossip_event/1]).
+-export([broadcast/1,off_air/0,join_consent/0,silence/1,gossip_topic/1,gossip_event/1]).
 
 init() -> swarm_published_state:open(response_control).
 session_changed(S) -> ba_response_setting:session_changed(S).
@@ -14,7 +14,10 @@ silence(Target) when Target=:= <<"all">>;Target=:= <<"microphones">>;Target=:= <
 silence(_) -> {error,invalid_silence_target}.
 
 %% One local choice across active Sessions. Each still needs its own right.
+%% It is saved (on_air_wanted), so that a Device that restarts goes on air again
+%% (experiment, owner 2027-01-02; may be removed).
 broadcast(B) when is_boolean(B) ->
+    ok=swarm_settings:put(on_air_wanted,B),
     ok=swarm_join:set_consent(broadcast,B),
     [gen_server:cast(swarm_scope:name(Scope,swarm_join),{consent,broadcast,B})
      || Scope <- other_sessions()],ok.
@@ -22,7 +25,11 @@ broadcast(B) when is_boolean(B) ->
 join_consent() ->
     Wanted=lists:any(fun(Scope) -> swarm_scope:run(Scope,fun() ->
         swarm_published_state:get(swarm_join_state,[consent,broadcast],false) end) end,other_sessions()),
-    #{broadcast => Wanted}.
+    #{broadcast => Wanted orelse swarm_settings:get(on_air_wanted,false)=:=true}.
+%% Taken off air by a stop or a lost right: nothing to resume after a restart.
+off_air() ->
+    [swarm_settings:put(on_air_wanted,false) || swarm_settings:get(on_air_wanted,false)=:=true],
+    swarm_join:revoke(broadcast).
 other_sessions() -> swarm_scope:scopes(swarm_join)--[swarm_scope:current()].
 
 handle_call({silence,Target},_,S) ->
@@ -41,7 +48,7 @@ reply({Reply,S}) -> {reply,Reply,S}.
 
 %% One action, never a saved mute. Revoke capture before waking the workers.
 silence_local(Target) ->
-    [swarm_join:revoke(broadcast) || Target=/= <<"microphones">>],
+    [off_air() || Target=/= <<"microphones">>],
     [swarm_settings:put(mic_live,false) || Target=/= <<"broadcasts">>,swarm_settings:get(mic_live,false)=:=true],
     swarm_published_state:notify(silence,Target).
 
