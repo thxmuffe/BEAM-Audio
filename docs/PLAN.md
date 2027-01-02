@@ -379,6 +379,26 @@ roster or a centrally assigned list of peers.
 5. Explore sampled graph nodes and edges. Consider a separate BitTorrent-style
    snapshot of short-lived, immutable pieces only if summaries prove insufficient.
 
+## Regions (design, not started)
+
+A region is the Devices that hear each other (owner, 2027-01-02). It acts as
+one: any member can take a request for it, for its own Devices, the Session or
+another region. Slow members catch up later.
+
+- Bounded, perhaps 32 Devices. A Session has many; no Device needs them all.
+- Every member holds a full copy of the region's facts, such as positions,
+  offsets, calibration results and plans, not audio. Each Device writes only its
+  own entries; members exchange what is newer.
+- Reading: any member answers from its copy. Doing something that must happen
+  once: the request's ID picks the member, and the next takes over if it fails.
+- Copies can briefly differ and a split region can act twice. No consensus
+  until something requires it.
+- A region has no rights of its own: a Device changes only as it allows.
+
+Open: how hearing is established and kept current without playing sounds
+often, what joins two regions that hear each other partly, and the first use
+(speaker places and calibration results are the candidates).
+
 ## Before the next scale test
 
 1. **Validate the current changes in a small real Session.** Use freshly built
