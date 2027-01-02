@@ -30,6 +30,8 @@ gossip_topic(<<"calibration_volume">>) -> {calibration_volume,promise,3600000,fu
 %% them sent to the Device they belong to.
 gossip_topic(<<"speaker_places">>) -> {speaker_places,neighbour_promise,infinity,fun valid_places/1};
 gossip_topic(<<"place_speakers">>) -> {place_speakers,command,10000,fun valid_places/1};
+%% A timing offset typed in for another Device's speaker, sent to that Device.
+gossip_topic(<<"set_offset">>) -> {set_offset,command,10000,fun valid_offset/1};
 gossip_topic(_) -> undefined.
 
 gossip_event({delivered,#{topic := <<"quiet:",_/binary>>,value := V}}) -> ba_calibration_player:hush(V);
@@ -53,7 +55,15 @@ gossip_event({delivered,#{author := A,subject := Device,topic := <<"place_speake
         #{id := Device} -> ba_calibration:event({move,A,V});
         _ -> ok
     end;
+gossip_event({delivered,#{author := A,subject := Device,topic := <<"set_offset">>,value := V}}) ->
+    case swarm_membership:published_status() of
+        #{id := Device} -> ba_calibration:event({offset,A,V});
+        _ -> ok
+    end;
 gossip_event(_) -> ok.
+
+valid_offset(#{<<"channel">> := C,<<"ms">> := Ms}=V) when map_size(V)=:=2,is_integer(C),C>=1,C=<255,
+                                                         is_number(Ms),abs(Ms)=<10000 -> ok.
 
 %% Twelve bytes a thing: channel, locked, when, and three centimetre coordinates.
 valid_places(#{<<"from">> := From,<<"rows">> := Rows}=R)

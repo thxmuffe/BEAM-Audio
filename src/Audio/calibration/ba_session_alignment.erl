@@ -10,7 +10,7 @@
 %% Device: in a Session with other Devices they would be wrong. An output without one plays with what the OS reports.
 -module(ba_session_alignment).
 -behaviour(gen_server).
--export([start_link/0,set/2,edit/1,measured/2,output/2,ms/0,settings/0,problem_level/0]).
+-export([start_link/0,set/2,edit/1,edit/2,measured/2,output/2,ms/0,settings/0,problem_level/0]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 %% Until 2026-12-25 the delay was saved among a round's results. Reading that
 %% record needs its atoms, and the module that wrote it may not be loaded yet.
@@ -32,6 +32,10 @@ set(Delays,Round) -> gen_server:call(swarm_scope:ref(?MODULE),{set,Delays,Round}
 %% A delay typed in by hand, for the output this Device plays on now.
 -spec edit(number()) -> ok.
 edit(Ms) -> gen_server:call(swarm_scope:ref(?MODULE),{edit,Ms}).
+
+%% The same for the output of that name, playing or not.
+-spec edit(number(),binary()) -> ok | {error,binary()}.
+edit(Ms,Name) -> gen_server:call(swarm_scope:ref(?MODULE),{edit,Ms,Name}).
 
 %% What a round measured, remembered without playing by it.
 -spec measured([{output(),number()}],binary()) -> ok.
@@ -79,6 +83,15 @@ handle_call({edit,Ms},_,#{output := Now,outputs := Old}=S) ->
     Output=maps:get(Now,Old,#{name => <<>>,round => null}),
     tell_applied([{#{id => Now,name => maps:get(name,Output,<<>>)},Ms}],Hardware,S),
     {reply,ok,change(S#{outputs := Old#{Now => Output#{ms => Ms-Hardware}}},S)};
+handle_call({edit,Ms,Name},_,#{outputs := Old}=S) ->
+    Hardware=ba_audio_engine:output_correction_ms(),
+    case [Id || Id := #{name := N} <- Old,N=:=Name] of
+        [Id|_] ->
+            tell_applied([{#{id => Id,name => Name},Ms}],Hardware,S),
+            #{Id := Output}=Old,
+            {reply,ok,change(S#{outputs := Old#{Id := Output#{ms => Ms-Hardware}}},S)};
+        [] -> {reply,{error,<<"That output has no offset here yet: play on it once.">>},S}
+    end;
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 %% The delay saved before outputs had their own is taken to be of the first one seen.
 handle_cast({output,Id,Name},#{output := unknown,outputs := #{unknown := Delay}=Outputs}=S) ->
