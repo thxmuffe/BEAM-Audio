@@ -3,7 +3,7 @@
 %% who is in a Session, and who is banned, is known only while it runs.
 -module(swarm_saved_sessions).
 -behaviour(gen_server).
--export([start_link/0,view/0,list/0,touch/2,link/1,forget_session/1,forgotten/1]).
+-export([start_link/0,view/0,list/0,touch/2,on_air/1,link/1,forget_session/1,forgotten/1]).
 -export([load_profile/2,save_profile/3]).
 -ifdef(TEST).
 -export([view/1]).
@@ -13,6 +13,9 @@
 %% The Device took part in this Session now (a Session without a saved link is not kept).
 %% Name is undefined until the Session has told it (an invitation carries none).
 touch(Session,Name) -> gen_server:cast(swarm_device_scope:ref(?MODULE),{touch,Session,Name}).
+%% Somebody, here or elsewhere, is on air in this Session now. Lists are ordered
+%% by this, so joining or leaving does not move a Session.
+on_air(Session) -> gen_server:cast(swarm_device_scope:ref(?MODULE),{on_air,Session}).
 start_link() -> swarm_device_scope:start_link(?MODULE).
 list() -> gen_server:call(swarm_device_scope:ref(?MODULE),list).
 %% What the UI shows. fresh: this Device has never known a Session, so its app
@@ -62,6 +65,17 @@ handle_cast({touch,Session,Name},S) ->
         {ok,E} -> persist(S#{sessions := Sessions#{Session := (named(Name,E))#{last => now_s()}}},S);
         error -> {noreply,S}
     end;
+%% Written at most once a minute.
+handle_cast({on_air,Session},S) ->
+    Sessions=maps:get(sessions,S,#{}),Now=now_s(),
+    case maps:find(Session,Sessions) of
+        {ok,E} ->
+            case Now-maps:get(on_air,E,0)>=60 of
+                true -> persist(S#{sessions := Sessions#{Session := E#{on_air => Now}}},S);
+                false -> {noreply,S}
+            end;
+        error -> {noreply,S}
+    end;
 %% The first link known for a Session is kept: it is the Session's permanent invitation.
 handle_cast({link,Link},S) ->
     try
@@ -79,9 +93,9 @@ named(undefined,E) -> E;
 named(Name,E) -> E#{name => Name}.
 persist(S,S) -> {noreply,S};
 persist(Next,_) -> ok=swarm_settings:put(saved_sessions,Next),{noreply,Next}.
-%% When this Device last took part, for listing Sessions most recent first.
+%% When this Device last took part.
 now_s() -> erlang:system_time(second).
 %% Older settings kept Device names and the Devices seen per Session: drop them.
 prune(#{sessions := Sessions}=S) ->
-    maps:remove(names,S#{sessions := maps:map(fun(_,E) -> maps:with([name,link,last],E) end,Sessions)}).
+    maps:remove(names,S#{sessions := maps:map(fun(_,E) -> maps:with([name,link,last,on_air],E) end,Sessions)}).
 handle_info(_,S) -> {noreply,S}.

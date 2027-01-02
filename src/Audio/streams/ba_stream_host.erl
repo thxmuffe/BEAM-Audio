@@ -481,6 +481,7 @@ receive_publication(Peer,#{<<"source">> := Key,<<"revision">> := Rev}=Body,#{pub
             case maps:get(<<"offer">>,Body) of
                 null -> ba_stream_history:event(publication_received,off_air,#{origin => Peer,revision => Rev});
                 #{<<"incarnation">> := Published} ->
+                    heard_on_air(),
                     ba_stream_history:event(publication_received,on_air,#{origin => Peer,revision => Rev,incarnation => Published})
             end,
             Publication=case {maps:find(silenced,Previous),maps:get(<<"offer">>,Body)} of
@@ -598,11 +599,15 @@ announce_publication(Key,#{sources := Sources}=S) ->
         {ok,#{offer := Offer}} -> ba_stream_format:offer(Key,maps:get(incarnation,Offer),Offer);
         error -> null
     end,
+    Wire=:=null orelse heard_on_air(),
     %% refresh_levels is always false: meters are no longer gossiped. The field
     %% stays because older Devices require it in a publication.
     swarm_gossip:promise(<<"publication:",Key/binary>>,#{<<"offer">> => Wire,<<"refresh_levels">> => false}),
     S.
 
+%% For ordering this Device's Session list.
+heard_on_air() ->
+    case session() of {ok,Session} -> swarm_saved_sessions:on_air(Session);_ -> ok end.
 session() ->
     try swarm_membership:current() of
         {ok,#{session := Session}} -> {ok,Session};

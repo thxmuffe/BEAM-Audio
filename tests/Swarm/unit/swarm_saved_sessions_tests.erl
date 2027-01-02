@@ -42,6 +42,11 @@ a_session_keeps_its_name() ->
     swarm_saved_sessions:touch(Session,undefined),
     swarm_saved_sessions:link(Link),
     ?assertEqual(<<"Summer house">>,Name()),
+    %% When somebody was last on air is kept beside it; touching does not set it.
+    Entry=fun() -> #{sessions := #{Session := E}}=swarm_saved_sessions:list(),E end,
+    ?assertNot(is_map_key(on_air,Entry())),
+    swarm_saved_sessions:on_air(Session),
+    ?assertMatch(#{on_air := At} when At>0,Entry()),
     #{sessions := Known}=swarm_saved_sessions:list(),
     ?assertEqual(#{sessions => Known,fresh => false},swarm_saved_sessions:view(#{sessions => Known})),
     %% Forgetting the last one does not make the Device new again.

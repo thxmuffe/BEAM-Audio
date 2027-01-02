@@ -12,17 +12,20 @@ export function sessionName(snap,fallback){
 }
 export const joinedSessions=()=>sessionList().filter(s=>s.joined);
 
-// Every Session this Device knows, latest first, each with a switch, on Home and
+// Every Session this Device knows, last on air first, each with a switch, on Home and
 // behind the logo in this Device's row. On joins it, off leaves it; several can be on.
 // With none, Home's switch creates this Device's own group.
 export function knownSessions(state){
- const live=joinedSessions().map(s=>{const snap=s.snapshot||{},others=(snap.devices||[]).filter(d=>!d.local&&d.state==='authorized');
-  return {key:snap.session?.session||s.id,slot:s.id,name:sessionName(snap,s.name),at:snap.contacts?.sessions?.[snap.session?.session]?.last||Infinity,
+ const saved=state.contacts?.sessions||{};
+ const live=joinedSessions().map(s=>{const snap=s.snapshot||{},others=(snap.devices||[]).filter(d=>!d.local&&d.state==='authorized'),key=snap.session?.session||s.id;
+  return {key,slot:s.id,name:sessionName(snap,s.name),at:saved[key]?.on_air||0,
    air:onAirStatus(snap).look==='open',note:others.length?others.map(d=>{const p=nameParts(device(d.id).name);return p.given||[p.model,p.kind].filter(Boolean).join(' ');}).join(', '):'Only this Device so far'};}),
   known=new Set(live.map(s=>s.key));
- const off=Object.entries(state.contacts?.sessions||{}).filter(([sid])=>!known.has(sid))
-  .map(([sid,s])=>({key:sid,name:s.name||'Session '+sid.slice(0,4),at:s.last||0,link:s.link,note:s.last?'Last used '+day(s.last):''}));
- return [...live,...off].sort((a,b)=>b.at-a.at);
+ const off=Object.entries(saved).filter(([sid])=>!known.has(sid))
+  .map(([sid,s])=>({key:sid,name:s.name||'Session '+sid.slice(0,4),at:s.on_air||0,link:s.link,
+   note:s.on_air?'Last on air '+day(s.on_air):s.last?'Last used '+day(s.last):''}));
+ // Only audio moves a Session: switching it on or off leaves the order alone.
+ return [...live,...off].sort((a,b)=>b.at-a.at||a.name.localeCompare(b.name)||a.key.localeCompare(b.key));
 }
 const day=seconds=>new Date(seconds*1000).toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'});
 function setList(list,html){
