@@ -6,8 +6,7 @@
 %% application's workers, no clock of its own and no chat.
 start_link(Bare) -> supervisor:start_link(swarm_scope:registration(swarm_runtime_sup),?MODULE,Bare).
 init(Bare) ->
-    Parts=swarm_settings:component(runtime_children),
-    Children=case Bare of true -> #{};false -> Parts end,
+    Children=case Bare of true -> #{};false -> swarm_settings:component(runtime_children) end,
     swarm_scope:new_table(swarm_session_state,[named_table,public,set]),
     {ok,{#{strategy => rest_for_one,intensity => 5,period => 10,auto_shutdown => any_significant},
          [#{id => swarm_membership,start => {swarm_membership,start_link,[]},restart => temporary,significant => true},
@@ -24,7 +23,7 @@ init(Bare) ->
          [#{id => swarm_direct_path,start => {swarm_direct_path,start_link,[]}}]
          ++ maps:get(after_paths,Children,[]) ++
          %% A job's tasks run under its runtime, and so stop with it.
-         [Child || Bare,Child <- [#{id => swarm_job_graph,start => {swarm_job_graph,start_link,[]}}|maps:get(job,Parts,[])]] ++
+         [#{id => swarm_job_graph,start => {swarm_job_graph,start_link,[]}} || Bare] ++
          [Child || not Bare,Child <- [#{id => swarm_clock_sup,start => {swarm_clock_sup,start_link,[]},type => supervisor,shutdown => infinity},
           %% Last, so nothing restarts with it: chat only keeps and shows lines.
           #{id => swarm_chat,start => {swarm_chat,start_link,[]}}]]}}.

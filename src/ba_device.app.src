@@ -11,8 +11,7 @@
     %% What this Device answers Session-wide collections (swarm_collection).
     %% What another Device may read of this one (swarm_reads).
     %% What streams carry (ba_stream_payload).
-    %% Insert application children at their original rest_for_one boundaries;
-    %% job lists the processes that do a product's tasks in a job Session.
+    %% Insert application children at their original rest_for_one boundaries.
     %% On leave, silence the worker before closing the runtime. Otherwise
     %% it can wait five seconds trying to acquire a replacement engine.
     {env, [{protocols,[ba_calibration]},

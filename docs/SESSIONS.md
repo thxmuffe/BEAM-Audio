@@ -63,11 +63,6 @@ part is **voluntary** or **mandatory**.
 
 A task declares no end: the job ends and its members dispose of everything.
 
-A task runs as a process of the job's own runtime. A product adds its process
-under `job` in the `runtime_children` application setting; graph collection is
-always there. Starting a job still offers no way to add a product's conditions on
-who is invited.
-
 Starting a job and being invited need the right to give rights (`grant`), unless
 the product opens the task: it names it in the `job_tasks` setting,
 `Task => Module`, and each Device then joins only if `Module:admit(Task, Asker)`
