@@ -32,6 +32,9 @@ gossip_topic(<<"speaker_places">>) -> {speaker_places,neighbour_promise,infinity
 gossip_topic(<<"place_speakers">>) -> {place_speakers,command,10000,fun valid_places/1};
 %% A timing offset typed in for another Device's speaker, sent to that Device.
 gossip_topic(<<"set_offset">>) -> {set_offset,command,10000,fun valid_offset/1};
+%% A round's delays from its starter to one member, and that member's answer.
+gossip_topic(<<"round_offsets">>) -> {round_offsets,command,10000,fun valid_values/1};
+gossip_topic(<<"round_applied">>) -> {round_applied,command,10000,fun valid_applied/1};
 gossip_topic(_) -> undefined.
 
 gossip_event({delivered,#{topic := <<"quiet:",_/binary>>,value := V}}) -> ba_calibration_player:hush(V);
@@ -60,7 +63,25 @@ gossip_event({delivered,#{author := A,subject := Device,topic := <<"set_offset">
         #{id := Device} -> ba_calibration:event({offset,A,V});
         _ -> ok
     end;
+gossip_event({delivered,#{author := A,subject := Device,topic := Topic,value := V}})
+        when Topic=:=<<"round_offsets">>;Topic=:=<<"round_applied">> ->
+    case swarm_membership:published_status() of
+        #{id := Device} when Topic=:=<<"round_offsets">> -> ba_calibration:event({values,A,V});
+        #{id := Device} -> ba_calibration:event({applied,A,V});
+        _ -> ok
+    end;
 gossip_event(_) -> ok.
+
+valid_values(#{<<"round">> := Id,<<"split">> := Split,<<"offsets">> := Rows}=V)
+        when map_size(V)=:=3,is_boolean(Split),is_list(Rows),length(Rows)=<33 ->
+    true=swarm_hex:valid(Id,32),
+    true=lists:all(fun([Slot,Ms]) -> is_integer(Slot) andalso Slot>=0 andalso Slot=<128 andalso is_number(Ms) andalso abs(Ms)=<10000;
+                      (_) -> false end,Rows),
+    ok.
+valid_applied(#{<<"round">> := Id,<<"status">> := Status}=V) when map_size(V)=<3 ->
+    true=swarm_hex:valid(Id,32),
+    true=lists:member(Status,[<<"applied">>,<<"kept">>,<<"failed">>,<<"measured">>]),
+    case maps:get(<<"reason">>,V,<<>>) of R when is_binary(R),byte_size(R)=<100 -> ok end.
 
 valid_offset(#{<<"channel">> := C,<<"ms">> := Ms}=V) when map_size(V)=:=2,is_integer(C),C>=1,C=<255,
                                                          is_number(Ms),abs(Ms)=<10000 -> ok.
