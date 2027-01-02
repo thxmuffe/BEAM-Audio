@@ -1,5 +1,12 @@
 # BEAM Audio, Device and Swarm plan
 
+## Show which Devices an AI drives
+
+Next to the speaker and microphone icons, a Device shows an AI badge while an
+agent drives it or `/ai` runs on it, so the owner can tell it from their own
+(owner, 2027-01-02). The Device says so itself: a CLI Device is told at start,
+and `/ai` sets it while it runs. Not built.
+
 ## Realtime Torrent
 
 Realtime Torrent is the proposed framework for applications where Devices
