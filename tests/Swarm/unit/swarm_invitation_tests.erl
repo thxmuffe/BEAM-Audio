@@ -7,6 +7,23 @@ strict_decode_test() ->
     ?assertException(error,_,swarm_json:decode(binary:copy(<<"x">>,32769))),
     ?assertException(error,_,swarm_invitation:parse_invitation(<<"beamaudio://session/v5?ticket=old">>)).
 
+%% A system Session's expiry is part of which Session it is.
+system_link_test() ->
+    {A,_}=key(),Seed=binary:encode_hex(crypto:strong_rand_bytes(16)),Secret=binary:encode_hex(crypto:strong_rand_bytes(16)),
+    Link=swarm_invitation:link(#{<<"authority">>=>A,<<"seed">>=>Seed,<<"expires">>=>2000000000,<<"secret">>=>Secret,<<"receptions">>=>[?URL]}),
+    {Link,#{<<"expires">>:=2000000000,<<"nonce">>:=Nonce,<<"session">>:=Session}}=swarm_invitation:parse_invitation(Link),
+    ?assertEqual(swarm_invitation:system_nonce(Seed,2000000000),Nonce),
+    ?assertEqual(swarm_invitation:session_id(A,Nonce),Session),
+    ?assert(swarm_invitation:is_system(Link)),
+    %% The link rebuilds from its own parsed parts.
+    ?assertEqual(Link,swarm_invitation:link(element(2,swarm_invitation:parse_invitation(Link)))),
+    %% A later expiry written into the link names another Session.
+    <<"beamaudio://s/",T/binary>>=Link,
+    <<Head:65/binary,_:32,Tail/binary>>=base64:decode(T,#{mode => urlsafe,padding => false}),
+    Forged = <<"beamaudio://s/",(base64:encode(<<Head/binary,2000000900:32,Tail/binary>>,#{mode => urlsafe,padding => false}))/binary>>,
+    {_,#{<<"session">>:=Other}}=swarm_invitation:parse_invitation(Forged),
+    ?assertNotEqual(Session,Other).
+
 %% About 100 characters, no name or signature.
 short_link_test() ->
     {A,_}=key(),Nonce=binary:encode_hex(crypto:strong_rand_bytes(16)),Secret=binary:encode_hex(crypto:strong_rand_bytes(16)),

@@ -197,7 +197,8 @@ command(group_list,_) -> {ok,swarm_remote_groups:list()};
 command(group_send,#{<<"commands">> := Commands}) -> swarm_remote_control:send(Commands);
 %% A Session exists once its invitation link exists: creating one makes its link.
 command(create_session,#{<<"name">> := Name,<<"receptions">> := Receptions}=R) ->
-    Options=#{remote_control => maps:get(<<"remote_control">>,R,false)},
+    Options=maps:merge(#{remote_control => maps:get(<<"remote_control">>,R,false)},
+        case R of #{<<"seed">> := Seed,<<"expires">> := Expires} -> #{seed => Seed,expires => Expires};_ -> #{} end),
     case swarm_join:create(Name,Receptions,maps:get(<<"nonce">>,R,undefined),Options) of
         ok ->
             %% The Session said its name before its link was saved.

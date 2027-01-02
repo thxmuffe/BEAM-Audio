@@ -794,8 +794,13 @@ printf '{"method":"end_job","job":"ID"}' | beamaudio call device --devicename A
 ```
 
 It invites up to 16 Devices it is linked to or knows a way to; each joins in an
-extra tab if the inviter holds `grant`. Members leave and forget the job when it
+hidden tab if the inviter holds `grant`. Members leave and forget the job when it
 ends, or 30 s after the asker stops renewing it. No work runs in a job yet.
+
+A job is a **system Session**: it is listed in no UI or saved list, and its
+invitation carries an expiry at most 30 minutes ahead that cannot be edited
+without naming another Session. A person cannot join one by pasting its link. A
+member that restarts returns to the job if it is still alive.
 
 ## Stop Session audio
 

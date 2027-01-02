@@ -37,6 +37,10 @@ def main():
             cli.wait("the workers never all linked", 30, lambda: [jobs(n) for n in workers + ["asker"]],
                      lambda seen: all(len(j) == 1 and j[0]["job"] == started["job"] and j[0]["linked"] == 3 for j in seen))
             print("formed after %.1f s" % (time.monotonic() - begun))
+            # A job is listed nowhere a person looks.
+            for name in workers + ["asker"]:
+                snapshot = cli.api(name, "snapshot")
+                assert len(snapshot["sessions"]) == 1 and len(snapshot["contacts"]["sessions"]) == 1, name + " shows the job"
             return workers
 
         def gone(workers, seconds):
@@ -51,6 +55,12 @@ def main():
         started = cli.call("asker", "start_job", workers=3)
         assert len(started["invited"]) == 3
         workers = formed(started)
+        # A system link is not for people: an uninvited Device cannot paste it.
+        [outsider]=[n for n in names[1:] if n not in workers]
+        link=cli.api("asker", "invitation", session=started["job"])["result"]
+        reply=cli.api(outsider, "join_session", invitation=link)
+        assert reply["error"] and jobs(outsider) == [], "a pasted system link was accepted"
+        assert len(cli.api(outsider, "snapshot")["sessions"]) == 1
         # Beats keep it past one lease.
         time.sleep(35)
         assert all(jobs(n) for n in workers), "the lease lapsed while the asker renewed it"
@@ -60,6 +70,12 @@ def main():
         cli.wait("the asker kept the job", 10, lambda: (jobs("asker"), tabs("asker")), lambda s: s == ([], 1))
 
         workers = formed(cli.call("asker", "start_job", workers=3))
+        # A worker that restarts returns to its job.
+        cli.run("kill", "device", "--devicename", workers[0])
+        cli.run("new", "device", "--devicename", workers[0], "--reception", cli.url, "--timeout", "60s")
+        cli.wait("the restarted worker did not return", 40, lambda: jobs(workers[0]),
+                 lambda j: len(j) == 1 and j[0]["linked"] == 3)
+        print("returned")
         cli.run("kill", "device", "--devicename", "asker")
         begun = time.monotonic()
         cli.wait("the lease never lapsed", 60, lambda: [jobs(n) for n in workers], lambda s: all(j == [] for j in s))

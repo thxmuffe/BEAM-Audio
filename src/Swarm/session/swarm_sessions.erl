@@ -4,7 +4,7 @@
 %% exists so commands always have a local scope to run in.
 -module(swarm_sessions).
 -behaviour(gen_server).
--export([start_link/1,request/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1,tabs/0,ended/1,cancellable_collection/1]).
+-export([start_link/1,request/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1,tabs/0,all_tabs/0,ended/1,cancellable_collection/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 %% Api is the module whose request/1 answers a command inside a tab's scope.
 start_link(Api) -> swarm_device_scope:start_link(?MODULE,Api).
@@ -33,7 +33,11 @@ cancellable_collection(#{<<"method">> := Method}) ->
                         <<"session_devices">>,<<"session_connection_graph">>]);
 cancellable_collection(_) -> false.
 
-tabs() ->
+%% The Sessions a person sees. A system tab (swarm_jobs) is an ordinary tab
+%% that is listed nowhere and not saved to be opened again.
+tabs() -> visible(all_tabs()).
+visible(Tabs) -> [Tab || Tab <- Tabs,not maps:get(system,Tab,false)].
+all_tabs() ->
     case swarm_published_state:read_shared(swarm_session_tabs) of
         {ok,#{value := Tabs}} -> Tabs;
         unknown -> []
@@ -50,7 +54,7 @@ connected_peers(Session) ->
 %% checkpoint cannot restore forgotten rights.
 forget(Session) ->
     gen_server:cast(swarm_device_scope:ref(?MODULE),{forget_connections,Session}),
-    Scopes=lists:usort([Session|[Id || #{id := Id,session := B} <- tabs(),B=:=Session]]),
+    Scopes=lists:usort([Session|[Id || #{id := Id,session := B} <- all_tabs(),B=:=Session]]),
     lists:foreach(fun(Scope) ->
         in(Scope,fun() -> case swarm_session_scope:whereis(swarm_join) of
             undefined -> ok=swarm_join:forget_local(Session);
@@ -62,7 +66,7 @@ forget(Session) ->
 %% This Device leaving every open Session (the app or CLI is quitting).
 disconnect_all() ->
     [try swarm_join:disconnect(Id) catch exit:_ -> ok end
-     || #{id := Id,session := Session} <- tabs(),is_binary(Session)],ok.
+     || #{id := Id,session := Session} <- all_tabs(),is_binary(Session)],ok.
 %% Tab metadata is a view, not return authority: each restored worker's
 %% snapshot supplies its current Session identity.
 init({Device,Api}) ->
@@ -142,7 +146,7 @@ handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=
             {reply,metadata(null,#{},Next,Command),Next}
     end;
 handle_call({request,Command},From,#{tabs := Tabs}=S) ->
-    Default=case Tabs of [#{id := I}|_] -> I;[] -> null end,
+    Default=case visible(Tabs) of [#{id := I}|_] -> I;[] -> null end,
     Id=maps:get(<<"session">>,Command,Default),
     case lists:any(fun(D) -> maps:get(id,D)=:=Id end,Tabs) andalso not busy(Id,S) of
         false -> {reply,metadata(null,#{<<"error">> => <<"No open Session.">>},S,Command),S};
@@ -231,7 +235,9 @@ finish_work(#{kind := request,id := Id,from := From,command := Command},Outcome,
 finish_work(#{kind := new,id := Id,from := From,command := Command,create := Create},
                  {work_result,{ok,Reply}},#{tabs := Tabs}=S) ->
     Session=case Create of true -> Id;false -> null end,
-    Next=save(S#{tabs := Tabs++[#{id => Id,name => <<"New Session">>,session => Session}]}),
+    Tab=#{id => Id,name => <<"New Session">>,session => Session},
+    Marked=case Command of #{<<"system">> := true} -> Tab#{system => true};_ -> Tab end,
+    Next=save(S#{tabs := Tabs++[Marked]}),
     gen_server:reply(From,metadata(Id,Reply,Next,Command)),Next;
 finish_work(#{kind := replace,id := Id,old := Old,start := Start,from := From,command := Command},
                  {work_result,ok},#{tabs := Tabs}=S) ->
@@ -252,10 +258,12 @@ finish_work(#{kind := Kind},_,S) ->
 
 in(Id,F) -> swarm_session_scope:run(Id,F).
 %% An empty tab, so the Device always has a scope for its commands.
-at_least_one(#{tabs := []}=S) ->
-    Id=swarm_hex:random(16),
-    ok=start(Id),save(S#{tabs := [#{id => Id,name => <<"New Session">>,session => null}]});
-at_least_one(S) -> save(S).
+at_least_one(#{tabs := Tabs}=S) ->
+    case visible(Tabs) of
+        [] -> Id=swarm_hex:random(16),
+            ok=start(Id),save(S#{tabs := [#{id => Id,name => <<"New Session">>,session => null}|Tabs]});
+        _ -> save(S)
+    end.
 start(Id) -> start(swarm_device_scope:where(swarm_session_trees_sup),Id).
 start(Trees,Id) ->
     Spec=#{id => {session,Id},start => {swarm_session_sup,start_link,[Id]},type => supervisor,shutdown => infinity},
@@ -268,10 +276,10 @@ save_changed(_,S) -> save(S).
 %% open_sessions lists the IDs of the Sessions to join at start; empty slots
 %% and obsolete formats are not kept.
 save(#{tabs := Tabs}=S) ->
-    ok=swarm_settings:put(open_sessions,[B || #{session := B} <- Tabs,is_binary(B)]),
+    ok=swarm_settings:put(open_sessions,[B || #{session := B} <- visible(Tabs),is_binary(B)]),
     ok=swarm_published_state:publish(swarm_session_tabs,Tabs),S.
 metadata(Id,Reply,#{tabs := Tabs},Command) ->
-    Base=#{<<"error">> => null,session_id => Id,sessions => Tabs,supports_sessions => true},
+    Base=#{<<"error">> => null,session_id => Id,sessions => visible(Tabs),supports_sessions => true},
     maps:merge(maps:merge(Base,Reply),maps:with([<<"request_id">>],Command)).
 prepare(Id,#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Command,#{tabs := Tabs}=S) ->
     try
@@ -308,14 +316,16 @@ prepare(_,#{<<"method">> := <<"group_send">>,<<"group">> := Name},#{tabs := Tabs
             catch _:_ -> {error,<<"The group's saved link no longer parses.">>} end;
         error -> {error,<<"No such group.">>}
     end;
-prepare(Id,#{<<"method">> := <<"create_session">>}=Command,#{tabs := Tabs})
-        when not is_map_key(<<"nonce">>,Command) ->
+%% A system Session brings its nonce (swarm_jobs), which names its ID.
+prepare(Id,#{<<"method">> := <<"create_session">>}=Command,#{tabs := Tabs}) ->
     case blank(Id,Tabs) of
         false -> {ready,Id};
         true ->
-            Nonce=swarm_hex:random(16),
-            Target=swarm_invitation:session_id(swarm_authentication:device_id(),Nonce),
-            {replace,Target,true,Command#{<<"nonce">> => Nonce}}
+            Nonce=case Command of #{<<"nonce">> := Given} -> Given;_ -> swarm_hex:random(16) end,
+            case swarm_invitation:session_id(swarm_authentication:device_id(),Nonce) of
+                Id -> {ready,Id};
+                Target -> {replace,Target,true,Command#{<<"nonce">> => Nonce}}
+            end
     end;
 prepare(Id,_,_) -> {ready,Id}.
 blank(Id,Tabs) -> lists:any(fun(D) -> maps:get(id,D)=:=Id andalso maps:get(session,D,null)=:=null end,Tabs).

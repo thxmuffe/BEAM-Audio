@@ -66,6 +66,8 @@ handle_cast({touch,Session,Name},S) ->
 handle_cast({link,Link},S) ->
     try
         {_,I}=swarm_invitation:parse_invitation(Link),
+        %% System Sessions are their jobs' to keep (swarm_jobs).
+        false=is_map_key(<<"expires">>,I),
         Session=maps:get(<<"session">>,I),Sessions=maps:get(sessions,S,#{}),
         E=maps:get(Session,Sessions,#{link => null}),
         Linked=case maps:get(link,E) of null -> E#{link := Link};_ -> E end,

@@ -402,6 +402,11 @@ Steps:
 
 ## Cheap Sessions (manager built)
 
+A job Session has a **system** invitation (owner, 2027-01-02): shown to nobody,
+with its expiry (at most 30 minutes) part of the Session ID, and accepted only
+from a job invitation. Ordinary links are unchanged and never expire. A
+**temporary** kind, visible and expiring, waits until a UI offers it.
+
 **Principle (owner, 2027-01-02): setting up a swarm (Session) should be as cheap
 and easy as spawning an Erlang process.** Work shared among Devices gets a
 Session of its own, with the admission, neighbours, gossip and cleanup that

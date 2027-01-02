@@ -39,9 +39,16 @@ boot(#{mode := create,name := Name,receptions := URLs} = Config,#{id := Id} = S)
     ok = swarm_invitation:urls(URLs),true = swarm_session_operations:valid_name(Name),
     Nonce = maps:get(nonce,Config,swarm_hex:random(16)),Session = swarm_invitation:session_id(Id,Nonce),
     case maps:find(session,Config) of {ok,Wanted} -> Session = Wanted;error -> ok end,
-    I = #{<<"v">> => 1,<<"type">> => <<"invitation">>,<<"session">> => Session,<<"authority">> => Id,
+    I0 = #{<<"v">> => 1,<<"type">> => <<"invitation">>,<<"session">> => Session,<<"authority">> => Id,
           <<"nonce">> => Nonce,<<"secret">> => swarm_hex:random(16),<<"receptions">> => URLs,<<"name">> => Name,
           <<"remote_control">> => maps:get(remote_control,Config,false)},
+    %% A system Session (swarm_jobs): Nonce came from this seed and expiry.
+    I = case Config of
+        #{seed := Seed,expires := Expires} ->
+            Nonce = swarm_invitation:system_nonce(Seed,Expires),
+            I0#{<<"seed">> => Seed,<<"expires">> => Expires};
+        _ -> I0
+    end,
     %% The link carries no name: joiners learn it from this record.
     Started=start(swarm_invitation:link(I),I,maps:get(reception,Config,hd(URLs)),S),
     publish(swarm_session_records:write(<<"session_name">>,#{<<"name">> => Name},Started));

@@ -13,12 +13,14 @@ start_link() -> gen_server:start_link(swarm_session_scope:registration(?SERVER),
 %% A scoped Session's ID is derived from this Device's key and the scope's nonce.
 create(Name,Receptions,Nonce) -> create(Name,Receptions,Nonce,#{}).
 %% Options may mark the new Session's invitation remote control (AVOIN plan,
-%% 2026-12-31): accepting it then means accepting to be controlled.
+%% 2026-12-31): accepting it then means accepting to be controlled. A seed and
+%% expiry make it a system Session (swarm_jobs).
 create(Name,Receptions,Nonce,Options) ->
     Base=case Nonce of undefined -> #{mode => create,name => Name,receptions => Receptions};
         _ -> #{mode => create,name => Name,receptions => Receptions,nonce => Nonce} end,
     Config=case maps:get(remote_control,Options,false) of true -> Base#{remote_control => true};false -> Base end,
-    start(case swarm_session_scope:current() of undefined -> Config;Id -> Config#{session => Id} end).
+    Full=maps:merge(Config,maps:with([seed,expires],Options)),
+    start(case swarm_session_scope:current() of undefined -> Full;Id -> Full#{session => Id} end).
 join(Link) -> join(Link,undefined).
 join(Link,undefined) -> start(#{mode => join,invitation => Link});
 join(Link,Reception) -> start(#{mode => join,invitation => Link,reception => Reception}).
@@ -282,7 +284,14 @@ valid(#{mode := create,name := Name,receptions := Receptions,remote_control := R
         true = is_list(unicode:characters_to_list(Name)),ok = swarm_invitation:urls(Receptions),true
     catch _:_ -> false end;
 valid(#{mode := join,invitation := Link}=Config) ->
-    try {_,#{<<"receptions">> := URLs}}=swarm_invitation:parse_invitation(Link),
+    try {_,#{<<"receptions">> := URLs}=I}=swarm_invitation:parse_invitation(Link),
+        %% A system link is taken only for a job this Device accepted, never
+        %% from a person, and not past its expiry.
+        true=case I of
+            #{<<"expires">> := E,<<"session">> := Job} ->
+                E>erlang:system_time(second) andalso swarm_jobs:held(Job);
+            _ -> true
+        end,
         lists:member(maps:get(reception,Config,hd(URLs)),URLs)
     catch _:_ -> false end;
 valid(_) -> false.
