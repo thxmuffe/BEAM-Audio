@@ -605,6 +605,10 @@ measured hearing.
   its own config and reuses them; many Sessions may use one ID.
 - The spatial view lists them in a dropdown.
 - A calibration job selects its members by audio-region.
+- One job Session per audio-region at a time (owner, 2027-01-02). A spatial
+  view reuses the region's job if there is one and starts one only when there is
+  none; two started at the same moment do no harm. Not built: today each round
+  starts its own.
 
 To settle when discussed:
 
