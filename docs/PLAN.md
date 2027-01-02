@@ -125,7 +125,7 @@ their own sections. Keep changes reviewable one step at a time.
    separately. Retain the current per-author trees as control. Evaluate
    GossipSub and iroh-gossip, then audit audience, retention and greeting costs.
 6. **Distributed services.** Verify [bounded level pages](PROGRESS.md#recent-samples-and-bounded-level-pages) across updated Devices.
-   Work shared among Devices uses [cheap Sessions](#cheap-sessions-design-not-started).
+   Work shared among Devices uses [cheap Sessions](#cheap-sessions-manager-built).
    Report collection has a
    [single-collector sample](REPORTING.md) on the existing Watch.
    [500 silent Devices](PROGRESS.md#500-silent-devices-on-loopback-2026-12-31)
@@ -248,7 +248,7 @@ Session IDs, rights, return behaviour, CLI contracts and native media paths.
    same worker code regardless of placement.
 
 4. **Improve neighbour and route selection.** Use bounded exploration and accumulated path measurements beyond one hop. Prefer stable improvements and independent backup paths. Preserve outside contacts for partition recovery. Use HyParView and Plumtree as references. Move generic signing, publication and repair behind Swarm while leaving audio topic meanings with BEAM Audio. Migrate one gossip operation and one stream provider search independently. Compare with current first-available selection under the same conditions.
-5. **Prove shared work.** Do it through [cheap Sessions](#cheap-sessions-design-not-started),
+5. **Prove shared work.** Do it through [cheap Sessions](#cheap-sessions-manager-built),
    not group algebra. Run the silent cinema case with a missing speaker,
    duplicated replies and a changing route, and support mixed versions
    explicitly. Only then extend calibration planning and execution.
@@ -368,7 +368,7 @@ Owner's definitions, 2027-01-02:
 - **Region:** a named closed surface in 3D. Geometry only: no members, no sync.
 - **Selection:** speakers and microphones, each a Device and a channel, picked
   by region or property. Parts have positions; a Device only manages them.
-- Devices that work together do so in a [Session](#cheap-sessions-design-not-started).
+- Devices that work together do so in a [Session](#cheap-sessions-manager-built).
 
 Every position is an estimate: value, source (hand or calibration), grade
 (good, rough, doubtful) and time. Locked only means calibration leaves it. A
@@ -400,7 +400,7 @@ Steps:
    the Speaker layout.
 4. A command addressed to a region, with each Device's usual permission.
 
-## Cheap Sessions (design, not started)
+## Cheap Sessions (manager built)
 
 **Principle (owner, 2027-01-02): setting up a swarm (Session) should be as cheap
 and easy as spawning an Erlang process.** Work shared among Devices gets a
@@ -476,8 +476,10 @@ collector for comparison; it has coped in the tests so far.
 2. **Make it cheap** where the measurement says: join over the parent Session's
    links without Reception, one link serving several Sessions, a low neighbour
    target, no audio processes, no saved state. Aim: formed in under a second.
-3. **Session manager:** create, invite, count, renew, close and forget. Decide
-   who accepts invitations without asking.
+3. **Session manager** (built, `swarm_jobs`): create, invite, lease, end and
+   forget. A Device accepts from a `grant` holder. Joining still goes through
+   Reception. Open: replacing invitees who never come, and stopping an app from
+   starting audio workers for a job.
 4. **Graph collection** as the first job.
 5. **Calibration results** through a job Session. The round still plays on the
    parent Session's clock, which its positions and offsets belong to.

@@ -54,4 +54,5 @@ tree(Groups) ->
          [#{id => swarm_join_history,start => {swarm_join_history,start_link,[]}},
           #{id => swarm_collection_limits,start => {swarm_collection_limits,start_link,[]}},
           #{id => swarm_sessions_sup,start => {swarm_sessions_sup,start_link,[swarm_settings:component(command_api)]},
-            type => supervisor,shutdown => infinity}]}}.
+            type => supervisor,shutdown => infinity},
+          #{id => swarm_jobs,start => {swarm_jobs,start_link,[]}}]}}.

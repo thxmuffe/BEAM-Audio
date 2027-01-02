@@ -42,7 +42,7 @@
                            {swarm_gossip, none, [swarm_requests]},
                            {swarm_chat_lane, none, [swarm_chat]},
                            %% What everyone follows: Session name, rights, Response time, volume, silence.
-                           {swarm_session_lane, none, [swarm_session_records,ba_session_policy,swarm_privileges,ba_response_time,ba_delay_watch,ba_session_volume,ba_calibration_records,swarm_config_request,ba_audio_observer,swarm_remote_control]},
+                           {swarm_session_lane, none, [swarm_session_records,ba_session_policy,swarm_privileges,ba_response_time,ba_delay_watch,ba_session_volume,ba_calibration_records,swarm_config_request,ba_audio_observer,swarm_remote_control,swarm_jobs]},
                            {ba_stream_lane, ba_stream_host, [ba_stream_gossip,ba_rating,ba_stream_bridge]},
                            {swarm_graph_lane, none, [swarm_graph_gossip]},
                            {ba_playback_lane, none, [ba_playback_control]}]},

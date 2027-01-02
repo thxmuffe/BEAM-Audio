@@ -782,6 +782,21 @@ beamaudio set device --disable speaker --group remote
 The sender needs the right to give rights in that Session. Each Device must have
 [accepted remote control](../../../docs/PROGRESS.md) when it joined it.
 
+## Job Sessions
+
+A Device with `grant` can make a temporary Session for work shared among a few
+Devices of the one it is in ([plan](../../../docs/PLAN.md#cheap-sessions-manager-built)):
+
+```sh
+printf '{"method":"start_job","workers":6}' | beamaudio call device --devicename A
+printf '{"method":"jobs"}' | beamaudio call device --devicename A
+printf '{"method":"end_job","job":"ID"}' | beamaudio call device --devicename A
+```
+
+It invites up to 16 Devices it is linked to or knows a way to; each joins in an
+extra tab if the inviter holds `grant`. Members leave and forget the job when it
+ends, or 30 s after the asker stops renewing it. No work runs in a job yet.
+
 ## Stop Session audio
 
 With the on_air privilege, run

@@ -48,6 +48,10 @@ commands() -> [
          {<<"value">>,<<"string">>,required,<<"view: home, chat, contacts, share or settings; ai_provider: chatgpt, ollama, openrouter or claude.">>}]},
     %% ---- Sessions
     {rename_session,window,action,<<"Rename the Session (needs the right to).">>,[{<<"name">>,<<"string">>,required,<<"New name.">>}]},
+    {start_job,window,action,<<"Create a temporary job Session and invite a few Devices of this Session.">>,
+        [{<<"workers">>,<<"integer">>,required,<<"How many to invite, 1 to 16.">>}]},
+    {end_job,window,action,<<"End a job this Device started.">>,[{<<"job">>,<<"string">>,required,<<"Its ID.">>}]},
+    {jobs,window,read,<<"The job Sessions this Device is in.">>,[]},
     {invitation,window,read,<<"The Session's invitation link: anyone who has it can join.">>,[]},
     {join_session,window,action,<<"Join a Session with an invitation link.">>,
         [{<<"invitation">>,<<"string">>,required,<<"The link.">>},
@@ -177,6 +181,9 @@ command(join_session,#{<<"invitation">> := Link}=R) ->
         ok -> swarm_saved_sessions:link(Link),ok;
         Other -> Other
     end;
+command(start_job,#{<<"workers">> := Workers}) -> swarm_jobs:start(Workers);
+command(end_job,#{<<"job">> := Job}) -> swarm_jobs:stop(Job);
+command(jobs,_) -> swarm_jobs:list();
 command(leave_session,_) -> swarm_join:leave();
 %% Groups (AVOIN plan, 2026-12-31): a local name for one Session's link, so a
 %% later command can name the Session instead of repeating its invitation.
