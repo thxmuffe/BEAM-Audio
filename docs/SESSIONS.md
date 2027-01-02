@@ -79,14 +79,21 @@ A job also declares **who may join**: what a Device must be able to do and
 currently allow. Graph collection asks for nothing beyond processing.
 Calibration names a selector, `audio-region`.
 
-### Calibration in a job (not built)
+### Calibration in a job (a trial beside the button)
 
-1. The user presses Calibrate, and their Device starts a calibration job.
-2. The Devices of the audio-region are invited; taking part is mandatory.
-3. The sequence runs, and results are analysed as they arrive.
-4. Each Device gets its result out to the parent Session and decides whether to
-   apply it. This comes first, since ending the job deletes everything in it.
-5. The job ends.
+1. The user asks for it (a product's trial command), and their Device
+   starts a calibration job. Any Device may: each invited one joins only if its
+   calibration permission allows.
+2. The members run the ordinary calibration round. Each plays, records and keeps
+   time in the Session it is in; only what members tell each other goes through
+   the job, whose ID is the round's.
+3. Neighbours outside the job are told in the Session how long to be silent.
+4. Each Device keeps and applies its own result. Positions and loudness are
+   shared in the Session as after any round, so ending the job loses nothing.
+5. The job ends two minutes after the round starts.
+
+Not yet: inviting by audio-region (whoever is reachable is asked, at most seven),
+replacing or reporting members who do not come, solfeggio, and the button.
 
 Today Calibrate does all of this inside the Session.
 
