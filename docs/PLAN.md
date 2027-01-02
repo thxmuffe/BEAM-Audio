@@ -379,25 +379,60 @@ roster or a centrally assigned list of peers.
 5. Explore sampled graph nodes and edges. Consider a separate BitTorrent-style
    snapshot of short-lived, immutable pieces only if summaries prove insufficient.
 
-## Regions (design, not started)
+## Regions and groups (design, not started)
 
-A region is the Devices that hear each other (owner, 2027-01-02). It acts as
-one: any member can take a request for it, for its own Devices, the Session or
-another region. Slow members catch up later.
+Owner's definitions, 2027-01-02:
 
-- Bounded, perhaps 32 Devices. A Session has many; no Device needs them all.
-- Every member holds a full copy of the region's facts, such as positions,
-  offsets, calibration results and plans, not audio. Each Device writes only its
-  own entries; members exchange what is newer.
-- Reading: any member answers from its copy. Doing something that must happen
-  once: the request's ID picks the member, and the next takes over if it fails.
-- Copies can briefly differ and a split region can act twice. No consensus
-  until something requires it.
-- A region has no rights of its own: a Device changes only as it allows.
+- **Region:** a named closed surface in 3D. Geometry only: no members, no sync.
+- **Group:** Devices that guard a shared object ("treasure and guards").
+- **Selection:** speakers and microphones, each a Device and a channel, picked
+  by region, group or property. Parts have positions; a Device only manages them.
 
-Open: how hearing is established and kept current without playing sounds
-often, what joins two regions that hear each other partly, and the first use
-(speaker places and calibration results are the candidates).
+Every position is an estimate: value, source (hand or calibration), grade
+(good, rough, doubtful) and time. Locked only means calibration leaves it. A
+frame is anchored to latitude, longitude and true north, set once and
+changeable. The listening position follows the speakers, 1 m high, facing
+south by default. A big jump from a good position is an error.
+
+### Problems found, and the simple answer
+
+- No Device knows every speaker, so an asker cannot list a region. A command
+  names the region and travels; each Device tests its own parts.
+- One Session can span many places. A frame belongs to a place, not the Session.
+  Two frames merge only when a calibration hears both.
+- Gossiped latitude and longitude tell the whole Session where someone lives.
+  Positions travel as metres in a frame; its anchor only if the user sets it.
+- Calibration gives a shape, free to shift, turn and mirror. Fit each result to
+  the earlier good and locked positions: three not in a line settle it. Members
+  fit from the same shared data, and each writes only its own parts.
+- A part near an edge would flicker in and out. It leaves only when outside by
+  more than its uncertainty. An unlocated part is in no region.
+- A carried phone leaves a stale position: age lowers the grade.
+- A region ignores walls. Who hears whom is a group, not a region.
+
+### Use what the swarm has
+
+| Need | Existing mechanism |
+|---|---|
+| Treasure synced among guards | [Group delivery](SWARM.md#group-delivery): members pass records on and repair by fingerprint; a late or restarted member catches up |
+| A job that lives as long as its asker | A Watch: renewed lease, answers folded on the way back |
+| A region's definition | A Session setting record, newest wins, saved by every Device |
+| Selecting by region | One pure function over positions; `area` in the [target interface](SWARM.md#one-addressing-model) |
+
+So no group manager, membership protocol, task claims or failover. Add them
+when a use fails without them: a round has a starter and can be run again.
+
+Limits of group delivery to settle before a group outlives a round: members
+must be connected through each other, large groups converge slowly, and if
+every member restarts only each one's own records return.
+
+### Steps
+
+1. Positions carry frame, source, grade and time.
+2. A new calibration keeps the frame: fit to good and locked positions.
+3. Regions (a floor outline with bottom and top) and selection; draw them in
+   the Speaker layout.
+4. A command addressed to a region, with each Device's usual permission.
 
 ## Before the next scale test
 
