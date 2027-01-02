@@ -68,6 +68,13 @@ under `job` in the `runtime_children` application setting; graph collection is
 always there. Starting a job still offers no way to add a product's conditions on
 who is invited.
 
+Starting a job and being invited need the right to give rights (`grant`), unless
+the product opens the task: it names it in the `job_tasks` setting,
+`Task => Module`, and each Device then joins only if `Module:admit(Task, Asker)`
+says so, and takes no other task there. Calibration is to be such a task, so that
+any Device can start it and each decides by its calibration permission, as today
+(owner, 2027-01-02).
+
 A member accepts or reports that it cannot. One that cannot, or stops
 performing, is removed and replaced where taking part is voluntary. Where it is
 mandatory there is no substitute, so the job reports who is missing and what

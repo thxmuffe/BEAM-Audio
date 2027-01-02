@@ -41,7 +41,7 @@ start(Workers) -> start(Workers,none).
 start(Workers,Objective) when is_integer(Workers),Workers>0,Workers=<?MAX_WORKERS ->
     case swarm_membership:status() of
         #{state := authorized,id := Self,grant_holders := Holders} ->
-            case lists:member(Self,Holders) of
+            case is_open(Objective) orelse lists:member(Self,Holders) of
                 true -> create(Self,Workers,Objective,candidates(Self));
                 false -> {error,<<"Only a Device that can give rights here may start a job.">>}
             end;
@@ -94,10 +94,25 @@ create(Self,Workers,Objective,Candidates) ->
 candidates(Self) ->
     Known=lists:usort(swarm_direct_path:connected()++swarm_gossip_heard:indirect(2*?MAX_WORKERS))--[Self],
     [D || {_,D} <- lists:sort([{rand:uniform(),D} || D <- Known])].
-%% Only the Device named is told.
-invite(Job,#{parent := Parent,link := Link,members := Members},Devices) ->
+%% A product may open a task to Devices without the right to give rights: each
+%% member then decides by its own rule, Module:admit(Task, Asker), such as what it
+%% currently permits. A product names its tasks in the application setting
+%% job_tasks, Task => Module; it holds for every Device in the VM.
+tasks() -> application:get_env(ba_device,job_tasks,#{}).
+is_open(#{<<"task">> := Task}) -> is_map_key(Task,tasks());
+is_open(_) -> false.
+admits(#{<<"task">> := Task},Author) ->
+    case tasks() of
+        #{Task := Module} -> Module:admit(Task,Author);
+        _ -> false
+    end;
+admits(_,Author) -> from_holder(Author).
+%% Only the Device named is told, and of an open task which one it is.
+invite(Job,#{parent := Parent,link := Link,members := Members}=Held,Devices) ->
     swarm_scope:run(Parent,fun() ->
-        [swarm_gossip:observe(Device,<<"job_invite">>,#{<<"link">> => Link,<<"members">> => Members}) || Device <- Devices] end),
+        Task=case Held of #{task := T} -> #{<<"task">> => T};_ -> #{} end,
+        Open=case is_open(Task) of true -> Task;false -> #{} end,
+        [swarm_gossip:observe(Device,<<"job_invite">>,Open#{<<"link">> => Link,<<"members">> => Members}) || Device <- Devices] end),
     Job.
 
 ask(Command) -> swarm_tabs:request(Command).
@@ -106,8 +121,12 @@ ask(Command) -> swarm_tabs:request(Command).
 %% All straight to one Device of the parent Session, and kept by nobody.
 gossip_topic(<<"job_invite">>) ->
     {job_invite,addressed,?INVITE_MS,fun(#{<<"link">> := L,<<"members">> := M}=V)
-        when map_size(V)=:=2,is_binary(L),byte_size(L)=<2048,is_list(M),length(M)=<?MAX_WORKERS+1 ->
-        true=lists:all(fun(D) -> swarm_hex:valid(D,64) end,M),ok end};
+        when is_binary(L),byte_size(L)=<2048,is_list(M),length(M)=<?MAX_WORKERS+1 ->
+        true=lists:all(fun(D) -> swarm_hex:valid(D,64) end,M),
+        case maps:without([<<"link">>,<<"members">>],V) of
+            Rest when map_size(Rest)=:=0 -> ok;
+            #{<<"task">> := T}=Rest when map_size(Rest)=:=1,is_binary(T),byte_size(T)=<32 -> ok
+        end end};
 gossip_topic(<<"job_accept">>) ->
     {job_accept,addressed,?INVITE_MS,fun(#{<<"job">> := J}=V) when map_size(V)=:=1 -> true=swarm_hex:valid(J,32),ok end};
 gossip_topic(<<"job_setup">>) ->
@@ -122,14 +141,16 @@ gossip_topic(<<"job_lease">>) ->
     {job_lease,promise,?LEASE_MS,fun(#{<<"beat">> := N,<<"end">> := E}=V) when map_size(V)=:=2,is_integer(N),is_boolean(E) -> ok end};
 gossip_topic(_) -> undefined.
 
-%% An invitation and a lease only from a Device that can give rights where they
-%% arrive: the authority a Watch already asks for. A setup only from a Device
-%% that holds the job's link.
-gossip_event({delivered,#{author := Author,topic := <<"job_invite">>,value := #{<<"link">> := Link,<<"members">> := Members}}}) ->
-    case from_holder(Author) andalso not swarm_load:busy() of
-        true -> Parent=swarm_scope:current(),
-                _=swarm_scope:spawn(fun() -> join(Parent,Author,Members,Link) end),ok;
-        false -> ok
+%% An invitation only from a Device that can give rights where it arrives (the
+%% authority a Watch already asks for), or to a task this Device admits by its own
+%% rule. A lease only from a holder in the job, where its asker is one. A setup
+%% only from a Device that holds the job's link.
+gossip_event({delivered,#{author := Author,topic := <<"job_invite">>,value := #{<<"link">> := Link,<<"members">> := Members}=V}}) ->
+    case swarm_load:busy() of
+        false -> Parent=swarm_scope:current(),
+                 _=swarm_scope:spawn(fun() ->
+                     admits(V,Author) andalso join(Parent,Author,Members,Link,maps:with([<<"task">>],V)) end),ok;
+        true -> ok
     end;
 gossip_event({delivered,#{author := Author,topic := <<"job_accept">>,value := #{<<"job">> := Job}}}) ->
     gen_server:cast(ref(),{accepted,Job,Author});
@@ -194,7 +215,7 @@ of_job(What,Job) ->
         _ -> gen_server:call(ref(),{What,Job})
     end.
 %% Only a system link that ends within the longest life is a job's.
-join(Parent,Asker,Members,Link) ->
+join(Parent,Asker,Members,Link,Admitted) ->
     {_,#{<<"session">> := Job,<<"expires">> := Expires}}=swarm_invitation:parse_invitation(Link),
     true=Expires=<erlang:system_time(second)+?MAX_LIFE_S+?SKEW_S,
     %% Said also for an invitation heard again: the first answer may be lost.
@@ -203,8 +224,9 @@ join(Parent,Asker,Members,Link) ->
         true -> ok;
         false ->
             %% Held before joining, so a job that never answers still lapses.
-            ok=gen_server:call(ref(),{hold,Job,#{role => worker,parent => Parent,asker => Asker,members => lists:usort([Asker|Members]),
-                                                  link => Link,expires => Expires}}),
+            Only=case Admitted of #{<<"task">> := T} -> #{only => T};_ -> #{} end,
+            ok=gen_server:call(ref(),{hold,Job,Only#{role => worker,parent => Parent,asker => Asker,
+                                                      members => lists:usort([Asker|Members]),link => Link,expires => Expires}}),
             enter(Link)
     end.
 enter(Link) ->
@@ -286,7 +308,8 @@ handle_cast({setup,Job,Setup,Tries},Jobs) -> {noreply,hand_over(Job,Setup,Tries,
 %% A member says it is here as soon as it knows what for.
 handle_cast({objective,Job,Asker,#{<<"task">> := Task,<<"settings">> := Settings}},Jobs) ->
     case Jobs of
-        #{Job := #{role := worker,asker := Asker}=Held} ->
+        %% Admitted to one task, it takes no other.
+        #{Job := #{role := worker,asker := Asker}=Held} when map_get(only,Held)=:=Task; not is_map_key(only,Held) ->
             present(Job,0),
             {noreply,Jobs#{Job := seen(Asker,Held#{task => Task,settings => Settings})}};
         _ -> {noreply,Jobs}
@@ -360,6 +383,6 @@ close(Job,#{timer := Timer},Jobs) ->
     _=swarm_scope:spawn(fun() -> ask(#{<<"method">> => <<"close_session">>,<<"session">> => Job}) end),
     save(maps:remove(Job,Jobs)).
 save(Jobs) ->
-    ok=swarm_settings:put(jobs,maps:filtermap(fun(_,#{role := worker}=Held) -> {true,maps:with([link,expires,parent,members,asker],Held)};
+    ok=swarm_settings:put(jobs,maps:filtermap(fun(_,#{role := worker}=Held) -> {true,maps:with([link,expires,parent,members,asker,only],Held)};
                                                  (_,_) -> false end,Jobs)),
     Jobs.

@@ -3,15 +3,32 @@
 Silent Devices in one VM with a local Reception. Run after rebar3 compile.
 """
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Apps/control"))
 from cli_session import cli_session
 
+# What a product sets: task "open" is admitted by every member, "closed" by none.
+TASK = b"""-module(opentask).
+-export([admit/2]).
+admit(Task,_Asker) -> Task=:=<<"open">>.
+"""
+
+
+def product():
+    """Erlang flags that give every Device's VM that setting."""
+    root = Path(tempfile.mkdtemp(prefix="ba-opentask-"))
+    (root / "opentask.erl").write_bytes(TASK)
+    subprocess.run(["erlc", "-o", str(root), str(root / "opentask.erl")], check=True)
+    (root / "tasks.config").write_text('[{ba_device,[{job_tasks,#{<<"open">> => opentask,<<"closed">> => opentask}}]}].')
+    return f"-pa {root} -config {root / 'tasks'}"
+
 
 def main():
-    with cli_session("jobs", beamvm="shared") as cli:
+    with cli_session("jobs", beamvm="shared", ERL_FLAGS=product()) as cli:
         names = ["asker", "a", "b", "c", "d"]
         cli.create(names[0])
         for name in names[1:]:
@@ -21,6 +38,7 @@ def main():
                  lambda: cli.api("asker", "snapshot")["connected_neighbours"], lambda n: len(n) == 4)
         refused = cli.api("a", "start_job", workers=2)
         assert refused["error"], "a Device without grant started a job"
+        assert cli.api("a", "start_job", workers=2, task="graph")["error"], "graph collection is not open"
 
         def jobs(name):
             return cli.call(name, "jobs")
@@ -83,6 +101,21 @@ def main():
         gone(workers, 15)
         cli.wait("the asker kept the job", 10, lambda: (jobs("asker"), tabs("asker")), lambda s: s == ([], 1))
         cli.wait("files were left", 15, lambda: folders(started["job"]), lambda f: f == [])
+
+        # An open task needs no grant; each member decides for itself.
+        closed = cli.call("a", "start_job", workers=3, task="closed")
+        time.sleep(8)
+        assert cli.call("a", "jobs")[0]["members"] == 1 and all(jobs(n) == [] for n in names if n != "a"), "joined a refused task"
+        cli.call("a", "end_job", job=closed["job"])
+        opened = cli.call("a", "start_job", workers=3, task="open")
+        cli.wait("an open task was never joined", 30, lambda: cli.call("a", "jobs"),
+                 lambda j: len(j) == 1 and j[0]["members"] == 4 and j[0]["linked"] == 3)
+        # Its lease holds too, and ending it is the same.
+        time.sleep(35)
+        assert cli.call("a", "jobs")[0]["members"] == 4, "the open job lapsed"
+        cli.call("a", "end_job", job=opened["job"])
+        cli.wait("the open job stayed", 15, lambda: [jobs(n) for n in names], lambda s: all(j == [] for j in s))
+        print("open task joined without grant")
 
         second = cli.call("asker", "start_job", workers=3)
         workers = formed(second)
