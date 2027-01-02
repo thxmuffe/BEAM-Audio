@@ -1,7 +1,8 @@
-%% Says once that this Device now runs a new build: a Chat line, and two soft
-%% notes if its speaker is playing, so that someone in the room hears which
-%% Devices have updated. The build last announced is in the Device's settings
-%% (announced_build); a Device without one announces its build too.
+%% Says which build this Device runs: a Chat line at every start, and the first
+%% time it runs a new build also two soft notes, if its speaker is playing, so
+%% that someone in the room hears which Devices have updated. The line is local
+%% and gone when the app closes, hence every start. The build last announced is
+%% in the Device's settings (announced_build).
 -module(ba_update_notice).
 -behaviour(gen_server).
 -export([start_link/0]).
@@ -19,22 +20,23 @@
 
 start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 init([]) ->
-    case news(swarm_settings:app(build,"development"),swarm_settings:get(announced_build,none)) of
-        {announce,Build} -> erlang:send_after(?LOOK_MS,self(),{look,1}),{ok,Build};
-        nothing -> ignore
+    case swarm_settings:app(build,"development") of
+        "development" -> ignore;
+        Build -> erlang:send_after(?LOOK_MS,self(),{look,1}),{ok,Build}
     end.
-news("development",_) -> nothing;
-news(Build,Build) -> nothing;
-news(Build,_) -> {announce,Build}.
+%% updated: a build this Device has not announced; running: one it has.
+news(Build,Build) -> running;
+news(_,_) -> updated.
 
 handle_call(_,_,Build) -> {reply,{error,unsupported},Build}.
 handle_cast(_,Build) -> {noreply,Build}.
 handle_info({look,N},Build) ->
+    News=news(Build,swarm_settings:get(announced_build,none)),
     Playing=swarm_published_state:get(ba_audio_handler_state,[audio,speaker,state],none)=:=running,
     case swarm_membership:published_status() of
-        #{state := authorized,id := Self} when Playing; N>=?LOOKS ->
-            %% Another Session of this Device may have said it meanwhile.
-            [announce(Self,Build,Playing) || swarm_settings:get(announced_build,none)=/=Build],
+        %% Only the notes wait for the speaker.
+        #{state := authorized,id := Self} when News=:=running; Playing; N>=?LOOKS ->
+            announce(Self,Build,News,Playing),
             {stop,normal,Build};
         _ ->
             erlang:send_after(?LOOK_MS,self(),{look,N+1}),
@@ -42,10 +44,12 @@ handle_info({look,N},Build) ->
     end;
 handle_info(_,Build) -> {noreply,Build}.
 
-announce(Self,Build,Playing) ->
-    ok=swarm_settings:put(announced_build,Build),
-    swarm_chat:notice(update,Self,unicode:characters_to_binary(["is running a new version: ",Build,"."]),info),
+announce(Self,Build,News,Playing) ->
+    Says=case News of updated -> "was updated to version ";running -> "is running version " end,
+    swarm_chat:notice(update,Self,unicode:characters_to_binary([Says,Build,"."]),info),
     maybe
+        updated ?= News,
+        ok=swarm_settings:put(announced_build,Build),
         true ?= Playing,
         Engine=swarm_scope:whereis(ba_audio_engine),
         true ?= is_pid(Engine),
