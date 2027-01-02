@@ -426,6 +426,25 @@ A **job Session**:
 
 The asker is a member and reads its own copy, so it needs no read port.
 
+### Light join and clean end (agreed 2027-01-02, not built)
+
+- Available and working Devices join; a struggling one stays silent, and the
+  asker invites another after about a second.
+- A job has only its raw ID, never a name, and an ID is never reused.
+- The invitation goes to the chosen Devices only, not through the whole parent
+  Session, and connections are made through the parent, without Reception.
+- A job Session is bare: links, gossip and a work supervisor. No audio or chat.
+- The work is one record a joiner receives first. Each worker picks its share
+  from its ID. Work items name task types the Device already has, never code.
+- One supervisor and one temporary folder per job hold everything it makes.
+  Ending the job removes both, and at start a Device deletes the folder of any
+  job that is over.
+- Measure messages and time per join before and after each change.
+
+Known gaps in the built manager: it names every job "Job"; invitations are
+gossiped Session-wide; load is not checked; only some of a job's files are
+deleted, and none for a job that expired while the Device was off.
+
 ### Joining a job Session (owner, 2027-01-02)
 
 A Device joins by contacting a Device already in it, not Reception. The
