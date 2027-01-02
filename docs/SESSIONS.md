@@ -41,9 +41,9 @@ What task code may do, and nothing else:
 
 | Step | Meaning | Today |
 | --- | --- | --- |
-| `start(task, settings, members)` | Make the swarm, invite, state the objective | `start_job`, without task or settings |
-| `objective()` | What to do. A joiner receives it first | not built |
-| `share()` | My part. No member list and no assigning | not built |
+| `start(task, settings, members)` | Make the swarm, invite, state the objective | `start_job` with `task` and `settings` |
+| `objective()` | What to do. A joiner receives it first | said in the job; `jobs` shows its task |
+| `share()` | My part. No member list and no assigning | `swarm_jobs:share/3`; nothing uses it yet |
 | `publish(name, value)` | Say a result to the job | gossip records |
 | `watch(name)` | Hear results as they arrive | gossip records |
 | `open(recording)`, `read` | The same reader for a local or a remote file | not built |

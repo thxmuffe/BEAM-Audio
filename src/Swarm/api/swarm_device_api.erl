@@ -49,7 +49,9 @@ commands() -> [
     %% ---- Sessions
     {rename_session,window,action,<<"Rename the Session (needs the right to).">>,[{<<"name">>,<<"string">>,required,<<"New name.">>}]},
     {start_job,window,action,<<"Create a temporary job Session and invite a few Devices of this Session.">>,
-        [{<<"workers">>,<<"integer">>,required,<<"How many to invite, 1 to 16.">>}]},
+        [{<<"workers">>,<<"integer">>,required,<<"How many to invite, 1 to 16.">>},
+         {<<"task">>,<<"string">>,optional,<<"What the members are to do, named in their software.">>},
+         {<<"settings">>,<<"object">>,optional,<<"The task's settings.">>}]},
     {end_job,window,action,<<"End a job this Device started.">>,[{<<"job">>,<<"string">>,required,<<"Its ID.">>}]},
     {jobs,window,read,<<"The job Sessions this Device is in.">>,[]},
     {invitation,window,read,<<"The Session's invitation link: anyone who has it can join.">>,[]},
@@ -181,6 +183,8 @@ command(join_session,#{<<"invitation">> := Link}=R) ->
         ok -> swarm_saved_sessions:link(Link),ok;
         Other -> Other
     end;
+command(start_job,#{<<"workers">> := Workers,<<"task">> := Task}=R) when is_binary(Task),byte_size(Task)=<32 ->
+    swarm_jobs:start(Workers,#{<<"task">> => Task,<<"settings">> => maps:get(<<"settings">>,R,#{})});
 command(start_job,#{<<"workers">> := Workers}) -> swarm_jobs:start(Workers);
 command(end_job,#{<<"job">> := Job}) -> swarm_jobs:stop(Job);
 command(jobs,_) -> swarm_jobs:list();

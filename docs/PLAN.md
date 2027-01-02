@@ -467,6 +467,12 @@ slower. Still to do: the job keeps a Reception connection of its own;
 the load check is untested; a member contacts all the others at once, and
 contacting only the asker never linked them all.
 
+Built next: the asker says the objective (task and settings) in the job, each
+member says it is there, and `swarm_jobs:share/3` gives each member its Devices by
+hashing. No task does any work yet. On real Devices (ThinkPad, two iPhones, Mac):
+one job had three of four linked after 19 s, the next all four, the last after
+19.5 s, so joining is far slower there than on one machine, cause unknown.
+
 ### Joining a job Session (owner, 2027-01-02)
 
 A Device joins by contacting a Device already in it, not Reception. The

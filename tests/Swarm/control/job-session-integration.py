@@ -55,9 +55,12 @@ def main():
                 assert len(cli.api(name, "snapshot")["connected_neighbours"]) == 4, name + " lost the parent Session"
                 assert len(cli.api(name, "snapshot")["contacts"]["sessions"]) == 1, name + " saved the job"
 
-        started = cli.call("asker", "start_job", workers=3)
+        started = cli.call("asker", "start_job", workers=3, task="graph", settings={"interval_ms": 5000})
         assert len(started["invited"]) == 3
         workers = formed(started)
+        # A member learns what for from the job itself, and who else is in it.
+        cli.wait("the objective or the members never arrived", 30, lambda: [jobs(n)[0] for n in workers + ["asker"]],
+                 lambda seen: all(j["task"] == "graph" and j["members"] == 4 for j in seen))
         # A system link is not for people: an uninvited Device cannot paste it.
         [outsider]=[n for n in names[1:] if n not in workers]
         link=cli.api("asker", "invitation", session=started["job"])["result"]

@@ -11,7 +11,7 @@
 -module(swarm_jobs).
 -behaviour(gen_server).
 -behaviour(swarm_gossip_owners).
--export([start_link/0,start/1,stop/1,list/0,held/1,setup/3,contacts/0,gossip_topic/1,gossip_event/1]).
+-export([start_link/0,start/1,start/2,share/3,stop/1,list/0,held/1,setup/3,contacts/0,gossip_topic/1,gossip_event/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 -define(INVITE_MS,30000).
@@ -35,28 +35,38 @@ start_link() -> swarm_device_scope:start_link(?MODULE).
 %% In the parent Session: create a job and invite up to Workers Devices, taken
 %% from those this Device is linked to or knows a way to. No list of the
 %% Session is needed, and who joins is their choice.
-start(Workers) when is_integer(Workers),Workers>0,Workers=<?MAX_WORKERS ->
+start(Workers) -> start(Workers,none).
+%% The objective is what the members are to do: #{task, settings}. It is said in
+%% the job, so a member has it as soon as it joins and asks nobody.
+start(Workers,Objective) when is_integer(Workers),Workers>0,Workers=<?MAX_WORKERS ->
     case swarm_membership:status() of
         #{state := authorized,id := Self,grant_holders := Holders} ->
             case lists:member(Self,Holders) of
-                true -> create(Self,Workers,candidates(Self));
+                true -> create(Self,Workers,Objective,candidates(Self));
                 false -> {error,<<"Only a Device that can give rights here may start a job.">>}
             end;
         _ -> {error,<<"Join a Session first.">>}
     end;
-start(_) -> {error,<<"A job has 1 to 16 workers.">>}.
+start(_,_) -> {error,<<"A job has 1 to 16 workers.">>}.
 stop(Job) -> gen_server:call(ref(),{stop,Job}).
 held(Job) -> gen_server:call(ref(),{held,Job}).
 %% This Device's jobs: its role in each, and how many of a job's Devices it is
 %% linked to.
 list() ->
-    {ok,[#{job => Job,role => Role,
+    {ok,[#{job => Job,role => Role,task => Task,members => Members,
            linked => length(swarm_scope:run(Job,fun swarm_direct_path:connected/0))}
-         || {Job,Role} <- gen_server:call(ref(),list)]}.
+         || {Job,Role,Task,Members} <- gen_server:call(ref(),list)]}.
+
+%% The Devices that fall to Member, at most Max of them. Nobody divides or
+%% agrees: each Device goes to the member with the highest hash of the pair, so a
+%% member joining or leaving moves only its own share.
+share(Member,Members,{Devices,Max}) ->
+    All=lists:usort([Member|Members]),
+    lists:sublist([D || D <- Devices,element(2,lists:max([{erlang:phash2({M,D},1 bsl 32),M} || M <- All]))=:=Member],Max).
 ref() -> swarm_device_scope:ref(?MODULE).
 
-create(_,_,[]) -> {error,<<"There is no other Device to invite.">>};
-create(Self,Workers,Candidates) ->
+create(_,_,_,[]) -> {error,<<"There is no other Device to invite.">>};
+create(Self,Workers,Objective,Candidates) ->
     {Invitees,Spare}=lists:split(min(Workers,length(Candidates)),Candidates),
     Parent=swarm_scope:current(),
     {ok,Own}=swarm_membership:invite(null),
@@ -72,7 +82,8 @@ create(Self,Workers,Candidates) ->
                <<"nonce">> => Nonce,<<"seed">> => Seed,<<"expires">> => Expires}) of
         #{<<"error">> := null,session_id := Job} ->
             #{<<"result">> := Link}=ask(#{<<"method">> => <<"invitation">>,<<"session">> => Job}),
-            ok=gen_server:call(ref(),{ready,Job,Link}),
+            [swarm_scope:run(Job,fun() -> swarm_gossip:promise(<<"job_objective">>,Objective) end) || Objective=/=none],
+            ok=gen_server:call(ref(),{ready,Job,Link,Objective}),
             {ok,#{job => Job,invited => Invitees}};
         _ -> gen_server:call(ref(),{drop,Job}),ask(#{<<"method">> => <<"close_session">>,<<"session">> => Tab}),
              {error,<<"Could not create the job.">>}
@@ -99,6 +110,11 @@ gossip_topic(<<"job_accept">>) ->
 gossip_topic(<<"job_setup">>) ->
     {job_setup,addressed,?INVITE_MS,fun(#{<<"job">> := J,<<"search">> := Q,<<"setup">> := P,<<"proof">> := M}=V)
         when map_size(V)=:=4,is_binary(Q),byte_size(Q)=<32,is_map(P) -> true=swarm_hex:valid(J,32),true=swarm_hex:valid(M,64),ok end};
+gossip_topic(<<"job_objective">>) ->
+    {job_objective,promise,?MAX_LIFE_S*1000,fun(#{<<"task">> := T,<<"settings">> := S}=V)
+        when map_size(V)=:=2,is_binary(T),byte_size(T)=<32,is_map(S) -> ok end};
+gossip_topic(<<"job_member">>) ->
+    {job_member,promise,?LEASE_MS,fun(#{<<"beat">> := N}=V) when map_size(V)=:=1,is_integer(N) -> ok end};
 gossip_topic(<<"job_lease">>) ->
     {job_lease,promise,?LEASE_MS,fun(#{<<"beat">> := N,<<"end">> := E}=V) when map_size(V)=:=2,is_integer(N),is_boolean(E) -> ok end};
 gossip_topic(_) -> undefined.
@@ -117,6 +133,14 @@ gossip_event({delivered,#{author := Author,topic := <<"job_accept">>,value := #{
 gossip_event({delivered,#{author := Author,topic := <<"job_setup">>,
                           value := #{<<"job">> := Job,<<"search">> := Search,<<"setup">> := Setup,<<"proof">> := Proof}}}) ->
     gen_server:cast(ref(),{setup,Job,{Author,Search,Setup,Proof},?SETUP_TRIES});
+gossip_event({delivered,#{author := Author,topic := <<"job_objective">>,value := Objective}}) ->
+    case from_holder(Author) of
+        true -> gen_server:cast(ref(),{objective,swarm_scope:current(),Author,Objective});
+        false -> ok
+    end;
+%% Only a member can say this: it takes the job's link to speak here.
+gossip_event({delivered,#{author := Author,topic := <<"job_member">>}}) ->
+    gen_server:cast(ref(),{member,swarm_scope:current(),Author});
 gossip_event({delivered,#{author := Author,topic := <<"job_lease">>,value := #{<<"end">> := End}}}) ->
     case from_holder(Author) of
         true -> gen_server:cast(ref(),{lease,swarm_scope:current(),End});
@@ -205,8 +229,9 @@ init(Device) ->
 handle_call({hold,Job,Held},_,Jobs) ->
     {reply,ok,save(Jobs#{Job => arm(Job,Held#{beat => 0})})};
 handle_call({held,Job},_,Jobs) -> {reply,is_map_key(Job,Jobs),Jobs};
-handle_call({ready,Job,Link},_,Jobs) ->
-    #{Job := #{members := [_|Invitees]}=Held}=Jobs,Ready=Held#{link => Link},
+handle_call({ready,Job,Link,Objective},_,Jobs) ->
+    #{Job := #{members := [_|Invitees]}=Held}=Jobs,
+    Ready=case Objective of none -> Held#{link => Link};#{<<"task">> := T} -> Held#{link => Link,task => T} end,
     invite(Job,Ready,Invitees),
     erlang:send_after(?ANSWER_MS,self(),{ask_more,Job,?ASK_ROUNDS}),
     {reply,ok,Jobs#{Job := Ready}};
@@ -230,14 +255,31 @@ handle_call({stop,Job},_,Jobs) ->
             {reply,ok,Jobs#{Job := (arm(Job,maps:get(Job,Jobs),?END_MS))#{role := ending}}};
         _ -> {reply,{error,<<"No job of this Device has that ID.">>},Jobs}
     end;
-handle_call(list,_,Jobs) -> {reply,[{Job,Role} || {Job,#{role := Role}} <- maps:to_list(Jobs)],Jobs}.
+handle_call(list,_,Jobs) ->
+    Now=erlang:monotonic_time(millisecond),
+    {reply,[{Job,Role,maps:get(task,Held,null),1+length(alive(Held,Now))} || {Job,#{role := Role}=Held} <- maps:to_list(Jobs)],Jobs}.
 handle_cast({lease,Job,End},Jobs) ->
     case Jobs of
         #{Job := #{role := worker}=Held} when End -> {noreply,close(Job,Held,Jobs)};
-        #{Job := #{role := worker}=Held} -> {noreply,Jobs#{Job := arm(Job,Held)}};
+        #{Job := #{role := worker}=Held} ->
+            Beat=maps:get(beat,Held)+1,present(Job,Beat),
+            {noreply,Jobs#{Job := arm(Job,Held#{beat := Beat})}};
         _ -> {noreply,Jobs}
     end;
 handle_cast({setup,Job,Setup,Tries},Jobs) -> {noreply,hand_over(Job,Setup,Tries,Jobs)};
+%% A member says it is here as soon as it knows what for.
+handle_cast({objective,Job,Asker,#{<<"task">> := Task}},Jobs) ->
+    case Jobs of
+        #{Job := #{role := worker}=Held} ->
+            present(Job,0),
+            {noreply,Jobs#{Job := seen(Asker,Held#{task => Task})}};
+        _ -> {noreply,Jobs}
+    end;
+handle_cast({member,Job,Device},Jobs) ->
+    case Jobs of
+        #{Job := Held} -> {noreply,Jobs#{Job := seen(Device,Held)}};
+        _ -> {noreply,Jobs}
+    end;
 handle_cast({accepted,Job,Device},Jobs) ->
     case Jobs of
         #{Job := #{role := asker,accepted := A,members := M}=Held} ->
@@ -281,6 +323,10 @@ hand_over(Job,Setup,Tries,Jobs) ->
     Given=case Jobs of #{Job := #{link := Link}} -> give(Link,Job,Setup);_ -> false end,
     [erlang:send_after(?SETUP_RETRY_MS,self(),{setup,Job,Setup,Tries-1}) || not Given,Tries>1],
     Jobs.
+present(Job,N) -> swarm_scope:run(Job,fun() -> swarm_gossip:promise(<<"job_member">>,#{<<"beat">> => N}) end).
+seen(Device,Held) -> Held#{seen => (maps:get(seen,Held,#{}))#{Device => erlang:monotonic_time(millisecond)}}.
+%% The other members heard within a lease.
+alive(Held,Now) -> [D || {D,At} <- maps:to_list(maps:get(seen,Held,#{})),Now-At=<?LEASE_MS].
 beat(Job,N,End) ->
     swarm_scope:run(Job,fun() -> swarm_gossip:promise(<<"job_lease">>,#{<<"beat">> => N,<<"end">> => End}) end).
 %% The asker renews; everyone else waits for the lease. Nothing outlasts the
