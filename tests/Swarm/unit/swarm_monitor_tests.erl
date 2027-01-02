@@ -69,7 +69,7 @@ session_graph_lists_the_busiest_gossip_kinds_test() ->
 
 session_graph_says_how_many_devices_rate_slow_or_busy_test() ->
     Stats=#{<<"neighbour_connections">> => 4,<<"stream_connections">> => 0,<<"open_streams">> => 0,<<"held_streams">> => 0,
-            <<"ratings">> => #{<<"delay">> => #{<<"slow">> => 2,<<"quick">> => 5},<<"availability">> => #{<<"free">> => 7}}},
+            <<"ratings">> => #{<<"delay">> => #{<<"slow">> => 2,<<"quick">> => 5},<<"availability">> => #{<<"idle">> => 7}}},
     View=#{<<"session">> => #{},<<"state">> => <<"authorized">>,<<"devices">> => [],<<"graph_scope">> => <<"session">>,
            <<"graph_stats">> => Stats,<<"graph_coverage">> => #{<<"reported">> => 7,<<"missing">> => []}},
     Out=iolist_to_binary(ba_cli_monitor:render(View#{<<"recent_gossip">> => []})),

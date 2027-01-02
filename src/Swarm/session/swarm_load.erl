@@ -25,10 +25,10 @@ inputs() ->
     catch error:badarg -> #{lag => 0,queue => 0} end.
 
 %% Stable wire ordering, also used by the optional rating publisher.
-availability_codes() -> [free,working,busy].
+availability_codes() -> [idle,working,busy].
 
 availability(Lag,Queue) ->
-    if Lag<100,Queue<100 -> free;Lag<500,Queue<1000 -> working;true -> busy end.
+    if Lag<100,Queue<100 -> idle;Lag<500,Queue<1000 -> working;true -> busy end.
 
 busy() ->
     #{lag := Lag,queue := Queue}=inputs(),

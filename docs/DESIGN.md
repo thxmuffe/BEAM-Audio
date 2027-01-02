@@ -218,7 +218,7 @@ command anyone, and what it gathers is not stored as Session history.
 | Lease | A standing request that ends by itself unless its asker renews it |
 | Watch | A lease for reports: "send me yours while I am watching" |
 | Delegation | A Device on air asks a neighbour to do work it should not do itself |
-| Rating | A Device's own word for how it is doing: delay (quick, average, slow) and availability (free, working, busy); sent as the position of the word, shown as the word |
+| Rating | A Device's own word for how it is doing: delay (quick, average, slow) and availability (idle, working, busy); sent as the position of the word, shown as the word |
 | Reception | Introduction and routing service |
 
 ### Leases and delegation

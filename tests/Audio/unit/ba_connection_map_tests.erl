@@ -73,7 +73,7 @@ graph_counts_how_many_devices_rate_each_way_test() ->
         Report(Two,#{<<"delay">> => 0,<<"availability">> => 0}),
         Report(Three,#{<<"availability">> => 1})]),
     ?assertEqual(#{<<"delay">> => #{<<"slow">> => 1,<<"quick">> => 1},
-                   <<"availability">> => #{<<"free">> => 2,<<"working">> => 1}},Sum),
+                   <<"availability">> => #{<<"idle">> => 2,<<"working">> => 1}},Sum),
     Bad=(snapshot(One,[],[]))#{<<"relayed">> => [],<<"rating">> => #{<<"delay">> => 9,<<"availability">> => 0}},
     ?assertEqual(error,ba_device_report:decode(ba_device_report:encode(Bad),One,<<"session">>)).
 

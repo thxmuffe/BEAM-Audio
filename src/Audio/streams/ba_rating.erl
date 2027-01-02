@@ -1,7 +1,7 @@
 %% How this Device is doing, in words every Device can compare. Delay: its own
 %% listening delay against the others' and the Response time (quick, average,
 %% slow). Availability: how late the gossip timer fires and how long its gossip
-%% queue is (free, working, busy). Worked out every 3 s at low priority from
+%% queue is (idle, working, busy). Worked out every 3 s at low priority from
 %% what is already measured. A rating travels as the position of its word in
 %% these lists (an enum), and only the screen needs the word. A slow or busy
 %% Device stays in the Session; the others only stop letting it steer
@@ -13,7 +13,7 @@
 -export([gossip_topic/1,gossip_event/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -type rating() :: #{delay := quick | average | slow | unknown,
-                    availability := free | working | busy}.
+                    availability := idle | working | busy}.
 -define(TICK_MS,3000).
 
 -define(DELAY,[quick,average,slow]).
