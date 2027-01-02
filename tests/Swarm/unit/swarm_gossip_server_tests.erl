@@ -607,7 +607,7 @@ a_rating_reaches_only_a_direct_neighbour_and_only_when_valid_test() ->
         Relayed=input(udp,<<"B">>,<<"neighbour">>,Packet,S),
         ?assertEqual(#{},swarm_gossip:values(<<"rating">>)),
         Accepted=input(udp,Peer,<<"neighbour">>,Packet,Relayed),
-        #{availability := free,availability_ms_ago := Age}=swarm_peer_metrics:get(Peer),
+        #{availability := idle,availability_ms_ago := Age}=swarm_peer_metrics:get(Peer),
         ?assert(is_integer(Age) andalso Age>=0),
         K={Peer,Peer,<<"rating">>},
         [{_,Record}]=ets:lookup(swarm_gossip,K),

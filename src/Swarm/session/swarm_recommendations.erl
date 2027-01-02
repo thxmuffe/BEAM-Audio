@@ -30,7 +30,7 @@ select(Rows,Spare,Known) ->
     {Seen,New}=lists:partition(fun(P) -> lists:member(P,Known) end,Spare),
     lists:sublist(Best++lists:sublist(Random,1)++New++Seen,5).
 
-freshness(#{availability := free,availability_ms_ago := Age}) when is_integer(Age),Age<30000 -> 0;
+freshness(#{availability := idle,availability_ms_ago := Age}) when is_integer(Age),Age<30000 -> 0;
 freshness(#{heard_ms_ago := Age}) when is_integer(Age),Age<15000 -> 1;
 freshness(_) -> 2.
 

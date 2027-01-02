@@ -100,7 +100,7 @@ ranking_evidence_test() ->
 recipient_specific_recommendations_test() ->
     [A,B,C,D,E,F]=[id(N) || N <- lists:seq(2,7)],
     Rows=[#{peer => A,availability => busy,availability_ms_ago => 10},
-          #{peer => B,heard_ms_ago => 200},#{peer => C,availability => free,availability_ms_ago => 10},
+          #{peer => B,heard_ms_ago => 200},#{peer => C,availability => idle,availability_ms_ago => 10},
           #{peer => D,heard_ms_ago => 300}],
     ?assertEqual([C,B,A,E,F],swarm_recommendations:select(Rows,[E,F],[])),
     ?assertEqual([B,D,A,F,E],swarm_recommendations:select(Rows,[E,F],[C,E])),
