@@ -1,19 +1,29 @@
-# Sessions as the building block
+# Swarms and Sessions
 
 Draft, 2027-01-02. It adds to the [vocabulary](DESIGN.md#vocabulary); most of
 the interface is not built. Work on the [plan](PLAN.md#cheap-sessions-manager-built).
 
 Code that does work across Devices (analysis, calibration, later DSP) is written
-against a **Session**, never against a particular Device. It says what it needs
-done; whoever is in the Session and able does it.
+against a **swarm**, never against a particular Device. It says what it needs
+done; whoever is in the swarm and able does it.
+
+| Term | Has |
+| --- | --- |
+| Swarm | Devices, and it can be joined |
+| Swarm with Reception | A swarm, and Reception to introduce Devices to it |
+| Session | A swarm with Reception, and audio: session volume and response time, clock sync, audio payload between Devices |
+
+A temporary swarm is named for its purpose: calibration swarm, collector swarm,
+region swarm, proxy swarm. It has no volume, response time or clock to interfere
+with. These are words for the design; code still says job and Session
+(`start_job`, `swarm_jobs`, system Session).
 
 ## Words
 
 | Term | Meaning |
 | --- | --- |
-| Session | Devices that share an invitation and what is said in it |
-| Job | A temporary, hidden Session with one purpose, made by a Device in another |
-| Parent | The Session a job was made from. The job uses its clock and its connections |
+| Job | A temporary, hidden swarm with one purpose, made by a Device in a Session |
+| Parent | The Session a job was made from. The job uses its clock and connections |
 | Asker | The Device that made the job and renews its [lease](DESIGN.md#leases-and-delegation) |
 | Member | A Device in a job. It joins by choice and may leave |
 | Task | A kind of work a Device already knows how to do, named in its software. A job never carries code |
@@ -22,8 +32,8 @@ done; whoever is in the Session and able does it.
 | Result | What a member publishes back, small enough for gossip |
 | Recording | A large result, fetched on request and named in advance |
 
-Not used: *group* and *proxy* (a job is a Session), *worker Session*, and invented
-names for jobs (a job has only its ID).
+Not used: *group* (it is a swarm), *temporary Session*, *worker Session*, and
+invented names for jobs (a job has only its ID).
 
 ## Interface
 
@@ -31,17 +41,46 @@ What task code may do, and nothing else:
 
 | Step | Meaning | Today |
 | --- | --- | --- |
-| `start(task, settings, members)` | Make the job, invite, state the objective | `start_job`, without task or settings |
+| `start(task, settings, members)` | Make the swarm, invite, state the objective | `start_job`, without task or settings |
 | `objective()` | What to do. A joiner receives it first | not built |
 | `share()` | My part. No member list and no assigning | not built |
 | `publish(name, value)` | Say a result to the job | gossip records |
 | `watch(name)` | Hear results as they arrive | gossip records |
 | `open(recording)`, `read` | The same reader for a local or a remote file | not built |
-| `now()` | Time on the parent Session's clock | not built; a job still runs its own |
+| `now()` | Time on the parent Session's clock | not built |
 | `end()` | Everyone leaves; processes and files go | `end_job`, or the lease lapses |
+
+## What a task declares
+
+The objective, in the job's gossip, holds everything a member needs to start: a
+member never has to ask before working. The task also declares whether taking
+part is **voluntary** or **mandatory**.
+
+| Task | The objective says | A member then | Taking part |
+| --- | --- | --- | --- |
+| Graph collection | Which Devices to watch | Subscribes to them and can give the combined graphs when asked | Voluntary |
+| Calibration | What each Device does and when | Waits for its time, acts, and analyses results as they arrive | Can be mandatory, for a region |
+
+A task declares no end: the job ends and its members dispose of everything.
+
+A member accepts or reports that it cannot. One that cannot, or stops
+performing, is removed and replaced where taking part is voluntary. Where it is
+mandatory there is no substitute, so the job reports who is missing and what
+that spoils.
+
+## Sharing the work
+
+For graph collection nobody divides the Devices and nothing is agreed. Each
+member hashes every Device ID it hears of against the members' IDs, so one member
+owns each Device. It takes its Devices up to a maximum and ignores the rest. A
+member leaving or joining moves only its own share, and brief differences about
+who is in the swarm mean a Device is watched twice, or missed, for a moment.
 
 ## Rules
 
+- **One neighbour is enough.** A member has joined, and starts working, from its
+  first neighbour in the swarm. It gathers more later, trying about once a
+  second.
 - **Partial is normal.** Members may be missing, late or silent. A task says how
   much it needs, and gives a poorer answer from less, not none.
 - **No one in charge after the start.** The asker states the objective and reads
@@ -56,7 +95,8 @@ What task code may do, and nothing else:
 
 ## Open
 
-- What a task declares: its name, settings, results and the least members it can use.
-- Whether a member may accept some tasks and refuse others.
-- Job members know each other, unlike members of a large Session. How large a
-  job may be before that stops being acceptable (16 invitees today).
+- Whether graph collection should also broadcast its combined graphs. Giving them
+  on request is quieter, and assumed until measured otherwise.
+- How large a job can be. No size is a design limit: raise it and measure until
+  something breaks. The code stops at 16 invitees today. Job members know each
+  other, unlike members of a large Session, which is where to watch.

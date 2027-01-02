@@ -793,9 +793,13 @@ printf '{"method":"jobs"}' | beamaudio call device --devicename A
 printf '{"method":"end_job","job":"ID"}' | beamaudio call device --devicename A
 ```
 
-It invites up to 16 Devices it is linked to or knows a way to; each joins in an
-hidden tab if the inviter holds `grant`. Members leave and forget the job when it
-ends, or 30 s after the asker stops renewing it. No work runs in a job yet.
+It invites up to 16 Devices it is linked to or knows a way to, each directly;
+each joins in a hidden tab if the inviter holds `grant`, and a loaded Device says
+nothing, so another is asked. Members leave and forget the job when it ends, or
+30 s after the asker stops renewing it. No work runs in a job yet.
+
+A job is a bare [swarm](../../../docs/SESSIONS.md): no name, audio, clock or
+chat, and its links are set up through the Session it was made from.
 
 A job is a **system Session**: it is listed in no UI or saved list, and its
 invitation carries an expiry at most 30 minutes ahead that cannot be edited

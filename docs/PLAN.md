@@ -426,7 +426,9 @@ A **job Session**:
 
 The asker is a member and reads its own copy, so it needs no read port.
 
-### Light join and clean end (agreed 2027-01-02, not built)
+### Light join and clean end (agreed 2027-01-02, join and end built)
+
+Terms: a job is a **swarm**, not a Session ([swarms and Sessions](SESSIONS.md)).
 
 - Available and working Devices join; a struggling one stays silent, and the
   asker invites another after about a second.
@@ -452,6 +454,18 @@ and, after a restart, before anything is resumed. Measured then, on silent
 Devices on one Mac with a job of 6 in a Session of 21: linked in 1.3-2.8 s, and
 joining sends about 1,300-1,400 gossip envelopes, 600-620 KB, above the quiet
 Session. Ending sends about 30-70.
+
+Built the same day, the quiet join: a job has no name, each chosen Device is
+invited directly (a silent one is told once more and another asked), link setups
+travel through the parent, and the job runs no audio, clock or chat and is not
+advertised at Reception. Same measurement, three jobs: linked in 2.8-4.6 s,
+joining about 760-870 envelopes, 380-440 KB, ending 30-45. Three more jobs on the
+final code: every member had its first neighbour, and could work, in 1.3-2.9 s;
+all were linked to all in 2.3-15 s, and joining sent 530-1,170 envelopes. So
+usually lighter than before, but it varies a lot, and full linking can be much
+slower. Still to do: the job keeps a Reception connection of its own;
+the load check is untested; a member contacts all the others at once, and
+contacting only the asker never linked them all.
 
 ### Joining a job Session (owner, 2027-01-02)
 

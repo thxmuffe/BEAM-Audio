@@ -1,10 +1,12 @@
 %% Dependency ordering inside the runtime, separate from Reception connection failures.
 -module(swarm_session_runtime_sup).
 -behaviour(supervisor).
--export([start_link/0,init/1]).
-start_link() -> supervisor:start_link(swarm_session_scope:registration(swarm_session_runtime_sup),?MODULE,[]).
-init([]) ->
-    Children=swarm_settings:component(runtime_children),
+-export([start_link/1,init/1]).
+%% A bare runtime, of a job Session: connections, gossip and reads. None of the
+%% application's workers, no clock of its own and no chat.
+start_link(Bare) -> supervisor:start_link(swarm_session_scope:registration(swarm_session_runtime_sup),?MODULE,Bare).
+init(Bare) ->
+    Children=case Bare of true -> #{};false -> swarm_settings:component(runtime_children) end,
     swarm_session_scope:new_table(swarm_session_state,[named_table,public,set]),
     {ok,{#{strategy => rest_for_one,intensity => 5,period => 10,auto_shutdown => any_significant},
          [#{id => swarm_session,start => {swarm_session,start_link,[]},restart => temporary,significant => true},
@@ -20,6 +22,6 @@ init([]) ->
          ++ maps:get(after_watch,Children,[]) ++
          [#{id => swarm_direct_path,start => {swarm_direct_path,start_link,[]}}]
          ++ maps:get(after_paths,Children,[]) ++
-         [#{id => swarm_clock_sup,start => {swarm_clock_sup,start_link,[]},type => supervisor,shutdown => infinity},
+         [Child || not Bare,Child <- [#{id => swarm_clock_sup,start => {swarm_clock_sup,start_link,[]},type => supervisor,shutdown => infinity},
           %% Last, so nothing restarts with it: chat only keeps and shows lines.
-          #{id => swarm_chat,start => {swarm_chat,start_link,[]}}]}}.
+          #{id => swarm_chat,start => {swarm_chat,start_link,[]}}]]}}.

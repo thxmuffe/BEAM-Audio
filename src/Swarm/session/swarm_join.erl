@@ -210,13 +210,15 @@ activate(Config,S) ->
     publish(S#{state := starting}),
     swarm_session_scope:set_env(session_membership,Config),
     Result=supervisor:start_child(swarm_session_scope:ref(swarm_session_sup),#{id => swarm_session_runtime_sup,
-        start => {swarm_session_runtime_sup,start_link,[]},restart => temporary,
+        start => {swarm_session_runtime_sup,start_link,[is_map_key(seed,Config)]},restart => temporary,
         type => supervisor,shutdown => infinity}),
     swarm_session_scope:unset_env(session_membership),
     case Result of
         {ok,Pid} ->
             Policy=swarm_settings:component(session_policy),
-            {ok,apply_consent(Policy:join_consent(),S#{state := active,pid => Pid,monitor => monitor(process,Pid),
+            %% A system Session has no audio to consent to.
+            Consent=case is_map_key(seed,Config) of true -> #{};false -> Policy:join_consent() end,
+            {ok,apply_consent(Consent,S#{state := active,pid => Pid,monitor => monitor(process,Pid),
             membership => swarm_session_scope:whereis(swarm_session),connection_state := rejoining})};
         {error,_} -> swarm_join_history:ended(failed),swarm_reception:reset(),
             {{error,session_start_failed},S#{connection_state := failed}}

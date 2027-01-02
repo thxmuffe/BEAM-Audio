@@ -108,7 +108,9 @@ advance(S) ->
         {Next,{introduce,Peer,Join}} -> swarm_gossip:introduce(Peer,Join),Next;
         {#{startup := #{join := Join},cap := Cap}=Next,{lookup,URL}} ->
             Self=self(),
-            swarm_session_scope:spawn(fun() -> Self ! {search_contacts,Join,URL,swarm_reception:lookup(URL,Cap)} end),
+            swarm_session_scope:spawn(fun() -> Self ! {search_contacts,Join,URL,
+                %% A job Session was told whom to contact (swarm_jobs).
+                case swarm_jobs:contacts() of none -> swarm_reception:lookup(URL,Cap);Told -> Told end} end),
             Next
     end.
 

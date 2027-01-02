@@ -36,7 +36,7 @@ def main(count=21, workers=5, jobs=3):
         def linked(name):
             return cli.call(name, "jobs")
 
-        windows, formed, asker = [], [], names[0]
+        windows, joined, formed, asker = [], [], [], names[0]
         ids = {name: cli.api(name, "snapshot")["device"] for name in names}
         for _ in range(jobs):
             quiet = now_us()
@@ -44,6 +44,10 @@ def main(count=21, workers=5, jobs=3):
             begun, start = time.monotonic(), now_us()
             job = cli.call(asker, "start_job", workers=workers)
             members = [n for n in names if ids[n] in job["invited"]] + [asker]
+            # A member is in, and could work, from its first neighbour; the rest follow.
+            cli.wait("a member never got a neighbour", 30, lambda: [linked(n) for n in members],
+                     lambda seen: all(j and j[0]["linked"] > 0 for j in seen))
+            joined.append(time.monotonic() - begun)
             cli.wait("the job never formed", 30, lambda: [linked(n) for n in members],
                      lambda seen: all(j and j[0]["linked"] == workers for j in seen))
             formed.append(time.monotonic() - begun)
@@ -69,9 +73,9 @@ def main(count=21, workers=5, jobs=3):
             rows = [size for at, size in sends if since <= at < since + WINDOW_S * 1_000_000]
             return len(rows), sum(rows)
 
-        for (quiet, start, end), seconds in zip(windows, formed):
+        for (quiet, start, end), first, seconds in zip(windows, joined, formed):
             base = sent(quiet)
-            print(json.dumps({"devices": count, "workers": workers, "formed_s": round(seconds, 2),
+            print(json.dumps({"devices": count, "workers": workers, "joined_s": round(first, 2), "formed_s": round(seconds, 2),
                               "quiet": dict(zip(("messages", "bytes"), base)),
                               **{what: dict(zip(("messages", "bytes"), (a - b for a, b in zip(sent(at), base))))
                                  for what, at in (("joining", start), ("ending", end))}}), flush=True)

@@ -51,7 +51,11 @@ boot(#{mode := create,name := Name,receptions := URLs} = Config,#{id := Id} = S)
     end,
     %% The link carries no name: joiners learn it from this record.
     Started=start(swarm_invitation:link(I),I,maps:get(reception,Config,hd(URLs)),S),
-    publish(swarm_session_records:write(<<"session_name">>,#{<<"name">> => Name},Started));
+    %% A system Session has no name.
+    publish(case is_map_key(seed,Config) of
+        true -> Started;
+        false -> swarm_session_records:write(<<"session_name">>,#{<<"name">> => Name},Started)
+    end);
 boot(#{mode := join,invitation := Link} = Config,S) ->
     {_,I} = swarm_invitation:parse_invitation(Link),
     start(Link,I,maps:get(reception,Config,hd(maps:get(<<"receptions">>,I))),S).
@@ -74,7 +78,8 @@ start(Link,I,Primary,#{id := Id}=S) ->
         cap => swarm_invitation:mailbox(Secret),name => maps:get(name,Saved,maps:get(<<"name">>,I)),urls => URLs,primary => Primary,
         held => Held,settings => #{},state => authorized,remote_control => maps:get(<<"remote_control">>,I,false)},
     ok = swarm_reception:configure(Session,URLs,Primary,#{}),
-    ok = swarm_reception:advertise(maps:get(cap,Ready)),
+    %% Nobody looks a system Session up: its members are told whom to contact.
+    ok = case is_map_key(<<"expires">>,I) of true -> ok;false -> swarm_reception:advertise(maps:get(cap,Ready)) end,
     publish(checkpoint(swarm_privileges:promise_held(Ready))).
 
 handle_call(Request,From,S) -> membership_changed(S,publish_result(S,on_call(Request,From,S))).

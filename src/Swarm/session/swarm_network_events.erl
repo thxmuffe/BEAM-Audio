@@ -4,7 +4,12 @@
 -export([blocked/1,reception/2,delivery/4,path/3,ice_servers/1,relay_needed/1,path_closed/1,datagram/2,notify_session/1,greet/1]).
 
 blocked(Peer) -> swarm_exclusions:blocked(Peer).
-path(Peer,Setup,Search) -> swarm_gossip:path(Peer,Setup,Search).
+%% A job Session's setups go through its parent (swarm_jobs).
+path(Peer,Setup,Search) ->
+    case swarm_jobs:setup(Peer,Setup,Search) of
+        true -> ok;
+        false -> swarm_gossip:path(Peer,Setup,Search)
+    end.
 path_closed(Peer) -> swarm_gossip:path_closed(Peer).
 
 %% The same STUN and TURN servers the audio engine uses (ba_stream_ice). A
