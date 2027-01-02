@@ -13,6 +13,7 @@ commands() -> [
         [{<<"path">>,<<"string">>,required,<<"An absolute path.">>}]},
     {record_speaker_stop,owner,action,<<"Stop recording the speaker mix.">>,[]},
     {calibrate_local,owner,action,<<"One local calibration round; its channel pairs through analysis_result.">>,[]},
+    {calibrate_output,owner,action,<<"Set the delay of the separate speaker playing now by comparing it with the built-in ones (macOS). The result is said in Chat.">>,[]},
     {synth_tones,owner,action,<<"A random tone sequence from the broadcast's synth; replies its start and tones.">>,
         [{<<"ms">>,<<"integer">>,optional,<<"Length, 100 to 60000; 4000 by default.">>},
          {<<"session_ns">>,<<"integer">>,optional,<<"Session time to start at; 500 ms from now by default.">>}]},
@@ -48,6 +49,9 @@ command(record_speaker,#{<<"path">> := Path}) when is_binary(Path) ->
 command(record_speaker_stop,_) -> record(#{op => record_stop});
 %% One local round. Retrieve the channel pairs through analysis_result.
 command(calibrate_local,_) -> ba_local_calibration:start();
+%% What an uncalibrated output does by itself, on demand.
+command(calibrate_output,_) ->
+    ba_local_calibration:compare(maps:get(outputs,ba_session_alignment:settings()));
 %% A random sequence (ms long, default 4 s) from the broadcast's synth, starting
 %% at Session time session_ns, or 500 ms from now. Replies the start and the tones.
 command(synth_tones,R) ->

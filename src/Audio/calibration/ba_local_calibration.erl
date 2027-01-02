@@ -1,17 +1,25 @@
-%% One local, owner-initiated round. Native programs share a private directory.
+%% One local round. Native programs share a private directory.
 %% The only audio crossing a device boundary is the sound in the room.
+%% compare/1 is the other kind: it measures the output playing now against this
+%% Device's built-in speakers and gives it a delay (ba_session_alignment).
 -module(ba_local_calibration).
 -behaviour(gen_server).
--export([start/0,start/1,start_link/3]).
+-export([start/0,start/1,compare/1,start_link/3]).
+-ifdef(TEST).
+-export([compared/3]).
+-endif.
 -export_type([event/0]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 
 -type event() :: opening | {playing,pos_integer(),pos_integer()} | {ok,map()} | {error,term()}.
--type delivery() :: collect | fun((event()) -> ok).
+-type delivery() :: collect | {compare,[map()]} | fun((event()) -> ok).
 -type started() :: {ok,#{id := binary()}} | {error,term()}.
 
 -define(SWEEP,{sweep,20,20000,4000}).
 -define(PERMISSIONS,[calibrate_speaker,calibrate_microphone]).
+%% Compare's sweeps are a round's: 4 s long, the next starting 3.5 s after.
+-define(NEXT_MS,3500).
+-define(SWEEP_MS,4000).
 
 %% The CLI collects the result by id. An interactive caller can instead
 %% receive progress and the final result without holding its request open.
@@ -36,6 +44,11 @@ start(Delivery) ->
         end
     end.
 
+%% Starts itself, so only with permission already given: nothing is asked.
+%% Delays: this Device's saved outputs, #{id := Id, ms := Ms}.
+-spec compare([map()]) -> started().
+compare(Delays) -> start({compare,Delays}).
+
 available() ->
     case {os:type(),swarm_settings:env("BA_PLATFORM")} of
         {{unix,darwin},Platform} when Platform=/="ios" ->
@@ -46,7 +59,7 @@ available() ->
         _ -> {error,<<"Local acoustic calibration is available on macOS only.">>}
     end.
 
-permissions(collect) ->
+permissions(Delivery) when Delivery=:=collect; element(1,Delivery)=:=compare ->
     case lists:all(fun ba_audio_policy:allowed/1,?PERMISSIONS) of
         true -> ok;
         false -> {error,<<"Allow both speaker and microphone calibration on this Device.">>}
@@ -73,12 +86,13 @@ init({Engine,Id,Notify}) ->
     ok=file:change_mode(Dir,8#700),
     {ok,#{engine => Engine,dir => Dir,notify => Notify,waiting => []},{continue,open}}.
 
-handle_continue(open,#{engine := Engine}=S) ->
+handle_continue(open,#{engine := Engine,notify := Notify}=S) ->
     case [ba_audio_policy:enter(K) || K <- ?PERMISSIONS] of
         [{ok,_},{ok,_}] ->
             %% macOS may still be asking for permission. Never block the supervisor.
             notify(S,opening),
-            Request=ba_audio_engine:send_command(Engine,#{op => local_open}),
+            All=case Notify of {compare,_} -> #{all_outputs => true};_ -> #{} end,
+            Request=ba_audio_engine:send_command(Engine,All#{op => local_open}),
             erlang:send_after(100000,self(),timeout),
             {noreply,S#{opening => Request}};
         _ -> finish({error,<<"Calibration permission is off.">>},S)
@@ -96,8 +110,9 @@ handle_info(unclaimed,S) -> {stop,normal,S};
 handle_info(_,#{result := _}=S) -> {noreply,S};
 handle_info(timeout,S) -> finish({error,<<"Local calibration timed out.">>},S);
 handle_info({'DOWN',_,process,_,_},S) -> finish({error,<<"Audio engine stopped.">>},maps:remove(engine,S));
-handle_info(Msg,#{opening := Request,dir := Dir}=S) ->
+handle_info(Msg,#{opening := Request,dir := Dir,notify := Notify}=S) ->
     case gen_server:check_response(Msg,Request) of
+        {reply,{ok,Format}} when element(1,Notify)=:=compare -> play_all(Format,maps:remove(opening,S));
         {reply,{ok,#{output_rate := Rate}=Format}} ->
             {sweep,F1,F2,Ms}=?SWEEP,
             Args=["--render-sweep",filename:join(Dir,"clip")|[integer_to_list(N) || N <- [Rate,F1,F2,Ms]]],
@@ -120,6 +135,17 @@ handle_info({Port,{exit_status,0}},#{synth := Port,engine := Engine,dir := Dir,
         Error -> finish(Error,S)
     end;
 handle_info({Port,{exit_status,_}},#{synth := Port}=S) -> finish({error,<<"Cannot render the sweep.">>},S);
+handle_info(stop,#{engine := Engine,notify := {compare,_}}=S) ->
+    case ba_audio_engine:command(Engine,#{op => local_stop}) of
+        {ok,_} -> self() ! analysed,{noreply,S};
+        Error -> finish(Error,maps:remove(engine,S))
+    end;
+handle_info(analysed,#{engine := Engine,notify := {compare,Delays},format := #{outputs := Outputs}}=S) ->
+    case ba_audio_engine:command(Engine,#{op => local_result}) of
+        {ok,#{pending := true}} -> erlang:send_after(500,self(),analysed),{noreply,S};
+        {ok,#{pairs := Pairs}} -> finish(apply_compared(compared(Outputs,Pairs,Delays)),maps:remove(engine,S));
+        Error -> finish(Error,maps:remove(engine,S))
+    end;
 handle_info(stop,#{engine := Engine,path := Path,format := Format}=S) ->
     Result=case ba_audio_engine:command(Engine,#{op => local_stop}) of
         {ok,Recording} -> analyse(Path,Format,Recording);
@@ -127,6 +153,59 @@ handle_info(stop,#{engine := Engine,path := Path,format := Format}=S) ->
     end,
     finish(Result,maps:remove(engine,S));
 handle_info(_,S) -> {noreply,S}.
+
+%% Every output in turn, one sweep a channel, heard by this Device's microphone.
+play_all(#{output_channels := N,outputs := [_,_|_]}=Format,#{engine := Engine,dir := Dir}=S) ->
+    Volume=case ba_session_volume:current() of none -> 100;V -> V end,
+    Starts=lists:seq(0,N*?NEXT_MS,?NEXT_MS),
+    maybe
+        {ok,#{internal_ns := Now}} ?= ba_audio_engine:command(Engine,#{op => clock}),
+        {ok,_} ?= ba_audio_engine:command(Engine,#{op => local_play,starts_ms => Starts,own_slot => 0,channels => N,
+            first_host_ns => Now+1000000000,gain => Volume*Volume/10000,
+            path => unicode:characters_to_binary(filename:join(Dir,"mic.wav"))}),
+        %% The last start listed is where the last sweep's window ends.
+        erlang:send_after(1000+lists:last(Starts)+?SWEEP_MS+500,self(),stop),
+        {noreply,S#{format => Format}}
+    else
+        Error -> finish(Error,S)
+    end;
+play_all(_,S) -> finish({error,<<"There is no built-in speaker to compare with.">>},S).
+
+%% The output playing is listed first. It gets a built-in speaker's delay, plus
+%% how much later its sweeps reached the microphone. That includes the longer
+%% way through the air, about 3 ms a metre.
+compared([#{id := Id,name := Name,onboard := false,channels := Channels}|Others],Pairs,Delays) ->
+    Saved=maps:from_list([{O,Ms} || #{id := O,ms := Ms} <- Delays]),
+    Known=[O || #{id := O,onboard := true} <- Others,is_map_key(O,Saved)],
+    case Known of
+        [Ref|_] ->
+            Before=lists:takewhile(fun(#{id := O}) -> O=/=Ref end,Others),
+            First=Channels+lists:sum([C || #{channels := C} <- Before]),
+            [#{channels := RefChannels}|_]=lists:nthtail(length(Before),Others),
+            maybe
+                {ok,New} ?= arrival(Pairs,0,Channels),
+                {ok,Old} ?= arrival(Pairs,First,RefChannels),
+                Ms=maps:get(Ref,Saved)+New-Old,
+                true ?= Ms>-50 andalso Ms<1000,
+                {ok,#{id => Id,name => Name},Ms}
+            else
+                _ -> {error,<<"The microphone did not hear both speakers well enough.">>}
+            end;
+        [] -> {error,<<"No built-in speaker has been calibrated in this Session.">>}
+    end;
+compared(_,_,_) -> {error,<<"Only a separate speaker is compared with the built-in ones.">>}.
+%% The middle arrival of an output's channels, of those clearly heard.
+arrival(Pairs,First,Channels) ->
+    case lists:sort([A || #{slot := C,arrival_ms := A,ir_snr_db := SNR}=P <- Pairs,C>First,C=<First+Channels,
+                          SNR>=20,maps:get(reference_input,P,true)]) of
+        [] -> none;
+        Heard -> {ok,(lists:nth((length(Heard)+1) div 2,Heard)+lists:nth(length(Heard) div 2+1,Heard))/2}
+    end.
+
+apply_compared({ok,#{id := Id}=Output,Ms}) ->
+    ok=ba_session_alignment:set([{Output,Ms}],swarm_hex:random(16)),
+    {ok,#{output => Id,ms => Ms}};
+apply_compared(Error) -> Error.
 
 analyse(Path,#{input_channels := Inputs,input_rate := Rate}=Format,
         #{first_host_ns := First,output_host_ns := Starts,clipped := Clipped}) ->
@@ -174,6 +253,13 @@ pair(Path,Rate,First,Start,Output,Input) ->
 notify(#{notify := Fun},Event) when is_function(Fun,1) -> Fun(Event);
 notify(_,_) -> ok.
 
+finish(Result,#{notify := {compare,_}}=S) ->
+    cleanup(S),
+    %% Success is told by ba_session_alignment. A failure keeps the warning's word.
+    [swarm_chat:notice(calibration,swarm_authentication:device_id(),
+        <<"could not set the new speaker's delay by itself: ",Reason/binary," Calibrate to set it.">>,info)
+     || {error,Reason} <- [Result],is_binary(Reason)],
+    {stop,normal,maps:without([engine,dir],S)};
 finish(Result,#{waiting := Waiting,notify := Notify}=S) ->
     cleanup(S),
     notify(S,Result),

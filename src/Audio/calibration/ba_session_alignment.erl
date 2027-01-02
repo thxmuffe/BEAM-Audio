@@ -17,6 +17,8 @@
 -define(OLD_ATOMS,[session,device,role,position,alignment,alignment_round,measurement,map,heard,failed,
                    round,pairs,slot,detected,output_device,output_channel,onboard,bluetooth,arrival_ms,ir_snr_db,
                    reference_input,input_channel,level_db,volumes,clock_ms]).
+%% Time for the audio engine to settle on a new output.
+-define(SETTLE_MS,3000).
 
 start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
@@ -82,11 +84,24 @@ handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast({output,Id,Name},#{output := unknown,outputs := #{unknown := Delay}=Outputs}=S) ->
     {noreply,change(S#{output := Id,outputs := maps:merge(#{Id => Delay#{name := Name}},maps:remove(unknown,Outputs))},S)};
 handle_cast({output,Id,Name},#{output := Old,outputs := Outputs}=S) when Id=/=Old ->
+    New=map_size(Outputs)>0 andalso not is_map_key(Id,Outputs),
     [swarm_chat:notice(calibration,maps:get(device,S,<<>>),
         <<"is now playing on ",Name/binary,", which is not calibrated in this Session, so it may be out of sync until the next calibration.">>,error)
-     || map_size(Outputs)>0,not is_map_key(Id,Outputs)],
-    {noreply,change(S#{output := Id},S)};
+     || New],
+    Next=change(S#{output := Id},S),
+    %% Once an output while this Device runs: a sweep that fails is not repeated.
+    Tried=maps:get(tried,S,[]),
+    case New andalso not lists:member(Id,Tried) of
+        true -> erlang:send_after(?SETTLE_MS,self(),{recalibrate,Id}),{noreply,Next#{tried => [Id|Tried]}};
+        false -> {noreply,Next}
+    end;
 handle_cast(_,S) -> {noreply,S}.
+%% Still playing there: measure it against the built-in speakers. Refusals, a
+%% platform that cannot and another calibration running leave the warning.
+handle_info({recalibrate,Id},#{output := Id}=S) ->
+    Hardware=ba_audio_engine:output_correction_ms(),
+    _=ba_local_calibration:compare([#{id => O,ms => Ms+Hardware} || O := #{ms := Ms} <- maps:get(outputs,S)]),
+    {noreply,S};
 handle_info(_,S) -> {noreply,S}.
 
 %% One Chat line for the delays that changed.

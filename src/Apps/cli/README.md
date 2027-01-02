@@ -230,6 +230,14 @@ Each pair also says `onboard` and `bluetooth` (Mac and iPhone report
 Bluetooth outputs; Windows does not yet). A round
 measures playback without the correction, so each value replaces the last.
 
+On macOS, moving to a speaker this Session has never calibrated starts one short
+local measurement by itself, if calibration is already allowed: every output plays
+a sweep, and the new speaker gets a calibrated built-in speaker's delay plus how
+much later it reached the microphone. That includes the longer way through the
+air, about 3 ms a metre. It is tried once for each speaker while the Device runs,
+and says in Chat if it could not. `calibrate_output` (CLI only) does the same on
+demand.
+
 ## Runtime measurements
 
 Measurements are opt-in and stay in Device memory. Existing Inspect approval
