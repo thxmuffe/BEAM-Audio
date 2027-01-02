@@ -33,7 +33,7 @@
 -define(RETRY_MS,2500).
 -define(TIMEOUT_MS,7000).
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% {ok,Value} | {error,Reason}. Read: #{<<"read">> => <<"capabilities">>,
 %% <<"metrics">> => boolean()} or #{<<"read">> => <<"inspect">>, Query...}.
@@ -47,7 +47,7 @@ read(Peer,Read,Timeout) when is_integer(Timeout),Timeout>0 ->
 
 fetch(Peer,Read,Timeout) ->
     Deadline=now_ms()+min(Timeout,?TIMEOUT_MS),
-    Token=make_ref(),Server=swarm_session_scope:ref(?MODULE),
+    Token=make_ref(),Server=swarm_scope:ref(?MODULE),
     Fetch=fun() ->
         Left=Deadline-now_ms(),
         case Left>0 of
@@ -85,14 +85,14 @@ reads() -> swarm_settings:component(private_reads).
 execute(Peer,#{<<"kind">> := <<"read">>,<<"id">> := Id}=Payload,_Context) ->
     Read=maps:without([<<"kind">>,<<"id">>],Payload),
     Request=swarm:reply_handle(fun(Result) -> answer(Peer,Id,Result) end),
-    _=swarm_session_scope:spawn(fun() -> handle_read(Read,Peer,Request) end),ok.
+    _=swarm_scope:spawn(fun() -> handle_read(Read,Peer,Request) end),ok.
 
 handle_read(#{<<"read">> := <<"protocol">>,<<"protocol">> := Name,<<"versions">> := Vs},_,Request) ->
     swarm:reply(Request,{ok,swarm_protocol:select(Name,Vs)});
 handle_read(Read,Peer,Request) -> (reads()):handle_read(Read,Peer,Request).
 
 %% From gossip: a block addressed to this Device.
-answered(Author,Id,N,Value) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{block,Author,Id,N,Value}).
+answered(Author,Id,N,Value) -> gen_server:cast(swarm_scope:ref(?MODULE),{block,Author,Id,N,Value}).
 
 init([]) -> {ok,#{waiting => #{}}}.
 

@@ -13,7 +13,7 @@ planned(Sounds) ->
     Now=now_ms(),
     Kept=[S || #{at := At,ms := Ms}=S <- known(),At+Ms>Now],
     persistent_term:put(key(),lists:sublist(Sounds++(Kept--Sounds),?MOST)),
-    #{id := Self}=swarm_session:published_status(),
+    #{id := Self}=swarm_membership:published_status(),
     swarm_chat:notice(sounds,Self,<<"is about to play test sounds.">>,debug).
 
 %% Those still to come or sounding, each with in_ms, its start from now.
@@ -22,5 +22,5 @@ coming() ->
     [(maps:remove(at,S))#{in_ms => At-Now} || #{at := At,ms := Ms}=S <- known(),At+Ms>Now].
 
 known() -> persistent_term:get(key(),[]).
-key() -> {?MODULE,swarm_session_scope:current()}.
+key() -> {?MODULE,swarm_scope:current()}.
 now_ms() -> case swarm_clock:session_time(erlang:monotonic_time(nanosecond)) of {ok,Ns} -> Ns div 1000000;_ -> 0 end.

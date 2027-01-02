@@ -28,7 +28,7 @@ role(skip) -> skip;
 role(_) -> speaker.
 
 %% One round at a time, whichever kind.
-start_link(S) -> gen_server:start_link(swarm_session_scope:registration(ba_local_calibration),?MODULE,S,[]).
+start_link(S) -> gen_server:start_link(swarm_scope:registration(ba_local_calibration),?MODULE,S,[]).
 init(S) ->
     process_flag(trap_exit,true),
     {ok,S,{continue,open}}.

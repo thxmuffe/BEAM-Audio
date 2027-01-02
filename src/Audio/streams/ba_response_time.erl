@@ -38,7 +38,7 @@
 %% reconnects; late packets from the switch would otherwise raise the setting.
 -define(SETTLE_MS,10000).
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% Its gossip records (swarm_gossip_owners). Whether this Device is playing, told
 %% to its neighbours; each listener's delays; what the listeners add up to, as
@@ -120,10 +120,10 @@ playback_states() ->
     maps:map(fun(_,#{playing := Playing,failed := Failed}) -> #{playing => Playing,failed => Failed} end,
         maps:get(playback_states,snapshot(),#{})).
 set(Selection) ->
-    gen_server:call(swarm_session_scope:ref(swarm_session),{response_time,#{<<"selection">> => Selection}}).
-setting() -> gen_server:call(swarm_session_scope:ref(swarm_session),response_setting).
+    gen_server:call(swarm_scope:ref(swarm_membership),{response_time,#{<<"selection">> => Selection}}).
+setting() -> gen_server:call(swarm_scope:ref(swarm_membership),response_setting).
 adjust_response_time(Ms,Revision) ->
-    gen_server:cast(swarm_session_scope:ref(swarm_session),{automatic_response_time,Ms,Revision}).
+    gen_server:cast(swarm_scope:ref(swarm_membership),{automatic_response_time,Ms,Revision}).
 
 %% From gossip: another Device's observed delay.
 reported(Author,Body) -> cast({reported,Author,Body}).
@@ -134,21 +134,21 @@ remote_playback(Device,Body) -> cast({remote_playback,Device,Body}).
 forget_playback(Device) -> cast({forget_playback,Device}).
 %% From the audio route: this Device's network changed, or its audio reconnected.
 network_changed() -> cast(network_changed).
-cast(Message) -> gen_server:cast(swarm_session_scope:ref(?MODULE),Message).
+cast(Message) -> gen_server:cast(swarm_scope:ref(?MODULE),Message).
 
 init([]) ->
-    swarm_session_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
+    swarm_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
     %% The Session publishes its setting (ba_response_setting); membership
     %% starts first and may have published it already.
     _=swarm_published_state:subscribe(response_control),
-    {{Ms,Auto,Revision,Ready},Writer,Margin}=gen_server:call(swarm_session_scope:ref(swarm_session),response_control),
+    {{Ms,Auto,Revision,Ready},Writer,Margin}=gen_server:call(swarm_scope:ref(swarm_membership),response_control),
     S=save(#{self => swarm_authentication:device_id(),offset_ms => Ms,automatic => Auto,margin => Margin,revision => Revision,ready => Ready,
                observations => swarm_observations:new(infinity),writer => Writer,requested => undefined,
                warming => true,following => undefined,analysis => undefined,calibration_until => undefined,
                playback_states => #{},active => [],started => [],failed => false,receiver => undefined,
                revision_playback => 0,report_revision => 0,settle_until => 0,trickle => undefined,timer => undefined}),
     erlang:send_after(?TICK_MS,self(),tick),
-    [Pid ! response_time_ready || Pid <- [swarm_session_scope:whereis(ba_stream_host)],is_pid(Pid)],
+    [Pid ! response_time_ready || Pid <- [swarm_scope:whereis(ba_stream_host)],is_pid(Pid)],
     {ok,calibration_reports(S)}.
 
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
@@ -248,7 +248,7 @@ handle_info(_,S) -> {noreply,S}.
 
 %% Who writes changes as Devices come and go, without a new setting.
 check_writer(#{self := Self,writer := Writer}=S) ->
-    case ba_response_setting:writer(Self,swarm_session:published_privileges()) of
+    case ba_response_setting:writer(Self,swarm_membership:published_privileges()) of
         Writer -> {noreply,S};
         Now ->
             #{offset_ms := Ms,automatic := Auto,revision := Revision,ready := Ready}=S,
@@ -475,8 +475,8 @@ now_utc() -> erlang:system_time(millisecond).
 save(S) ->
     Keys=[offset_ms,automatic,margin,revision,ready,playback_states],
     Previous=maps:with(Keys,snapshot()),
-    ets:insert(swarm_session_scope:table(?MODULE),{state,maps:with([self,observations|Keys],S)}),
+    ets:insert(swarm_scope:table(?MODULE),{state,maps:with([self,observations|Keys],S)}),
     [swarm_published_state:notify(swarm_clock_view) || Previous=/=maps:with(Keys,S)],S.
 snapshot() ->
-    try ets:lookup(swarm_session_scope:table(?MODULE),state) of [{state,D}] -> D;_ -> #{}
+    try ets:lookup(swarm_scope:table(?MODULE),state) of [{state,D}] -> D;_ -> #{}
     catch error:badarg -> #{} end.

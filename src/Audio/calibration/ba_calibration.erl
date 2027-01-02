@@ -45,11 +45,11 @@ controller() -> application:get_env(ba_device,calibration_controller,none).
 %% be open before the application starts, so they get their controller now.
 install(Module) ->
     ok=application:set_env(ba_device,calibration_controller,Module),
-    [_=supervisor:restart_child(Sup,?MODULE) || Sup <- swarm_session_scope:all(ba_session_device_sup)],
+    [_=supervisor:restart_child(Sup,?MODULE) || Sup <- swarm_scope:all(ba_session_device_sup)],
     ok.
 
 request(Command) ->
-    case swarm_session_scope:whereis(?MODULE) of
+    case swarm_scope:whereis(?MODULE) of
         undefined -> unavailable(Command);
         Pid -> gen_server:call(Pid,Command,8000)
     end.
@@ -62,7 +62,7 @@ event({record,Author,_,#{<<"turns">> := _}=V}) -> ba_cues:heard(Author,V);
 event({record,Author,_,#{<<"path">> := _}=V}) -> ba_cues:heard(Author,V);
 event(Event) ->
     case Event of {record,_,_,Value} -> ba_calibration_player:hush(Value);_ -> ok end,
-    case swarm_session_scope:whereis(?MODULE) of
+    case swarm_scope:whereis(?MODULE) of
         undefined -> playback(Event);
         Pid -> gen_server:cast(Pid,Event)
     end.

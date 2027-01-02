@@ -11,11 +11,11 @@
 -define(RUN_MS,60000).
 -define(DISTURBED_MS,10000).
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 stamp() -> {erlang:monotonic_time(millisecond),erlang:system_time(millisecond)}.
 
 event(Action,Reason,Details) ->
-    gen_server:cast(swarm_session_scope:ref(?MODULE),{event,stamp(),Action,Reason,Details}).
+    gen_server:cast(swarm_scope:ref(?MODULE),{event,stamp(),Action,Reason,Details}).
 
 path(Action,Reason,R,Extra) ->
     Intent=maps:get(intent,R,#{}),
@@ -28,16 +28,16 @@ path(Action,Reason,R,Extra) ->
 sample(#{callbacks := C,speakers := Speakers,host_ns := Host,render_gap_ms := Gap}) ->
     Rows=maps:from_list([{Id,maps:with([receiver_started_ns,missing_frames,current_run_ms,jumps,
         primary_changes,standby_recovered,packets,late,volume],R)} || #{ssrc := Id}=R <- Speakers]),
-    gen_server:cast(swarm_session_scope:ref(?MODULE),{sample,stamp(),self(),{C,Host,Gap},Rows});
+    gen_server:cast(swarm_scope:ref(?MODULE),{sample,stamp(),self(),{C,Host,Gap},Rows});
 sample(_) -> ok.
 
 page(Before) ->
-    try gen_server:call(swarm_session_scope:ref(?MODULE),{page,Before},2000)
+    try gen_server:call(swarm_scope:ref(?MODULE),{page,Before},2000)
     catch exit:_ -> {error,unavailable} end.
 
 init([]) ->
     {ok,#{events => ets:new(events,[ordered_set,private,compressed]),seq => 0,checked => 0,runs => #{},
-          session => swarm_session_scope:current(),id => swarm_hex:random(8)}}.
+          session => swarm_scope:current(),id => swarm_hex:random(8)}}.
 
 %% Slow-operation tracing shares the graph identity and rolling history, with
 %% its own rate bound so a distressed runtime cannot replace all useful rows.

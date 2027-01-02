@@ -32,7 +32,7 @@ look(Ref,#{outside := #{timer := Ref,peer := Peer},active := Active,startup := d
              map_size(Receptions)>0 ->
     [URL|_]=[U || U <- [Primary|maps:keys(Receptions)],is_map_key(U,Receptions)],
     Self=self(),
-    swarm_session_scope:spawn(fun() -> Self ! {outside_contacts,Ref,swarm_reception:lookup(URL,Cap)} end),
+    swarm_scope:spawn(fun() -> Self ! {outside_contacts,Ref,swarm_reception:lookup(URL,Cap)} end),
     S;
 look(Ref,#{outside := #{timer := Ref}}=S) -> arm(S);
 look(_,S) -> S.

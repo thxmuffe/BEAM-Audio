@@ -10,20 +10,20 @@ session_changed(S) -> ba_response_setting:session_changed(S).
 folded(Peer,Summary) -> ba_delay_watch:folded(Peer,Summary).
 
 silence(Target) when Target=:= <<"all">>;Target=:= <<"microphones">>;Target=:= <<"broadcasts">> ->
-    gen_server:call(swarm_session_scope:ref(swarm_session),{silence,Target});
+    gen_server:call(swarm_scope:ref(swarm_membership),{silence,Target});
 silence(_) -> {error,invalid_silence_target}.
 
 %% One local choice across active Sessions. Each still needs its own right.
 broadcast(B) when is_boolean(B) ->
     ok=swarm_join:set_consent(broadcast,B),
-    [gen_server:cast(swarm_session_scope:name(Scope,swarm_join),{consent,broadcast,B})
+    [gen_server:cast(swarm_scope:name(Scope,swarm_join),{consent,broadcast,B})
      || Scope <- other_sessions()],ok.
 
 join_consent() ->
-    Wanted=lists:any(fun(Scope) -> swarm_session_scope:run(Scope,fun() ->
+    Wanted=lists:any(fun(Scope) -> swarm_scope:run(Scope,fun() ->
         swarm_published_state:get(swarm_join_state,[consent,broadcast],false) end) end,other_sessions()),
     #{broadcast => Wanted}.
-other_sessions() -> swarm_session_scope:scopes(swarm_join)--[swarm_session_scope:current()].
+other_sessions() -> swarm_scope:scopes(swarm_join)--[swarm_scope:current()].
 
 handle_call({silence,Target},_,S) ->
     case swarm_privileges:holds(on_air,S) of
@@ -63,7 +63,7 @@ gossip_topic(_) -> undefined.
 gossip_event({delivered,#{author := Author,topic := <<"silence:",Target/binary>>}}) -> session({silence,Author,Target});
 gossip_event({delivered,#{topic := <<"response_setting">>}}) -> session(gossip_changed);
 gossip_event(_) -> ok.
-session(Event) -> gen_server:cast(swarm_session_scope:ref(swarm_session),Event).
+session(Event) -> gen_server:cast(swarm_scope:ref(swarm_membership),Event).
 
 response_setting(#{<<"response_ms">> := Ms,<<"automatic">> := Auto}=V) when map_size(V)=:=2,is_boolean(Auto) ->
     ok=ba_response_setting:valid(Ms);

@@ -15,31 +15,31 @@ start(Kind) ->
         false -> {error,reason(Kind)};
         true ->
             ok=ba_audio_sup:ensure_started(),
-            case supervisor:start_child(swarm_session_scope:ref(ba_audio_sup),
+            case supervisor:start_child(swarm_scope:ref(ba_audio_sup),
                     #{id => name(Kind),start => {?MODULE,start_link,[Kind]},restart => temporary}) of
                 {ok,P} -> gen_server:call(P,start);
                 {error,{already_started,P}} -> gen_server:call(P,start);
                 E -> E
             end
     end.
-stop(Kind) -> case swarm_session_scope:whereis(name(Kind)) of undefined -> ok;P -> gen_server:call(P,stop) end.
+stop(Kind) -> case swarm_scope:whereis(name(Kind)) of undefined -> ok;P -> gen_server:call(P,stop) end.
 stop_confirmed(Kind) ->
-    case swarm_session_scope:whereis(name(Kind)) of undefined -> ok;P -> gen_server:call(P,stop_confirmed) end.
+    case swarm_scope:whereis(name(Kind)) of undefined -> ok;P -> gen_server:call(P,stop_confirmed) end.
 status(Kind) ->
-    case {supported(Kind),swarm_session_scope:whereis(name(Kind))} of
+    case {supported(Kind),swarm_scope:whereis(name(Kind))} of
         {false,_} -> #{state => unsupported,error => reason(Kind)};
         {true,undefined} -> #{state => stopped};
         {true,P} -> gen_server:call(P,status)
     end.
 speaker(Kind,Enabled) when is_boolean(Enabled) ->
-    case swarm_session_scope:whereis(name(Kind)) of
+    case swarm_scope:whereis(name(Kind)) of
         undefined -> ok;
         P -> gen_server:call(P,{speaker,Enabled})
     end.
 %% Tests: the broadcast's synth plays [{Hz,Ms}] once.
 %% Start: {session_ns,N} or {in_ms,Ms} from now. Replies {ok,StartSessionNs}.
 synth_play(Kind,Start,Signal) ->
-    case swarm_session_scope:whereis(name(Kind)) of undefined -> {error,<<"Not on air.">>};P -> gen_server:call(P,{synth_play,Start,Signal}) end.
+    case swarm_scope:whereis(name(Kind)) of undefined -> {error,<<"Not on air.">>};P -> gen_server:call(P,{synth_play,Start,Signal}) end.
 %% What this platform cannot send, with the reason shown to the user.
 unavailable() -> maps:from_list([{atom_to_binary(K),reason(K)} || K <- [microphone,broadcast],not supported(K)]).
 
@@ -55,7 +55,7 @@ source(broadcast) ->
      <<"default-output">>,<<"System audio — FLAC"/utf8>>};
 source(microphone) -> {<<"mic">>,<<"microphone">>,<<"Microphone — FLAC"/utf8>>}.
 
-start_link(Kind) -> gen_server:start_link(swarm_session_scope:registration(name(Kind)),?MODULE,Kind,[]).
+start_link(Kind) -> gen_server:start_link(swarm_scope:registration(name(Kind)),?MODULE,Kind,[]).
 init(Kind) ->
     _=swarm_published_state:subscribe(silence),
     process_flag(trap_exit,true),{ok,#{kind => Kind,state => stopped,peers => #{}}}.
@@ -78,7 +78,7 @@ on_call(start,{Caller,_},#{kind := Kind,state := stopped}=S) ->
     case ba_audio_policy:enter(Kind) of
         {ok,Token} ->
             Owners=lists:usort([Caller]++[P || Name <- [swarm_device_config,swarm_permission_pg],P <- [whereis(Name)],is_pid(P)]++
-                [P || Name <- [swarm_join,ba_session_device_handler,ba_session_device_sup,ba_session_device_worker_sup],P <- [swarm_session_scope:whereis(Name)],is_pid(P)]),
+                [P || Name <- [swarm_join,ba_session_device_handler,ba_session_device_sup,ba_session_device_worker_sup],P <- [swarm_scope:whereis(Name)],is_pid(P)]),
             OwnerMonitors=maps:from_list([{monitor(process,P),P} || P <- Owners]),
             {ok,Engine}=ba_audio_engine:ensure(),
             EngineMonitor=monitor(process,Engine),

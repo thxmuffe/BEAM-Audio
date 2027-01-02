@@ -16,7 +16,7 @@ policy() -> swarm_settings:component(config_policy).
 %% Typing a command gives local consent. Peers decide independently.
 -spec ask({binary(),term()}) -> ok | {error,binary()}.
 ask({Kind,Value}) ->
-    case swarm_session:published_status() of
+    case swarm_membership:published_status() of
         #{state := authorized,id := Self}=Session ->
             Policy=policy(),
             case Policy:authorize(Kind,Session) of
@@ -25,7 +25,7 @@ ask({Kind,Value}) ->
                     Id=swarm_hex:random(16),
                     swarm_gossip:promise(topic(Kind),#{<<"id">> => Id,<<"value">> => Value}),
                     notice(Self,Policy:text(Kind,Value)),
-                    _=swarm_session_scope:spawn(fun() -> apply_here(Self,Kind,Value,Id) end),ok
+                    _=swarm_scope:spawn(fun() -> apply_here(Self,Kind,Value,Id) end),ok
             end;
         _ -> {error,<<"Join a Session before using Chat.">>}
     end.
@@ -44,9 +44,9 @@ gossip_topic(_) -> undefined.
 
 %% Asking may wait on the settings owner, so not in the gossip process.
 gossip_event({delivered,#{author := A,topic := <<"config_request:",Kind/binary>>,value := #{<<"id">> := Id,<<"value">> := V},revision := At}}) ->
-    case swarm_session:published_status() of
+    case swarm_membership:published_status() of
         #{id := A} -> ok;
-        _ -> _=swarm_session_scope:spawn(fun() -> hear(A,Kind,V,Id,At) end),ok
+        _ -> _=swarm_scope:spawn(fun() -> hear(A,Kind,V,Id,At) end),ok
     end;
 gossip_event({delivered,#{author := A,topic := <<"config_result:",Kind/binary>>,value := #{<<"value">> := V,<<"status">> := S}}}) ->
     Policy=policy(),
@@ -61,7 +61,7 @@ hear(From,Kind,Value,Id,At) ->
         true ->
             Text=(policy()):text(Kind,Value),
             notice(From,Text),
-            Action=#{id => Id,kind => Kind,value => Value,wants => Text,scope => swarm_session_scope:current(),
+            Action=#{id => Id,kind => Kind,value => Value,wants => Text,scope => swarm_scope:current(),
                      deadline => erlang:monotonic_time(millisecond)+Left},
             case swarm_requests:approve(config_requests,From,Action) of
                 ok -> apply_here(From,Kind,Value,Id);
@@ -74,9 +74,9 @@ hear(From,Kind,Value,Id,At) ->
 answer(Id,Allow) ->
     case swarm_device_config:answer_action(config_requests,Id,Allow) of
         {ok,#{scope := Scope,from := From,kind := Kind,value := Value}} ->
-            swarm_session_scope:run(Scope,fun() ->
+            swarm_scope:run(Scope,fun() ->
                 case Allow of
-                    true -> _=swarm_session_scope:spawn(fun() -> apply_here(From,Kind,Value,Id) end),ok;
+                    true -> _=swarm_scope:spawn(fun() -> apply_here(From,Kind,Value,Id) end),ok;
                     false -> done(Id),report(From,{Kind,Value},declined)
                 end
             end);
@@ -96,7 +96,7 @@ done(Id) -> swarm_settings:update(config_requests_done,fun(Ids) -> lists:sublist
 
 %% To the one who asked; this Device's own request needs no answer.
 report(From,{Kind,Value},Status) ->
-    case swarm_session:published_status() of
+    case swarm_membership:published_status() of
         #{id := From} -> ok;
         _ -> swarm_gossip:observe(From,<<"config_result:",Kind/binary>>,#{<<"value">> => Value,<<"status">> => atom_to_binary(Status)})
     end.

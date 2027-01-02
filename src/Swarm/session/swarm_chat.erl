@@ -27,10 +27,10 @@
 -define(PARTS_MAX,16).
 %% An hour: a Device that joins later sees the last hour.
 -define(LIFETIME_MS,3600000).
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 send(Text) -> send(Text,message).
 %% Level: message, for everyone; debug, shown only where debug lines are on.
-send(Text,Level) when Level=:=message;Level=:=debug -> gen_server:call(swarm_session_scope:ref(?MODULE),{send,Text,Level}).
+send(Text,Level) when Level=:=message;Level=:=debug -> gen_server:call(swarm_scope:ref(?MODULE),{send,Text,Level}).
 
 %% ---- Its gossip records; these run in the gossip process ----------------------------
 gossip_topic(<<"chat:",Id:32/binary>>) ->
@@ -44,7 +44,7 @@ gossip_topic(<<"chat:",Id:32/binary,":",N/binary>>) when byte_size(N)>0,byte_siz
 gossip_topic(_) -> undefined.
 
 gossip_event({delivered,Record}) ->
-    case swarm_session_scope:whereis(?MODULE) of undefined -> ok;Chat -> Chat ! {gossip,Record},ok end;
+    case swarm_scope:whereis(?MODULE) of undefined -> ok;Chat -> Chat ! {gossip,Record},ok end;
 gossip_event(_) -> ok.
 
 %% "! " marks an error in the Monitor's trace.
@@ -64,7 +64,7 @@ history() ->
     swarm_published_state:get(swarm_chat_state,[],[]).
 %% Level error is shown red, and under the bell of the Device it is about.
 notice(Topic,Subject,Text,Level) when Level=:=info;Level=:=error;Level=:=debug ->
-    gen_server:cast(swarm_session_scope:ref(?MODULE),{notice,Topic,Subject,Text,Level}).
+    gen_server:cast(swarm_scope:ref(?MODULE),{notice,Topic,Subject,Text,Level}).
 %% Debug is opt-in. Only problems go to trace chat.
 debug_on() -> swarm_settings:get(debug,false)=:=true.
 %% An incident (swarm_trace:emit/2): a measurement and a chat trace.
@@ -73,7 +73,7 @@ incident(Reason,Fields) ->
     trace(Fields#{reason => Reason,confidence => maps:get(confidence,Fields,<<"observed">>),
         session_us => maps:get(session_us,Fields,erlang:system_time(microsecond))}).
 trace(Fields) ->
-    case debug_on() andalso swarm_session_scope:whereis(?MODULE) of
+    case debug_on() andalso swarm_scope:whereis(?MODULE) of
         P when is_pid(P) -> gen_server:cast(P,{trace,Fields});
         _ -> ok
     end.
@@ -164,7 +164,7 @@ on_info({trace_line,Author,Id,Text,At,W},S) ->
         false -> {noreply,add_trace(Id,Author,Text,At,W,S)}
     end;
 on_info(resync,S) ->
-    case swarm_session_scope:whereis(swarm_session) of undefined -> ok;_ -> swarm_session:resend_chat() end,
+    case swarm_scope:whereis(swarm_membership) of undefined -> ok;_ -> swarm_membership:resend_chat() end,
     {noreply,S};
 on_info({swarm_crash_notice,Text},S) ->
     %% This worker may wait on the ordinary chat API; the failing process never
@@ -234,7 +234,7 @@ debug(Subject,Text,Fields,#{debug := D}=S) ->
             time => erlang:system_time(second),level => debug},
     S#{debug := lists:sublist([maps:merge(Fields,Entry)|D],100)}.
 terminate(_,_) ->
-    Other=[P || P <- swarm_session_scope:all(swarm_chat),P=/=self()],
+    Other=[P || P <- swarm_scope:all(swarm_chat),P=/=self()],
     Default=erlang:whereis(swarm_chat),
     case Other=:=[] andalso (Default=:=undefined orelse Default=:=self()) of
         true -> logger:remove_handler(swarm_chat);false -> ok end,ok.
@@ -242,7 +242,7 @@ terminate(_,_) ->
 publish(Text,Level,S) ->
     Id=swarm_hex:random(16),
     Self=swarm_authentication:device_id(),
-    case swarm_session:published_status() of
+    case swarm_membership:published_status() of
         #{state := authorized} ->
             Value=case Level of debug -> #{<<"level">> => <<"debug">>};message -> #{} end,
             case parts(Text,?TEXT_MAX) of
@@ -294,7 +294,7 @@ trace_timer(S) ->
 publish_trace(W,S) ->
     Text=swarm_trace:text(W),Id=swarm_hex:random(16),
     Author=swarm_authentication:device_id(),
-    case swarm_session:published_status() of
+    case swarm_membership:published_status() of
         #{state := authorized} -> swarm_gossip:observe(session,<<"chat:",Id/binary>>,
             #{<<"text">> => Text,<<"level">> => <<"trace">>,<<"trace">> => W});
         _ -> ok

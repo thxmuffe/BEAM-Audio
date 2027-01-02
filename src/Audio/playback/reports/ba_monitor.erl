@@ -115,7 +115,7 @@ named(Row) ->
         <<>> -> Row;Name -> Row#{name => Name}
     end.
 local_row(Self,Metrics) ->
-    case swarm_session_scope:whereis(ba_session_device_handler) of
+    case swarm_scope:whereis(ba_session_device_handler) of
         undefined -> #{id => Self,local => true,state => idle,name => swarm_device_label:local(Self)};
         _ -> #{id => Self,local => true,state => ok,capabilities => ba_session_device_handler:capabilities(Metrics)}
     end.

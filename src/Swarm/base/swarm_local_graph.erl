@@ -7,9 +7,9 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 start_link() -> swarm_device_scope:start_link(?MODULE).
-open(Key) -> gen_server:call(swarm_device_scope:ref(?MODULE),{open,{swarm_session_scope:current(),Key}}).
+open(Key) -> gen_server:call(swarm_device_scope:ref(?MODULE),{open,{swarm_scope:current(),Key}}).
 publish(Key,Value,Comparable) ->
-    gen_server:call(swarm_device_scope:ref(?MODULE),{publish,{swarm_session_scope:current(),Key},Value,Comparable}).
+    gen_server:call(swarm_device_scope:ref(?MODULE),{publish,{swarm_scope:current(),Key},Value,Comparable}).
 read(Key) ->
     try ets:lookup(swarm_device_scope:table(?MODULE),Key) of
         [{Key,Owner,Revision,At,Value,_}] ->
@@ -43,7 +43,7 @@ handle_info({'DOWN',Ref,process,Owner,_},S) ->
     case maps:take(Owner,S) of
         {#{ref := Ref,keys := Keys},Next} ->
             [ets:delete(swarm_device_scope:table(?MODULE),Key) || Key <- Keys],
-            [swarm_session_scope:run(Scope,fun() -> swarm_published_state:notify(Key) end) || {Scope,Key} <- Keys],
+            [swarm_scope:run(Scope,fun() -> swarm_published_state:notify(Key) end) || {Scope,Key} <- Keys],
             {noreply,Next};
         _ -> {noreply,S}
     end;

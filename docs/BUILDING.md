@@ -61,8 +61,8 @@ The root `rebar.config` explicitly selects Erlang source directories; DeviceWeb,
 the native engine and Reception have their own builds. Core builders must not
 require the product checkout. Product builders resolve BEAM_AUDIO_ROOT.
 
-Each local invitation/gossip scope has a swarm_session_sup tree under swarm_session_trees_sup. Its parent
-swarm_sessions_sup also owns the coordinator; they restart together. Device-wide
+Each local invitation/gossip scope has a swarm_sup tree under swarm_trees_sup. Its parent
+swarm_tabs_sup also owns the coordinator; they restart together. Device-wide
 identity/configuration and Reception connections remain outside that group. Read [design](DESIGN.md)
 and the [ownership report](OTP_OWNERSHIP.md) before changing failure boundaries.
 Runtime modules keep their stable names; folders do not define Erlang namespaces.

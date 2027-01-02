@@ -52,4 +52,4 @@ apply_consent(Consent) -> swarm_device_config:change(Consent,#{}).
 start_session(undefined) -> #{};
 start_session(#{<<"method">> := Method}=Command)
         when Method=:= <<"create_session">>;Method=:= <<"join_session">> ->
-    swarm_sessions:request(Command).
+    swarm_tabs:request(Command).

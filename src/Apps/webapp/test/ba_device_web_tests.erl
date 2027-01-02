@@ -217,7 +217,7 @@ direct_device(#{dir := Dir}=C) ->
         ?assertEqual(true,maps:get(microphone,swarm_device_config:consent())),
         ?assertEqual(undefined,whereis(ba_session_device_handler)),
         [#{<<"id">> := FirstTab}|_]=maps:get(<<"sessions">>,NativeClosed),
-        Monitor=swarm_session_scope:run(FirstTab,fun() -> swarm_monitor:snapshot(#{metrics => false,plain => []}) end),
+        Monitor=swarm_scope:run(FirstTab,fun() -> swarm_monitor:snapshot(#{metrics => false,plain => []}) end),
         ?assertMatch([#{local := true,state := idle}],maps:get(devices,Monitor)),
         {200,_,Undone}=post(URL,#{method => undo}),
         ?assertEqual(false,maps:get(<<"microphone">>,maps:get(<<"consent">>,json:decode(Undone)))),

@@ -157,7 +157,7 @@ command(sounds,_) -> {ok,ba_sounds:coming()};
 command(moving_sound,#{<<"speakers">> := Speakers,<<"path">> := Path,<<"notes">> := Notes,<<"ms">> := Ms}=R)
         when is_list(Speakers),is_list(Path),is_list(Notes),is_integer(Ms) ->
     After=maps:get(<<"after_ms">>,R,0),
-    case {swarm_session:published_status(),ba_calibration:participants()} of
+    case {swarm_membership:published_status(),ba_calibration:participants()} of
         {#{state := authorized,id := Self},{ok,Neighbours}} when is_integer(After),After>=0,After=<30000 ->
             ba_cues:moving_sound(Self,Neighbours,Speakers,Path,Notes,Ms,After);
         {_,{error,_}=Error} -> Error;
@@ -187,7 +187,7 @@ command(capability,#{<<"capability">> := K,<<"enabled">> := B}=R) ->
 command(audio_lifecycle,#{<<"active">> := Active}) when is_boolean(Active) ->
     swarm_trace:emit(<<"audio_lifecycle_changed">>,#{stage => <<"control">>,value => case Active of true -> 1;false -> 0 end}),
     application:set_env(ba_device,audio_suspended,not Active),
-    [ok=gen_server:call(P,case Active of true -> resume;false -> suspend end) || P <- swarm_session_scope:all(ba_stream_host)],
+    [ok=gen_server:call(P,case Active of true -> resume;false -> suspend end) || P <- swarm_scope:all(ba_stream_host)],
     swarm_published_state:notify(audio_changed);
 command(audio_engine_refresh,R) ->
     case maps:get(<<"broadcast_running">>,R,true) of

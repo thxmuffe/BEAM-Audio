@@ -157,7 +157,7 @@ collection_result_is_preserved_test() ->
     ?assertEqual(#{result => ok},swarm_cli_device:wait_for_collection(make_ref(),Pid,Ref)).
 
 only_collection_requests_are_cancelled_on_disconnect_test() ->
-    ?assert(swarm_sessions:cancellable_collection(#{<<"method">> => <<"session_report">>})),
-    ?assert(swarm_sessions:cancellable_collection(#{<<"method">> => <<"inspect">>})),
-    [?assertNot(swarm_sessions:cancellable_collection(#{<<"method">> => M})) ||
+    ?assert(swarm_tabs:cancellable_collection(#{<<"method">> => <<"session_report">>})),
+    ?assert(swarm_tabs:cancellable_collection(#{<<"method">> => <<"inspect">>})),
+    [?assertNot(swarm_tabs:cancellable_collection(#{<<"method">> => M})) ||
         M <- [<<"audio_control">>,<<"offset">>,<<"join_session">>,<<"silence">>]].

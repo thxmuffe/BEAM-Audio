@@ -5,7 +5,7 @@
 
 %% A scoped trapping resource owner, like the native engine boundary. It must
 %% be explicitly stopped when the Session tree shuts down.
-start_link(Parent) -> gen_server:start_link(swarm_session_scope:registration(ba_recovery_probe),?MODULE,Parent,[]).
+start_link(Parent) -> gen_server:start_link(swarm_scope:registration(ba_recovery_probe),?MODULE,Parent,[]).
 init(Parent) -> process_flag(trap_exit,true),{ok,Parent}.
 handle_call(token,_,S) -> {reply,ba_audio_policy:enter(playback),S};
 handle_call({revoke_permissions,_},_,S) -> {reply,ok,S}.
@@ -15,12 +15,12 @@ terminate(_,Parent) -> Parent ! {resource_stopped,self()},ok.
 
 dependency_recovery_test_() ->
     [{atom_to_list(Fault),{timeout,15,fun() -> fixture(fun() -> recover(Fault) end) end}}
-     || Fault <- [swarm_permission_pg,swarm_published_state,swarm_local_graph,swarm_sessions]].
+     || Fault <- [swarm_permission_pg,swarm_published_state,swarm_local_graph,swarm_tabs]].
 
 %% A VM monitor failure leaves earlier Device workers alone. The shared
 %% registry is a separate failure domain even when both roots coexist.
 host_recovery_test() -> fixture(fun() ->
-    Settings=whereis(swarm_settings),Sessions=whereis(swarm_sessions),
+    Settings=whereis(swarm_settings),Sessions=whereis(swarm_tabs),
     Monitor=whereis(swarm_stall),
     {ok,Host}=swarm_devices:start_link(),unlink(Host),
     try
@@ -41,7 +41,7 @@ host_recovery_test() -> fixture(fun() ->
         case is_process_alive(Host) of true -> gen_server:stop(Host);false -> ok end
     end,
     ?assertEqual(Settings,whereis(swarm_settings)),
-    ?assertEqual(Sessions,whereis(swarm_sessions))
+    ?assertEqual(Sessions,whereis(swarm_tabs))
 end).
 
 device_shutdown(Host,Device) ->
@@ -50,16 +50,16 @@ device_shutdown(Host,Device) ->
     ?assertEqual(undefined,whereis(swarm_devices_pg)).
 
 parallel_session_names_test() -> fixture(fun() ->
-    #{sessions := [#{id := A}]}=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
-    #{session_id := B}=swarm_sessions:request(#{<<"method">> => <<"new_session">>}),
+    #{sessions := [#{id := A}]}=swarm_tabs:request(#{<<"method">> => <<"list_sessions">>}),
+    #{session_id := B}=swarm_tabs:request(#{<<"method">> => <<"new_session">>}),
     First=scoped(A,swarm_join),Second=scoped(B,swarm_join),
     ?assertNotEqual(First,Second),
-    ?assertEqual(lists:sort([First,Second]),lists:sort(swarm_session_scope:all(swarm_join))),
+    ?assertEqual(lists:sort([First,Second]),lists:sort(swarm_scope:all(swarm_join))),
     exit(First,kill),
     await(fun() -> P=scoped(A,swarm_join),is_pid(P) andalso P=/=First end),
     ?assertEqual(Second,scoped(B,swarm_join)),
-    swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => A}),
-    await(fun() -> swarm_session_scope:all(swarm_join)=:=[Second] end)
+    swarm_tabs:request(#{<<"method">> => <<"close_session">>,<<"session">> => A}),
+    await(fun() -> swarm_scope:all(swarm_join)=:=[Second] end)
 end).
 
 pending_work_follows_owner_test_() ->
@@ -67,8 +67,8 @@ pending_work_follows_owner_test_() ->
      || Reason <- [normal,kill]].
 
 pending_work(Reason) ->
-    #{sessions := [#{id := Id}|_]}=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
-    Owner=whereis(swarm_sessions),Join=scoped(Id,swarm_join),
+    #{sessions := [#{id := Id}|_]}=swarm_tabs:request(#{<<"method">> => <<"list_sessions">>}),
+    Owner=whereis(swarm_tabs),Join=scoped(Id,swarm_join),
     ok=sys:suspend(Join),
     Client=client(#{<<"method">> => <<"leave_session">>,<<"session">> => Id}),
     {Ref,#{pid := Worker}}=pending(Owner,request),
@@ -76,46 +76,46 @@ pending_work(Reason) ->
     case Reason of normal -> gen_server:stop(Owner,normal,5000);kill -> exit(Owner,kill) end,
     receive {'DOWN',WorkerRef,process,Worker,_} -> ok after 1000 -> error(work_survived_owner) end,
     ?assertEqual(owner_down,result(Client)),
-    await(fun() -> is_pid(whereis(swarm_sessions)) andalso whereis(swarm_sessions)=/=Owner end),
-    Before=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    await(fun() -> is_pid(whereis(swarm_tabs)) andalso whereis(swarm_tabs)=/=Owner end),
+    Before=swarm_tabs:request(#{<<"method">> => <<"list_sessions">>}),
     %% An old monitor result cannot change a replacement local owner's view.
-    whereis(swarm_sessions) ! {'DOWN',Ref,process,Worker,{work_result,#{session => #{state => idle}}}},
-    ?assertEqual(Before,swarm_sessions:request(#{<<"method">> => <<"list_sessions">>})).
+    whereis(swarm_tabs) ! {'DOWN',Ref,process,Worker,{work_result,#{session => #{state => idle}}}},
+    ?assertEqual(Before,swarm_tabs:request(#{<<"method">> => <<"list_sessions">>})).
 
 work_failure_does_not_kill_owner_test() -> fixture(fun() ->
-    #{sessions := [#{id := Id}|_]}=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
-    Owner=whereis(swarm_sessions),Join=scoped(Id,swarm_join),ok=sys:suspend(Join),
+    #{sessions := [#{id := Id}|_]}=swarm_tabs:request(#{<<"method">> => <<"list_sessions">>}),
+    Owner=whereis(swarm_tabs),Join=scoped(Id,swarm_join),ok=sys:suspend(Join),
     try
         Client=client(#{<<"method">> => <<"leave_session">>,<<"session">> => Id}),
         {_,#{pid := Worker}}=pending(Owner,request),exit(Worker,kill),
         ?assertMatch(#{<<"error">> := <<"Session unavailable.">>},result(Client)),
-        ?assertEqual(Owner,whereis(swarm_sessions))
+        ?assertEqual(Owner,whereis(swarm_tabs))
     after sys:resume(Join) end
 end).
 
 closed_scope_rejects_late_result_test() -> fixture(fun() ->
-    #{sessions := [#{id := Id}|_]}=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
-    Owner=whereis(swarm_sessions),Join=scoped(Id,swarm_join),ok=sys:suspend(Join),
+    #{sessions := [#{id := Id}|_]}=swarm_tabs:request(#{<<"method">> => <<"list_sessions">>}),
+    Owner=whereis(swarm_tabs),Join=scoped(Id,swarm_join),ok=sys:suspend(Join),
     Client=client(#{<<"method">> => <<"leave_session">>,<<"session">> => Id}),
     _=pending(Owner,request),
-    #{<<"error">> := null}=swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Id}),
+    #{<<"error">> := null}=swarm_tabs:request(#{<<"method">> => <<"close_session">>,<<"session">> => Id}),
     _=pending(Owner,close),
     ok=sys:resume(Join),
     ?assertMatch(#{<<"error">> := <<"No open Session.">>},result(Client)),
-    #{sessions := Tabs}=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
+    #{sessions := Tabs}=swarm_tabs:request(#{<<"method">> => <<"list_sessions">>}),
     ?assertNot(lists:any(fun(#{id := Slot}) -> Slot=:=Id end,Tabs))
 end).
 
 %% Closing goes on in the background; joining the same Session again waits for it.
 join_waits_for_close_test() -> fixture(fun() ->
-    #{sessions := [#{id := Id}|_]}=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
-    #{<<"error">> := null,session_id := Target}=swarm_sessions:request(#{<<"method">> => <<"create_session">>,<<"session">> => Id,
+    #{sessions := [#{id := Id}|_]}=swarm_tabs:request(#{<<"method">> => <<"list_sessions">>}),
+    #{<<"error">> := null,session_id := Target}=swarm_tabs:request(#{<<"method">> => <<"create_session">>,<<"session">> => Id,
         <<"name">> => <<"Again">>,<<"receptions">> => [<<"ws://127.0.0.1:1/reception">>]}),
-    #{<<"error">> := null,<<"result">> := Link}=swarm_sessions:request(#{<<"method">> => <<"invitation">>,<<"session">> => Target}),
-    Owner=whereis(swarm_sessions),Join=scoped(Target,swarm_join),ok=sys:suspend(Join),
-    #{<<"error">> := null}=swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Target}),
+    #{<<"error">> := null,<<"result">> := Link}=swarm_tabs:request(#{<<"method">> => <<"invitation">>,<<"session">> => Target}),
+    Owner=whereis(swarm_tabs),Join=scoped(Target,swarm_join),ok=sys:suspend(Join),
+    #{<<"error">> := null}=swarm_tabs:request(#{<<"method">> => <<"close_session">>,<<"session">> => Target}),
     _=pending(Owner,close),
-    #{session_id := Slot}=swarm_sessions:request(#{<<"method">> => <<"new_session">>}),
+    #{session_id := Slot}=swarm_tabs:request(#{<<"method">> => <<"new_session">>}),
     Client=client(#{<<"method">> => <<"join_session">>,<<"session">> => Slot,<<"invitation">> => Link}),
     _=pending(Owner,replace),
     ?assertEqual(Join,scoped(Target,swarm_join)),
@@ -125,20 +125,20 @@ join_waits_for_close_test() -> fixture(fun() ->
 end).
 
 pending_tree_start_is_cancelled_test() -> fixture(fun() ->
-    _=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
-    Owner=whereis(swarm_sessions),Trees=whereis(swarm_session_trees_sup),ok=sys:suspend(Trees),
+    _=swarm_tabs:request(#{<<"method">> => <<"list_sessions">>}),
+    Owner=whereis(swarm_tabs),Trees=whereis(swarm_trees_sup),ok=sys:suspend(Trees),
     Client=client(#{<<"method">> => <<"new_session">>}),
     {_,#{pid := Worker}}=pending(Owner,new),Ref=monitor(process,Worker),
     ok=gen_server:stop(Owner,normal,5000),
     receive {'DOWN',Ref,process,Worker,_} -> ok after 1000 -> error(tree_start_survived_owner) end,
     ?assertEqual(owner_down,result(Client)),
-    await(fun() -> is_pid(whereis(swarm_session_trees_sup)) andalso whereis(swarm_session_trees_sup)=/=Trees end),
-    #{sessions := [_]}=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>})
+    await(fun() -> is_pid(whereis(swarm_trees_sup)) andalso whereis(swarm_trees_sup)=/=Trees end),
+    #{sessions := [_]}=swarm_tabs:request(#{<<"method">> => <<"list_sessions">>})
 end).
 
 client(Command) ->
     Parent=self(),spawn(fun() ->
-        Reply=try swarm_sessions:request(Command) catch exit:_ -> owner_down end,
+        Reply=try swarm_tabs:request(Command) catch exit:_ -> owner_down end,
         Parent ! {work_reply,self(),Reply}
     end).
 result(Client) -> receive {work_reply,Client,Reply} -> Reply after 2000 -> error(no_work_reply) end.
@@ -148,13 +148,13 @@ pending(Owner,Kind) ->
     [Job|_]=Find(),Job.
 
 recover(Fault) ->
-    #{sessions := [#{id := Blank}|_]}=swarm_sessions:request(#{<<"method">> => <<"list_sessions">>}),
-    #{session_id := A}=swarm_sessions:request(#{<<"method">> => <<"new_session">>}),
-    #{session_id := B}=swarm_sessions:request(#{<<"method">> => <<"new_session">>}),
+    #{sessions := [#{id := Blank}|_]}=swarm_tabs:request(#{<<"method">> => <<"list_sessions">>}),
+    #{session_id := A}=swarm_tabs:request(#{<<"method">> => <<"new_session">>}),
+    #{session_id := B}=swarm_tabs:request(#{<<"method">> => <<"new_session">>}),
     %% Simulate two saved Session IDs; no network/admission is needed to test
     %% restoration of their trees. The unsaved empty tab must not be resurrected.
     ok=swarm_settings:put(open_sessions,[A,B]),
-    OldTrees=[scoped(Id,swarm_session_sup) || Id <- [Blank,A,B]],
+    OldTrees=[scoped(Id,swarm_sup) || Id <- [Blank,A,B]],
     OldJoins=[scoped(Id,swarm_join) || Id <- [A,B]],
     ok=swarm_device_config:change(#{speaker => true},#{}),
     {ok,Resource}=resource(A),
@@ -163,21 +163,21 @@ recover(Fault) ->
     Stream=spawn(fun() -> ba_view_stream:run(fun(Event) -> Parent ! {recovery_view,Event} end) end),
     try
         await(fun() -> joined(Stream,undefined,swarm_configuration_state) andalso joined(Stream,A,swarm_join_state) end),
-        Settings=whereis(swarm_settings),Coordinator=whereis(swarm_sessions),
+        Settings=whereis(swarm_settings),Coordinator=whereis(swarm_tabs),
         OldFault=whereis(Fault),
         exit(OldFault,kill),
         await(fun() -> is_pid(whereis(Fault)) andalso whereis(Fault)=/=OldFault
-                      andalso is_pid(whereis(swarm_sessions)) andalso whereis(swarm_sessions)=/=Coordinator end),
+                      andalso is_pid(whereis(swarm_tabs)) andalso whereis(swarm_tabs)=/=Coordinator end),
         await(fun() -> lists:all(fun(P) -> not is_process_alive(P) end,[Resource|OldTrees++OldJoins]) end),
         receive {resource_stopped,Resource} -> ok after 1000 -> error(no_resource_stop) end,
-        await(fun() -> lists:sort([Id || {{session,Id},P,_,_} <- supervisor:which_children(swarm_session_trees_sup),is_pid(P)])=:=lists:sort([A,B]) end),
+        await(fun() -> lists:sort([Id || {{session,Id},P,_,_} <- supervisor:which_children(swarm_trees_sup),is_pid(P)])=:=lists:sort([A,B]) end),
         ?assertEqual(Settings,whereis(swarm_settings)),
         ?assert(is_pid(scoped(A,swarm_join))),?assert(is_pid(scoped(B,swarm_join))),
-        ok=swarm_session_scope:run(A,fun swarm_sessions:disconnect_all/0),
+        ok=swarm_scope:run(A,fun swarm_tabs:disconnect_all/0),
         [?assertMatch(#{returning := true},sys:get_state(scoped(Id,swarm_join))) || Id <- [A,B]],
         ?assertEqual([A,B],swarm_settings:get(open_sessions,[])),
-        ?assertEqual(undefined,scoped(Blank,swarm_session_sup)),
-        ?assertEqual(undefined,swarm_session_scope:run(Blank,fun() -> swarm_session_scope:table(swarm_join_state) end)),
+        ?assertEqual(undefined,scoped(Blank,swarm_sup)),
+        ?assertEqual(undefined,swarm_scope:run(Blank,fun() -> swarm_scope:table(swarm_join_state) end)),
         ?assert(is_process_alive(Stream)),
         await(fun() -> joined(Stream,undefined,swarm_configuration_state) andalso joined(Stream,A,swarm_join_state) end),
         Marker=atom_to_binary(Fault),
@@ -187,7 +187,7 @@ recover(Fault) ->
         %% Restored choices can issue fresh grants; stale generations cannot
         %% become valid under a replacement authority/permission group.
         await(fun() -> ba_audio_policy:allowed(playback) end),
-        case Fault of swarm_sessions -> ok;_ -> ?assertNot(ba_audio_policy:valid(playback,Token)) end,
+        case Fault of swarm_tabs -> ok;_ -> ?assertNot(ba_audio_policy:valid(playback,Token)) end,
         {ok,FreshResource}=resource(A),
         ?assertMatch({ok,_},gen_server:call(FreshResource,token)),
         ?assert(lists:member(FreshResource,pg:get_local_members(swarm_permission_pg,speaker))),
@@ -197,9 +197,9 @@ recover(Fault) ->
 
 resource(Id) ->
     Parent=self(),
-    supervisor:start_child(scoped(Id,swarm_session_sup),
+    supervisor:start_child(scoped(Id,swarm_sup),
         #{id => recovery_probe,start => {?MODULE,start_link,[Parent]},restart => temporary}).
-scoped(Id,Name) -> swarm_session_scope:run(Id,fun() -> swarm_session_scope:whereis(Name) end).
+scoped(Id,Name) -> swarm_scope:run(Id,fun() -> swarm_scope:whereis(Name) end).
 joined(Pid,Scope,Key) -> lists:member(Pid,pg:get_local_members(swarm_published_state,{Scope,Key})).
 await_view(Marker,Deadline) ->
     receive

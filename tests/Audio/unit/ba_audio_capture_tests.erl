@@ -151,9 +151,9 @@ output_change_stops_only_the_system_capture_test() ->
 %% Stops the pg scope again if it started it, so later tests start their own.
 listen() ->
     case pg:start(swarm_published_state) of {ok,Pg} -> put(started_pg,Pg);{error,{already_started,_}} -> ok end,
-    ok=pg:join(swarm_published_state,{swarm_session_scope:current(),audio_input_changed},self()).
+    ok=pg:join(swarm_published_state,{swarm_scope:current(),audio_input_changed},self()).
 unlisten() ->
-    _=pg:leave(swarm_published_state,{swarm_session_scope:current(),audio_input_changed},self()),
+    _=pg:leave(swarm_published_state,{swarm_scope:current(),audio_input_changed},self()),
     case erase(started_pg) of undefined -> ok;Pg -> gen_server:stop(Pg) end.
 
 %% Going off air while a listener's route changes must not take the audio worker down.

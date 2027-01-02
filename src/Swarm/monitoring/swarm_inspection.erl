@@ -28,7 +28,7 @@ valid_joins(#{<<"read">> := <<"joins">>,<<"before">> := B}=R) when map_size(R)=:
     true=swarm_json:count(B) andalso B>0,ok.
 
 joins(#{<<"read">> := <<"joins">>,<<"before">> := Before}=Read,Peer) ->
-    Scope=case Peer of <<"local">> -> all;_ -> swarm_session_scope:current() end,
+    Scope=case Peer of <<"local">> -> all;_ -> swarm_scope:current() end,
     swarm_join_history:page(Scope,Before,maps:get(<<"after_seq">>,Read,0),maps:get(<<"history_id">>,Read,undefined)).
 
 check_joins(#{<<"read">> := <<"joins">>,<<"before">> := Before,<<"after_seq">> := A,<<"history_id">> := H},#{<<"ok">> := V}) ->

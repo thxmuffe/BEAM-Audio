@@ -9,7 +9,7 @@
 
 start_link() -> gen_server:start_link({local,?MODULE},?MODULE,[],[]).
 attach(Target,Opts) ->
-    {ok,Pid,Crash}=gen_server:call(?MODULE,{attach,Target,Opts,swarm_device_scope:current(),swarm_session_scope:current()}),
+    {ok,Pid,Crash}=gen_server:call(?MODULE,{attach,Target,Opts,swarm_device_scope:current(),swarm_scope:current()}),
     monitor(process,Pid),
     {shared,Pid,Crash}.
 send(Pid,Command) -> gen_server:cast(Pid,{command,self(),Command}).

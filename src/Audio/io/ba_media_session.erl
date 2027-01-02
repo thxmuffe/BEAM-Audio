@@ -55,7 +55,7 @@ init(#{owner := Owner,role := Role,descriptor := D,attempt := Attempt,peer := Pe
             Watch=[Owner|[P || P <- [maps:get(source_pid,Args,undefined)],is_pid(P)]],
             [monitor(process,P) || P <- Watch],
             %% ba_audio_sup:start_media started the engine before this worker.
-            Engine=case Receiving of undefined -> swarm_session_scope:whereis(ba_audio_engine);_ -> Receiving end,
+            Engine=case Receiving of undefined -> swarm_scope:whereis(ba_audio_engine);_ -> Receiving end,
             monitor(process,Engine),
             {Public,Private}=crypto:generate_key(ecdh,x25519),
             S=#{owner => Owner,role => Role,descriptor => D,attempt => Attempt,peer => Peer,
@@ -325,7 +325,7 @@ ice_state(State,E,#{peer := Peer}=S) when State=:= <<"connected">>;State=:= <<"c
         Path -> S;
         _ ->
             logger:notice("Audio route: ICE ~ts via ~ts (~ts)",[State,Path,maps:get(remote_address,E,<<"?">>)]),
-            swarm_session:media_connected(Peer),
+            swarm_membership:media_connected(Peer),
             send_routes(S#{path := Path}),
             %% Timings settle again from the moment audio returns.
             case maps:take(reconnecting,S) of

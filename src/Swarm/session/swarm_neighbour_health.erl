@@ -7,7 +7,7 @@
 
 %% Read without waiting for the gossip process. Ages use the local clock.
 get(Peer) ->
-    Table=swarm_session_scope:table(swarm_gossip),
+    Table=swarm_scope:table(swarm_gossip),
     try
         Heard=ets:lookup_element(Table,{heard,Peer},2,unknown),
         Samples=ets:lookup_element(Table,{health,Peer},2,[]),
@@ -19,13 +19,13 @@ get(Peer) ->
 %% Time to process a signed answer includes local scheduling and remote work.
 -spec observe(binary(),timeout | non_neg_integer()) -> ok.
 observe(Peer,Outcome) ->
-    Table=swarm_session_scope:table(swarm_gossip),
+    Table=swarm_scope:table(swarm_gossip),
     Key={health,Peer},Now=now_ms(),
     Old=ets:lookup_element(Table,Key,2,[]),
     ets:insert(Table,{Key,[{Now,Outcome}|lists:sublist(Old,?WINDOW-1)]}),ok.
 
 forget(Peer) ->
-    ets:delete(swarm_session_scope:table(swarm_gossip),{health,Peer}),ok.
+    ets:delete(swarm_scope:table(swarm_gossip),{health,Peer}),ok.
 
 now_ms() -> erlang:monotonic_time(millisecond).
 recent(Samples,Now) -> [S || {At,_}=S <- Samples,Now-At < ?MAX_AGE_MS].

@@ -14,7 +14,7 @@
 -define(TICK_MS,1000).
 -define(DELAY_LEASE_MS,60000).
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% The Automatic writer asks for delay summaries: each renewal is news.
 gossip_topic(<<"watch_delay">>) -> {watch_delay,watch,?DELAY_LEASE_MS,fun(true) -> ok end};
@@ -33,7 +33,7 @@ report(Count,Sum) -> cast({report,Count,Sum}).
 %% A neighbour's summary of the listeners below it.
 folded(Child,Summary) -> cast({folded,Child,Summary}).
 
-cast(Message) -> gen_server:cast(swarm_session_scope:ref(?MODULE),Message).
+cast(Message) -> gen_server:cast(swarm_scope:ref(?MODULE),Message).
 
 init([]) ->
     erlang:send_after(?TICK_MS,self(),tick),
@@ -68,7 +68,7 @@ handle_info(_,S) -> {noreply,S}.
 %% A delay Watch is answered only while its author may set the Response time, a right that may reach this Device after it.
 confirm(#{watch := #{writer := Writer}=Watch}=S) -> S#{watch := Watch#{granted := may_ask(Writer)}};
 confirm(S) -> S.
-may_ask(Device) -> ba_response_setting:may_set(maps:get(Device,swarm_session:published_privileges(),[])).
+may_ask(Device) -> ba_response_setting:may_set(maps:get(Device,swarm_membership:published_privileges(),[])).
 
 parent(#{watch := #{parent := Parent,until := Until,granted := true}}) -> case Until>mono() of true -> Parent;false -> undefined end;
 parent(_) -> undefined.

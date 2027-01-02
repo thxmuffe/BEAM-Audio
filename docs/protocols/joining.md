@@ -3,7 +3,7 @@
 How a Device with an invitation link becomes a member and finds its
 neighbours. Message layers and keys are in [PROTOCOLS.md](../PROTOCOLS.md).
 Code: [swarm_join](../../src/Swarm/session/swarm_join.erl),
-[swarm_session](../../src/Swarm/session/swarm_session.erl),
+[swarm_membership](../../src/Swarm/session/swarm_membership.erl),
 [swarm_neighbours](../../src/Swarm/session/swarm_neighbours.erl),
 [swarm_direct_path](../../src/Swarm/network/swarm_direct_path.erl).
 

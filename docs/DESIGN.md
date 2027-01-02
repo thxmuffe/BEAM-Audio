@@ -589,14 +589,14 @@ swarm_device_sup                     rest_for_one: later children depend on earl
 ├─ swarm_saved_sessions           Session links saved for return
 ├─ swarm_reception_sup               one_for_one; one swarm_reception_connection per Reception URL
 ├─ ba_audio_device                one native control connection for all Sessions
-├─ swarm_sessions_sup                one_for_all: both restart together
-│  ├─ swarm_session_trees_sup        one_for_one; one tree per open Session
-│  │  └─ swarm_session_sup <id>      one_for_one
+├─ swarm_tabs_sup                one_for_all: both restart together
+│  ├─ swarm_trees_sup        one_for_one; one tree per open Session
+│  │  └─ swarm_sup <id>      one_for_one
 │  │     ├─ swarm_gossip_store       own records and Session settings, saved for this Session
 │  │     ├─ swarm_reception          mailbox and routing for this Session
 │  │     ├─ swarm_join               joining; starts the runtime below
-│  │     └─ swarm_session_runtime_sup   rest_for_one, stops when swarm_session ends
-│  │        ├─ swarm_session         membership; neighbour search and repair (module swarm_neighbours) run inside it
+│  │     └─ swarm_runtime_sup   rest_for_one, stops when swarm_membership ends
+│  │        ├─ swarm_membership         membership; neighbour search and repair (module swarm_neighbours) run inside it
 │  │        ├─ swarm_gossip          the Device lane: forwards records between neighbours
 │  │        ├─ swarm_gossip_lanes_sup   one_for_one; one swarm_gossip_lane per other lane (section 9, point 13)
 │  │        ├─ ba_session_device_sup  rest_for_one
@@ -623,7 +623,7 @@ swarm_device_sup                     rest_for_one: later children depend on earl
 │  │           ├─ ba_audio_engine    Session controller for the shared native engine
 │  │           ├─ ba_audio_source    one per published Source
 │  │           └─ ba_media_session   one per stream being received
-│  └─ swarm_sessions                 coordinator; saves and restores Session trees
+│  └─ swarm_tabs                 coordinator; saves and restores Session trees
 └─ swarm_stall
 ```
 
@@ -724,7 +724,7 @@ is cut. They are agreed; the code does not follow them everywhere yet.
    in `tests/Swarm/control/dependency-baseline.txt` (none today) and the list may only shrink.
    The same check rejects calls from Swarm to Audio and calls from either library to Apps.
 3. **Context is passed in.** A component takes the Session, its settings and its clock as arguments.
-   It does not look them up from the environment (`swarm_session_scope`, `swarm_settings`: 249 and 84
+   It does not look them up from the environment (`swarm_scope`, `swarm_settings`: 249 and 84
    calls today). The process that starts a component reads them once. This is what lets a
    component run alone.
 4. **One result shape.** `ok`, `{ok,Value}` or `{error,Reason}`. An absent value is `undefined`
@@ -787,7 +787,7 @@ ACK protocols and speculative isolation/ledger designs is
 - `ba_response_policy` and `ba_product_manual` are optional modules a product may supply;
   the core looks them up by these names.
 - Product applications: AVOIN; shared Swift UI package: AVOINKit.
-- Session trees: swarm_session_sup; tabs: swarm_sessions; namespace: swarm_session_scope.
+- Session trees: swarm_sup; tabs: swarm_tabs; namespace: swarm_scope.
 - Invitations: current `beamaudio://s/<ticket>` format only.
 - Terminology is in the glossary (section 4), including the distinction between Ban and Kick.
 
@@ -1156,9 +1156,9 @@ timing metadata and bounded results cross into Erlang.
 
     | Lane | Holds | Work done by |
     |---|---|---|
-    | Device (main) | Neighbour searches and path setup, presence, bans, `kept:` observations, and reads of what a Device itself is: state, capabilities, logs | `swarm_gossip`, `swarm_session`, `swarm_reads` |
+    | Device (main) | Neighbour searches and path setup, presence, bans, `kept:` observations, and reads of what a Device itself is: state, capabilities, logs | `swarm_gossip`, `swarm_membership`, `swarm_reads` |
     | Chat | Chat lines | `swarm_chat` |
-    | Session | What everyone follows: rights and wishes for them, Response time and its delays, Session name, silence, the volume, calibration, requests to every Device to change its settings | `swarm_session`, `ba_response_time`, `ba_delay_watch`, `avoin_calibration_results`, the Device Handler |
+    | Session | What everyone follows: rights and wishes for them, Response time and its delays, Session name, silence, the volume, calibration, requests to every Device to change its settings | `swarm_membership`, `ba_response_time`, `ba_delay_watch`, `avoin_calibration_results`, the Device Handler |
     | Streams | Publications, stream setup, rating | `ba_stream_host` |
     | Graph | Watches, collections and their answers, and reads of measured histories | `swarm_watch`, `swarm_collection`, `swarm_reads` |
     | Playback | Playback steps and results | `ba_playback_control` |
@@ -1176,6 +1176,6 @@ timing metadata and bounded results cross into Erlang.
     **Nothing on the wire changed**, so a Device with lanes and one without work together.
     **Open.** A Device's rating uses the longest queue among the lanes; what waits inside the stream lane for a
     slow host is not counted there. Each Device records every lane's queue, with what waits inside it, and the queue of
-    `swarm_session`, which works for two lanes, beside its levels, and the Session report shows
+    `swarm_membership`, which works for two lanes, beside its levels, and the Session report shows
     them (`swarm_gossip_owners:waiting/0`). Nothing bounds a lane that is flooded with records that are
     each their own.

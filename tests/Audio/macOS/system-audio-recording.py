@@ -231,7 +231,7 @@ def main():
     if sys.platform != "darwin" or not shutil.which("afplay"):
         print("UNAVAILABLE: needs macOS and afplay")
         return 2
-    for need in ("builds/Audio/ba_audio_engine", "builds/intermediates/control/default/lib/swarm/ebin/swarm_session.beam",
+    for need in ("builds/Audio/ba_audio_engine", "builds/intermediates/control/default/lib/swarm/ebin/swarm_membership.beam",
                  "builds/Swarm/Reception/default/lib/reception/ebin/reception.app"):
         if not (ROOT / need).exists():
             print(f"UNAVAILABLE: build missing: {need} (run ./build.sh core and the engine build)")

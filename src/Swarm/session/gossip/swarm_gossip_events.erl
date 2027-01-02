@@ -23,10 +23,10 @@ deliver(Record,_) -> deliver(Record).
 
 %% The module that decides what a newer record means.
 deliver(#{author := A,topic := <<"device">>,value := #{<<"name">> := Name}}) ->
-    gen_server:cast(swarm_session_scope:ref(swarm_join),{peer_name,A,Name});
+    gen_server:cast(swarm_scope:ref(swarm_join),{peer_name,A,Name});
 %% An orderly departure ends the neighbour relationship; no online heartbeat.
 deliver(#{author := A,topic := <<"here">>,value := false}) ->
-    case swarm_session_scope:whereis(swarm_session) of undefined -> ok;P -> P ! {departed,A} end;
+    case swarm_scope:whereis(swarm_membership) of undefined -> ok;P -> P ! {departed,A} end;
 deliver(#{topic := <<"ban">>}) -> ok;
 deliver(#{author := A,topic := <<"spares">>,value := Ids}) -> session({spares,A,Ids});
 deliver(#{author := A,topic := <<"neighbour">>,value := #{<<"join">> := Join,<<"decision">> := Decision}}) ->
@@ -38,4 +38,4 @@ deliver(#{topic := <<"kept:",_/binary>>}) -> ok;
 %% Every other topic goes to its lane (swarm_gossip_owners).
 deliver(Record) -> swarm_gossip_owners:deliver(Record).
 
-session(Event) -> gen_server:cast(swarm_session_scope:ref(swarm_session),Event).
+session(Event) -> gen_server:cast(swarm_scope:ref(swarm_membership),Event).

@@ -6,30 +6,30 @@
 %% privileges are in swarm_privileges, the Session's name in
 %% swarm_session_records. Wishes, answers and bans arrive as gossip (swarm_gossip
 %% deliver/1); nothing here waits for another Device.
--module(swarm_session).
+-module(swarm_membership).
 -behaviour(gen_server).
 -export([start_link/0,status/0,published_status/0,published_privileges/0,current/0,membership_view/0,invite/1,ban/2,forget/1,avoid/2,neighbourhoods/0,set_neighbourhoods/1,resend_chat/0,media_connected/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 %% Shared Session view and persistence, called within this process.
 -export([changed/1,publish/1]).
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
-status() -> gen_server:call(swarm_session_scope:ref(?MODULE),status).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
+status() -> gen_server:call(swarm_scope:ref(?MODULE),status).
 membership_view() ->
     swarm_published_state:get(swarm_membership_state,[membership],{[],unavailable}).
-current() -> gen_server:call(swarm_session_scope:ref(?MODULE),current).
-invite(TTL) -> gen_server:call(swarm_session_scope:ref(?MODULE),{invite,TTL}).
-ban(Device,Banned) -> gen_server:call(swarm_session_scope:ref(?MODULE),{ban,Device,Banned}).
-neighbourhoods() -> gen_server:call(swarm_session_scope:ref(?MODULE),neighbourhoods).
-set_neighbourhoods(Prefs) -> gen_server:call(swarm_session_scope:ref(?MODULE),{set_neighbourhoods,Prefs}).
-avoid(Peer,Flag) -> gen_server:call(swarm_session_scope:ref(?MODULE),{avoid,Peer,Flag}).
+current() -> gen_server:call(swarm_scope:ref(?MODULE),current).
+invite(TTL) -> gen_server:call(swarm_scope:ref(?MODULE),{invite,TTL}).
+ban(Device,Banned) -> gen_server:call(swarm_scope:ref(?MODULE),{ban,Device,Banned}).
+neighbourhoods() -> gen_server:call(swarm_scope:ref(?MODULE),neighbourhoods).
+set_neighbourhoods(Prefs) -> gen_server:call(swarm_scope:ref(?MODULE),{set_neighbourhoods,Prefs}).
+avoid(Peer,Flag) -> gen_server:call(swarm_scope:ref(?MODULE),{avoid,Peer,Flag}).
 %% Forget is a local decision. Never publish it to the Swarm.
 forget(Device) -> avoid(Device,true).
-resend_chat() -> gen_server:cast(swarm_session_scope:ref(?MODULE),resend_chat).
-media_connected(Peer) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{media_connected,Peer}).
+resend_chat() -> gen_server:cast(swarm_scope:ref(?MODULE),resend_chat).
+media_connected(Peer) -> gen_server:cast(swarm_scope:ref(?MODULE),{media_connected,Peer}).
 
 init([]) ->
     {Pub,Private} = swarm_authentication:identity(),Id = binary:encode_hex(Pub),
-    {ok,Config} = swarm_session_scope:get_env(session_membership),
+    {ok,Config} = swarm_scope:get_env(session_membership),
     _=swarm_published_state:open(swarm_membership_state),
     Policy=swarm_settings:component(session_policy),
     Policy:init(),
@@ -210,7 +210,7 @@ on_cast({encountered,Peer,_Revision},#{state := authorized}=S) ->
 %% A Device said it is here or gone (gossip): presence changes now.
 on_cast(refresh,S) -> {noreply,swarm_neighbours:refresh(S)};
 on_cast({media_connected,Peer},#{state := authorized,session := Session}=S) ->
-    swarm_sessions:remember_peer(Session,Peer),{noreply,S};
+    swarm_tabs:remember_peer(Session,Peer),{noreply,S};
 on_cast({introduction,Peer,Search},#{state := authorized}=S) ->
     {noreply,swarm_neighbours:introduction(Peer,Search,S)};
 on_cast({neighbour_callback,Peer,Search,Value},#{state := authorized}=S) ->
@@ -264,7 +264,7 @@ publish(#{state := authorized}=S) ->
 publish(S) -> S.
 chat_view(S) ->
     View = view(S),chat({session_privileges,maps:get(device_privileges,View)}),View.
-chat(Event) -> case swarm_session_scope:whereis(swarm_chat) of undefined -> ok;Chat -> Chat ! Event,ok end.
+chat(Event) -> case swarm_scope:whereis(swarm_chat) of undefined -> ok;Chat -> Chat ! Event,ok end.
 
 contacts(S) -> swarm_neighbours:contacts(S).
 grant_holder_present(#{id := Self}=S) ->

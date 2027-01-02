@@ -16,12 +16,12 @@
 
 %% Lane is also the name it is registered under; Worker a role or none.
 -spec start_link(atom(),atom()) -> gen_server:start_ret().
-start_link(Lane,Worker) -> gen_server:start_link(swarm_session_scope:registration(Lane),?MODULE,{Lane,Worker},[]).
+start_link(Lane,Worker) -> gen_server:start_link(swarm_scope:registration(Lane),?MODULE,{Lane,Worker},[]).
 
 %% From the Device lane: never waits. A lane that is not running gets what stands
 %% when it starts (init/1).
 send(Lane,Owner,Event) ->
-    case swarm_session_scope:whereis(Lane) of undefined -> ok;Pid -> Pid ! {gossip,Owner,Event},ok end.
+    case swarm_scope:whereis(Lane) of undefined -> ok;Pid -> Pid ! {gossip,Owner,Event},ok end.
 
 init({Lane,Worker}) ->
     swarm_gossip:replay_lane(Lane),
@@ -90,7 +90,7 @@ tell(Owner,Event) ->
 
 taking(none) -> undefined;
 taking(Worker) ->
-    case swarm_session_scope:whereis(Worker) of
+    case swarm_scope:whereis(Worker) of
         undefined -> undefined;
         Pid -> gen_server:send_request(Pid,gossip_taken)
     end.

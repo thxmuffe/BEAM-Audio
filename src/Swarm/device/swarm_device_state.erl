@@ -41,7 +41,7 @@ connected(Id,Session,Base) ->
     Activity=swarm_gossip_heard:device_activity(),
     Peers=[P || P <- swarm_direct_path:connected(),lists:member(P,maps:get(participants,Session,[]))],
     Live=maps:from_keys(Peers,true),
-    Connected=lists:usort(maps:keys(Live)++swarm_sessions:connected_peers(maps:get(session,Session,undefined))),
+    Connected=lists:usort(maps:keys(Live)++swarm_tabs:connected_peers(maps:get(session,Session,undefined))),
     Banned=lists:sort(swarm_gossip:banned()),
     History=maps:from_keys(Connected,true),
     Shown=[D || D <- lists:usort(Connected++maps:keys(Paths)++maps:get(members,Session,[])),not lists:member(D,Banned)],
@@ -61,4 +61,4 @@ connected(Id,Session,Base) ->
           avoided_neighbours => swarm_exclusions:avoided(),banned => Banned,direct => Paths,messages := swarm_chat:history()}.
 
 device_privileges() ->
-    maps:map(fun(_,Wires) -> swarm_privileges:names(Wires) end,swarm_session:published_privileges()).
+    maps:map(fun(_,Wires) -> swarm_privileges:names(Wires) end,swarm_membership:published_privileges()).

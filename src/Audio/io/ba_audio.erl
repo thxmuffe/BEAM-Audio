@@ -20,8 +20,8 @@ publish(Offer0,Owner) when is_pid(Owner),node(Owner)=:=node() ->
     end.
 rebind(Source,Clock) when node(Source)=:=node() -> gen_server:call(Source,{rebind,Clock}).
 sources() ->
-    case swarm_session_scope:whereis(ba_audio_sup) of undefined -> [];_ ->
-        [P || {{source,_},P,_,_} <- supervisor:which_children(swarm_session_scope:ref(ba_audio_sup)),is_pid(P)] end.
+    case swarm_scope:whereis(ba_audio_sup) of undefined -> [];_ ->
+        [P || {{source,_},P,_,_} <- supervisor:which_children(swarm_scope:ref(ba_audio_sup)),is_pid(P)] end.
 describe(Source) when is_pid(Source),node(Source)=:=node() -> gen_server:call(Source,describe).
 with_runtime(Fun) -> case ba_audio_sup:ensure_started() of ok -> Fun();Error -> Error end.
 validate_offer(#{name := Name,source_key := Key,profiles := #{channel := D} = Profiles})

@@ -216,11 +216,11 @@ fixture(F) ->
     View=#{local_permissions => [swarm_privileges:wire(on_air)]},
     Membership=spawn(fun Loop() -> receive {'$gen_call',From,current} -> gen_server:reply(From,{ok,View}),Loop() end end),
     Gossip=spawn(fun Loop() -> receive {'$gen_cast',{make,self,Topic,Value}} -> Parent ! {promised,Topic,Value},Loop() end end),
-    true=register(swarm_session,Membership),true=register(swarm_gossip,Gossip),
+    true=register(swarm_membership,Membership),true=register(swarm_gossip,Gossip),
     S=#{sources => #{},offers => #{},subscriptions => #{},providers => #{},publications => #{},lapses => #{},contracts => #{},suspended => false},
     try F(S,Peer) after
         receive reconcile -> ok after 0 -> ok end,
-        unregister(swarm_session),unregister(swarm_gossip),gen_server:stop(Graph),
+        unregister(swarm_membership),unregister(swarm_gossip),gen_server:stop(Graph),
         [gen_server:stop(Pg) || is_pid(Pg)],
         [exit(P,kill) || P <- [Membership,Gossip]],
         case OldSeed of false -> os:unsetenv("BA_IDENTITY_SEED");_ -> os:putenv("BA_IDENTITY_SEED",OldSeed) end
@@ -231,7 +231,7 @@ fixture(F) ->
 %% Stops the pg scope again if it started it, so later tests start their own.
 listen() ->
     case pg:start(swarm_published_state) of {ok,Pg} -> put(started_pg,Pg);{error,{already_started,_}} -> ok end,
-    ok=pg:join(swarm_published_state,{swarm_session_scope:current(),audio_input_changed},self()).
+    ok=pg:join(swarm_published_state,{swarm_scope:current(),audio_input_changed},self()).
 unlisten() ->
-    _=pg:leave(swarm_published_state,{swarm_session_scope:current(),audio_input_changed},self()),
+    _=pg:leave(swarm_published_state,{swarm_scope:current(),audio_input_changed},self()),
     case erase(started_pg) of undefined -> ok;Pg -> gen_server:stop(Pg) end.

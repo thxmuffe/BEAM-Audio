@@ -9,7 +9,7 @@
 -ifdef(TEST).
 -export([remote_control_refused/1]).
 -endif.
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?SERVER),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?SERVER),?MODULE,[],[]).
 %% A scoped Session's ID is derived from this Device's key and the scope's nonce.
 create(Name,Receptions,Nonce) -> create(Name,Receptions,Nonce,#{}).
 %% Options may mark the new Session's invitation remote control (AVOIN plan,
@@ -20,28 +20,28 @@ create(Name,Receptions,Nonce,Options) ->
         _ -> #{mode => create,name => Name,receptions => Receptions,nonce => Nonce} end,
     Config=case maps:get(remote_control,Options,false) of true -> Base#{remote_control => true};false -> Base end,
     Full=maps:merge(Config,maps:with([seed,expires],Options)),
-    start(case swarm_session_scope:current() of undefined -> Full;Id -> Full#{session => Id} end).
+    start(case swarm_scope:current() of undefined -> Full;Id -> Full#{session => Id} end).
 join(Link) -> join(Link,undefined).
 join(Link,undefined) -> start(#{mode => join,invitation => Link});
 join(Link,Reception) -> start(#{mode => join,invitation => Link,reception => Reception}).
-start(Config) -> gen_server:call(swarm_session_scope:ref(?SERVER),{start,Config},15000).
-consent_token(Key) -> gen_server:call(swarm_session_scope:ref(?SERVER),{consent_token,Key}).
-set_consent(Key,B) when is_boolean(B) -> gen_server:call(swarm_session_scope:ref(?SERVER),{consent,Key,B}).
-revoke(Key) -> gen_server:cast(swarm_session_scope:ref(?SERVER),{revoke,Key}).
-status() -> gen_server:call(swarm_session_scope:ref(?SERVER),status).
-connection() -> gen_server:call(swarm_session_scope:ref(?SERVER),connection).
-disconnect() -> gen_server:call(swarm_session_scope:ref(?SERVER),disconnect,15000).
-disconnect(Id) -> gen_server:call(swarm_session_scope:name(Id,?SERVER),disconnect,15000).
-remember(Pid,Saved) -> gen_server:cast(swarm_session_scope:ref(?SERVER),{remember,Pid,Saved}).
-leave() -> gen_server:call(swarm_session_scope:ref(?SERVER),leave,15000).
-forget_session(Session) -> gen_server:call(swarm_session_scope:ref(?SERVER),{forget_session,Session},15000).
+start(Config) -> gen_server:call(swarm_scope:ref(?SERVER),{start,Config},15000).
+consent_token(Key) -> gen_server:call(swarm_scope:ref(?SERVER),{consent_token,Key}).
+set_consent(Key,B) when is_boolean(B) -> gen_server:call(swarm_scope:ref(?SERVER),{consent,Key,B}).
+revoke(Key) -> gen_server:cast(swarm_scope:ref(?SERVER),{revoke,Key}).
+status() -> gen_server:call(swarm_scope:ref(?SERVER),status).
+connection() -> gen_server:call(swarm_scope:ref(?SERVER),connection).
+disconnect() -> gen_server:call(swarm_scope:ref(?SERVER),disconnect,15000).
+disconnect(Id) -> gen_server:call(swarm_scope:name(Id,?SERVER),disconnect,15000).
+remember(Pid,Saved) -> gen_server:cast(swarm_scope:ref(?SERVER),{remember,Pid,Saved}).
+leave() -> gen_server:call(swarm_scope:ref(?SERVER),leave,15000).
+forget_session(Session) -> gen_server:call(swarm_scope:ref(?SERVER),{forget_session,Session},15000).
 %% What this Device keeps for a Session: its saved link and privilege policy
 %% (swarm_device_store), and its own records for it (swarm_gossip_store).
 forget_local(Session) -> ok=swarm_device_store:forget_session(Session),ok=swarm_gossip_store:forget(Session).
-ended(Membership) -> gen_server:cast(swarm_session_scope:ref(?SERVER),{ended,Membership}).
+ended(Membership) -> gen_server:cast(swarm_scope:ref(?SERVER),{ended,Membership}).
 init([]) ->
     %% Load the record schema's atoms before binary_to_term(...,[safe]).
-    {module,swarm_session}=code:ensure_loaded(swarm_session),
+    {module,swarm_membership}=code:ensure_loaded(swarm_membership),
     Saved=swarm_device_store:load(session_connection,undefined),
     self() ! cleanup,
     _=swarm_published_state:open(swarm_join_state),
@@ -64,7 +64,7 @@ publish_result(Old,{noreply,Next}=Result) when Old=/=Next -> publish_transition(
 publish_result(_,Result) -> Result.
 
 publish_transition(#{state := active},#{state := idle}=Next) ->
-    [swarm_sessions:ended(Scope) || not maps:get(returning,Next,false),Scope <- [swarm_session_scope:current()],is_binary(Scope)],
+    [swarm_tabs:ended(Scope) || not maps:get(returning,Next,false),Scope <- [swarm_scope:current()],is_binary(Scope)],
     publish(Next);
 publish_transition(_,Next) -> publish(Next).
 
@@ -87,9 +87,9 @@ connection_details(_) -> #{}.
 published() ->
     Join=swarm_published_state:get(swarm_join_state,[],#{state => idle}),
     Session=case maps:get(state,Join) of
-        active -> swarm_session:published_status();
+        active -> swarm_membership:published_status();
         starting -> (maps:with([session,name],Join))#{state => joining};
-        leaving -> maps:merge(swarm_session:published_status(),#{state => leaving});
+        leaving -> maps:merge(swarm_membership:published_status(),#{state => leaving});
         idle -> #{state => idle}
     end,
     #{session => Session,connection => connection_projection(Join,Session),consent => maps:get(consent,Join,#{})}.
@@ -118,9 +118,9 @@ on_call({start,Input},_,#{state := idle}=S) ->
     end;
 on_call({start,_},_,S) -> {reply,{error,already_in_session},S};
 on_call(leave,_,#{state := active}=S) ->
-    %% Privileges are kept in every case (swarm_session's saved policy);
+    %% Privileges are kept in every case (swarm_membership's saved policy);
     %% only a grant holder also keeps the intent to return on next start.
-    case lists:member(<<"grant">>,maps:get(privileges,swarm_session:status(),[])) of
+    case lists:member(<<"grant">>,maps:get(privileges,swarm_membership:status(),[])) of
         true -> {reply,ok,stop(S)};
         false -> {reply,ok,forget(stop(S))}
     end;
@@ -165,7 +165,7 @@ on_cast({remember,Membership,Saved},#{membership := Membership}=S) ->
 on_cast(_,S) -> {noreply,S}.
 on_info(cleanup,S) ->
     %% Recreate local workers before restoring saved participation or ownership.
-    swarm_session_scope:unset_env(session_membership),
+    swarm_scope:unset_env(session_membership),
     restore_saved(stop(S));
 on_info({'DOWN',Ref,process,_,_},#{monitor := Ref}=S) -> {noreply,stop(S,runtime_down)};
 on_info(_,S) -> {noreply,S}.
@@ -191,35 +191,35 @@ stop(S,Reason) ->
     end,
     case maps:find(monitor,S) of {ok,Ref} -> demonitor(Ref,[flush]);error -> ok end,
     %% Hand the departure promise to the direct paths before stopping them.
-    case swarm_session_scope:whereis(swarm_gossip) of
+    case swarm_scope:whereis(swarm_gossip) of
         undefined -> ok;
         _ -> try swarm_gossip:observe_now(self,<<"here">>,false) catch exit:_ -> ok end
     end,
     %% Application workers that need the runtime during shutdown go first.
     lists:foreach(fun({Parent,Child}) ->
-        case swarm_session_scope:whereis(Parent) of
+        case swarm_scope:whereis(Parent) of
             undefined -> ok;
             Pid -> try supervisor:terminate_child(Pid,Child) catch exit:_ -> ok end
         end
     end,swarm_settings:component(stop_before_runtime)),
-    supervisor:terminate_child(swarm_session_scope:ref(swarm_session_sup),swarm_session_runtime_sup),
-    supervisor:delete_child(swarm_session_scope:ref(swarm_session_sup),swarm_session_runtime_sup),
+    supervisor:terminate_child(swarm_scope:ref(swarm_sup),swarm_runtime_sup),
+    supervisor:delete_child(swarm_scope:ref(swarm_sup),swarm_runtime_sup),
     _=try swarm_gossip_store:flush() catch exit:_ -> ok end,
     swarm_reception:reset(),(maps:with([remembered],S))#{state => idle,connection_state => unavailable}.
 activate(Config,S) ->
     publish(S#{state := starting}),
-    swarm_session_scope:set_env(session_membership,Config),
-    Result=supervisor:start_child(swarm_session_scope:ref(swarm_session_sup),#{id => swarm_session_runtime_sup,
-        start => {swarm_session_runtime_sup,start_link,[is_map_key(seed,Config)]},restart => temporary,
+    swarm_scope:set_env(session_membership,Config),
+    Result=supervisor:start_child(swarm_scope:ref(swarm_sup),#{id => swarm_runtime_sup,
+        start => {swarm_runtime_sup,start_link,[is_map_key(seed,Config)]},restart => temporary,
         type => supervisor,shutdown => infinity}),
-    swarm_session_scope:unset_env(session_membership),
+    swarm_scope:unset_env(session_membership),
     case Result of
         {ok,Pid} ->
             Policy=swarm_settings:component(session_policy),
             %% A system Session has no audio to consent to.
             Consent=case is_map_key(seed,Config) of true -> #{};false -> Policy:join_consent() end,
             {ok,apply_consent(Consent,S#{state := active,pid => Pid,monitor => monitor(process,Pid),
-            membership => swarm_session_scope:whereis(swarm_session),connection_state := rejoining})};
+            membership => swarm_scope:whereis(swarm_membership),connection_state := rejoining})};
         {error,_} -> swarm_join_history:ended(failed),swarm_reception:reset(),
             {{error,session_start_failed},S#{connection_state := failed}}
     end.
@@ -228,7 +228,7 @@ forget(S) -> ok=swarm_device_store:save(session_connection,undefined),
 %% Being banned clears saved return intent: the return link and that Session's
 %% saved privilege policy (Leave keeps the policy so a Device can return).
 ended_session(S) ->
-    Session=try maps:get(session,swarm_session:status(),undefined) catch _:_ -> undefined end,
+    Session=try maps:get(session,swarm_membership:status(),undefined) catch _:_ -> undefined end,
     Next=forget(stop(S,ended)),
     case is_binary(Session) of true -> ok=forget_local(Session);false -> ok end,
     Next.
@@ -278,7 +278,7 @@ holds_grant(_) -> false.
 owner_fallback(<<>>) -> <<"the hosting Device">>;
 owner_fallback(Id) -> <<"Device ",(binary:part(Id,0,min(12,byte_size(Id))))/binary>>.
 membership_status() ->
-    try swarm_session:status() catch exit:_ -> #{state => ending} end.
+    try swarm_membership:status() catch exit:_ -> #{state => ending} end.
 valid(#{mode := create}=Config) when not is_map_key(remote_control,Config) ->
     valid(Config#{remote_control => false});
 valid(#{mode := create,name := Name,receptions := Receptions,remote_control := RC}) when is_boolean(RC) ->

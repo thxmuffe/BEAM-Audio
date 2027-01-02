@@ -32,14 +32,14 @@ gossip_event({delivered,#{author := A,topic := <<"calibrate:",Id/binary>>,value 
 gossip_event({delivered,#{topic := <<"loudness">>,value := #{<<"group">> := Id}}}) ->
     ba_calibration:event({loudness,Id});
 gossip_event({delivered,#{author := A,topic := <<"calibration_volume">>,value := #{<<"round">> := Id},revision := At}}) ->
-    case swarm_session:published_status() of
+    case swarm_membership:published_status() of
         #{id := A} -> ok;
         _ -> ba_calibration:event({began,Id,At})
     end;
 %% The retained model is read from gossip by round. Replaying a saved
 %% placement never starts a sound or changes an existing alignment.
 gossip_event({delivered,#{author := A,subject := Device,topic := <<"place_speakers">>,value := V}}) ->
-    case swarm_session:published_status() of
+    case swarm_membership:published_status() of
         #{id := Device} -> ba_calibration:event({move,A,V});
         _ -> ok
     end;

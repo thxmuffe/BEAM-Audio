@@ -31,7 +31,7 @@ valid(Commands) ->
 %% from a Device that can give rights there: the same authority config_request
 %% already uses, not a new concept.
 authorized() ->
-    case swarm_session:status() of
+    case swarm_membership:status() of
         #{remote_control := true,id := Self,grant_holders := Hosts} -> lists:member(Self,Hosts);
         _ -> false
     end.
@@ -43,7 +43,7 @@ gossip_topic(_) -> undefined.
 
 gossip_event({delivered,#{author := Author,topic := <<"remote_command">>,value := #{<<"commands">> := Commands}}}) ->
     case authorized_sender(Author) of
-        true -> _=swarm_session_scope:spawn(fun() -> lists:foreach(fun run/1,Commands) end),ok;
+        true -> _=swarm_scope:spawn(fun() -> lists:foreach(fun run/1,Commands) end),ok;
         false -> ok
     end;
 gossip_event(_) -> ok.
@@ -54,17 +54,17 @@ run(#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}) -> join_and_
 run(#{<<"method">> := <<"leave_session">>}) -> leave([]);
 %% Each Device edits its own settings, so it names its own revision.
 run(#{<<"method">> := <<"capabilities">>}=Command) ->
-    swarm_sessions:request(Command#{<<"expected_revision">> => maps:get(revision,swarm_device_config:snapshot()),
+    swarm_tabs:request(Command#{<<"expected_revision">> => maps:get(revision,swarm_device_config:snapshot()),
                                     <<"request_id">> => swarm_hex:random(16)});
-run(Command) -> swarm_sessions:request(Command).
+run(Command) -> swarm_tabs:request(Command).
 
 %% A blank tab to join into, never the one occupied by the remote control
-%% Session itself or any other. Without naming one, swarm_sessions would try
+%% Session itself or any other. Without naming one, swarm_tabs would try
 %% the first tab, which here always holds a Session already.
 blank_tab() ->
     case [Id || #{id := Id,session := null} <- tabs()] of
         [Id|_] -> Id;
-        [] -> #{session_id := Id}=swarm_sessions:request(#{<<"method">> => <<"new_session">>}),Id
+        [] -> #{session_id := Id}=swarm_tabs:request(#{<<"method">> => <<"new_session">>}),Id
     end.
 
 %% Joins first; only once that answers does it leave what else this Device
@@ -72,28 +72,28 @@ blank_tab() ->
 join_and_leave_old(Link) ->
     HeldBefore=held_sessions(),
     Join=#{<<"method">> => <<"join_session">>,<<"invitation">> => Link,<<"session">> => blank_tab()},
-    case swarm_sessions:request(Join) of
+    case swarm_tabs:request(Join) of
         #{<<"error">> := null} -> close(HeldBefore,[target(Link)]);
         _ -> ok
     end.
 leave(Keep) -> close(held_sessions(),Keep).
 %% Never the remote control Session this command came through.
 close(Held,Keep) ->
-    Kept=[maps:get(session,swarm_session:status())|Keep],
-    [swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Id})
+    Kept=[maps:get(session,swarm_membership:status())|Keep],
+    [swarm_tabs:request(#{<<"method">> => <<"close_session">>,<<"session">> => Id})
      || Id <- Held,not lists:member(Id,Kept)].
 
 %% Every Session this Device already holds, remote control included (it is
 %% filtered out above by this gossip's own scope, after the join).
 held_sessions() -> [Id || #{session := Id} <- tabs(),is_binary(Id)].
-tabs() -> maps:get(sessions,swarm_sessions:request(#{<<"method">> => <<"list_sessions">>})).
+tabs() -> maps:get(sessions,swarm_tabs:request(#{<<"method">> => <<"list_sessions">>})).
 
 target(Link) -> try {_,#{<<"session">> := Id}}=swarm_invitation:parse_invitation(Link),Id catch _:_ -> undefined end.
 
 %% The sender must hold the right in THIS Device's view of the Session; a
 %% record from outside it, or before this Device learns who holds grant, does nothing.
 authorized_sender(Author) ->
-    case swarm_session:status() of
+    case swarm_membership:status() of
         #{remote_control := true,grant_holders := Hosts} -> lists:member(Author,Hosts);
         _ -> false
     end.

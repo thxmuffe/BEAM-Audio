@@ -291,7 +291,7 @@ unchanged_response_writes_no_new_record_test() ->
     Default=ba_response_setting:default(),
     [begin
         S=#{state => authorized,id => <<"device">>,session => binary:copy(<<"A">>,32),held => Held,settings => #{}},
-        ?assertEqual({reply,ok,S},swarm_session:handle_call({response_time,#{<<"response_ms">> => Default}},undefined,S))
+        ?assertEqual({reply,ok,S},swarm_membership:handle_call({response_time,#{<<"response_ms">> => Default}},undefined,S))
     end || Held <- [[<<"grant">>],[]]].
 
 app_response_time_acknowledges_without_a_session_snapshot_test() ->
@@ -301,7 +301,7 @@ app_response_time_acknowledges_without_a_session_snapshot_test() ->
                 gen_server:reply(From,ok)
         end
     end),
-    true=register(swarm_session,Session),
+    true=register(swarm_membership,Session),
     try
         ?assertEqual(#{<<"error">> => null,<<"request_id">> => <<"offset-test">>},
             device_api:request(#{<<"method">> => <<"offset">>,<<"offset_ms">> => <<"automatic">>,
@@ -328,8 +328,8 @@ with_policy(F) ->
 %% Earlier tests in this process may have left reports unread.
 drain_reports() -> receive {'$gen_cast',{report,_,_}} -> drain_reports() after 0 -> ok end.
 with_membership(F) ->
-    true=register(swarm_session,self()),
-    try F() after unregister(swarm_session) end.
+    true=register(swarm_membership,self()),
+    try F() after unregister(swarm_membership) end.
 
 with_state(F) ->
     Table=ets:new(ba_response_time,[named_table]),

@@ -42,7 +42,7 @@ tree(Groups) ->
     %% The default Device's tree is also the VM's host: it holds the VM's workers.
     Host=case swarm_device_scope:current() of default -> swarm_devices:vm_children();_ -> [] end,
     Workers=Host++lists:append([M:children() || M <- Providers,erlang:function_exported(M,children,0)]),
-    ok=swarm_session_scope:init(),
+    ok=swarm_scope:init(),
     {ok,{#{strategy => rest_for_one,intensity => 5,period => 10},
          [#{id => swarm_settings,start => {swarm_settings,start_link,[]}}]
          ++ Groups ++
@@ -53,6 +53,6 @@ tree(Groups) ->
          ++ maps:get(after_reception,Children,[]) ++ Workers ++
          [#{id => swarm_join_history,start => {swarm_join_history,start_link,[]}},
           #{id => swarm_collection_limits,start => {swarm_collection_limits,start_link,[]}},
-          #{id => swarm_sessions_sup,start => {swarm_sessions_sup,start_link,[swarm_settings:component(command_api)]},
+          #{id => swarm_tabs_sup,start => {swarm_tabs_sup,start_link,[swarm_settings:component(command_api)]},
             type => supervisor,shutdown => infinity},
           #{id => swarm_jobs,start => {swarm_jobs,start_link,[]}}]}}.

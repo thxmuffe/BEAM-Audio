@@ -8,6 +8,6 @@ main() ->
 loop() -> case io:get_line("") of eof -> ok=swarm_settings:flush(),halt();L ->
  try json:decode(unicode:characters_to_binary(L)) of
   #{<<"method">> := <<"connections">>} -> emit(#{count => map_size(swarm_reception_sup:connections())});
-  Command -> emit(swarm_sessions:request(Command))
+  Command -> emit(swarm_tabs:request(Command))
  catch C:R:St -> emit(#{error => iolist_to_binary(io_lib:format("~p:~p ~p",[C,R,St]))}) end,loop() end.
 emit(R) -> io:put_chars([json:encode(R),"\n"]).

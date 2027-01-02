@@ -15,7 +15,7 @@ get(Peer) ->
 %% The optional rating is published on change. Its revision is not the
 %% local time of a measurement. Missing reports supply no evidence.
 advertised(Peer) ->
-    try ets:lookup(swarm_session_scope:table(swarm_gossip),{Peer,Peer,<<"rating">>}) of
+    try ets:lookup(swarm_scope:table(swarm_gossip),{Peer,Peer,<<"rating">>}) of
         [{_,#{value := #{<<"availability">> := Code},received_ms := At}}] ->
             {lists:nth(Code+1,swarm_load:availability_codes()),erlang:monotonic_time(millisecond)-At};
         _ -> {unknown,unknown}

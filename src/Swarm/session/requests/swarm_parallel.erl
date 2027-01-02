@@ -10,7 +10,7 @@ map(Ask,Items,Width) -> parallel(Ask,Items,Width,#{},[]).
 parallel(_,[],_,Running,Done) when map_size(Running)=:=0 -> lists:reverse(Done);
 parallel(Ask,[D|Rest],Width,Running,Done) when map_size(Running)<Width ->
     Parent=self(),
-    {Pid,Ref}=swarm_session_scope:spawn_link_monitor(fun() ->
+    {Pid,Ref}=swarm_scope:spawn_link_monitor(fun() ->
         Answer=try Ask(D) catch _:_ -> {error,unavailable} end,
         Parent!{swarm_parallel_answer,self(),Answer}
     end),

@@ -10,7 +10,7 @@ relay_recovery_test() ->
     Relay=Base#{self_id => R,contracts => #{{publish,L,Key} => #{}}},
     Listener=Base#{self_id => L},
     Session=spawn_link(fun() -> session([]) end),
-    true=register(swarm_session,Session),
+    true=register(swarm_membership,Session),
     try
         true=register(swarm_gossip,self()),
         try
@@ -23,7 +23,7 @@ relay_recovery_test() ->
             ?assertEqual(L2,event({stream_setup,R,2,{feed,Wire,Old}},L2)),
             ?assertEqual([A,C,R],maps:get(R,maps:get(Pub,maps:get(peer_paths,L2))))
         after unregister(swarm_gossip) end
-    after unregister(swarm_session),Session ! stop end.
+    after unregister(swarm_membership),Session ! stop end.
 
 host() -> #{offers => #{},sources => #{},subscriptions => #{},providers => #{},queued => true}.
 
@@ -37,7 +37,7 @@ session(Peers) ->
 
 round_trip({Origin,Key,Inc}=Pub,P,#{self_id := R}=Relay,#{self_id := L}=Listener,Rev) ->
     Wire=ba_stream_format:wire(Key,Inc),Id=swarm_hex:random(16),
-    swarm_session ! {peers,[L,P]},
+    swarm_membership ! {peers,[L,P]},
     Seek=ba_stream_format:seek(Origin,Inc,Id,0),
     Asked=event({stream_setup,L,Rev,{seek,Wire,Seek}},Relay),
     Busy=feed(L,Wire,Id,<<"capacity">>),

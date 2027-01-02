@@ -3,10 +3,10 @@
 
 scopes_share_one_owner_without_sharing_values_test() -> with_graph(fun(Graph) ->
     Key=ba_test_section,
-    [swarm_session_scope:run(Scope,fun() ->
+    [swarm_scope:run(Scope,fun() ->
         ok=swarm_published_state:open(Key),ok=swarm_published_state:publish(Key,Scope)
     end) || Scope <- [<<"one">>,<<"two">>]],
-    [swarm_session_scope:run(Scope,fun() ->
+    [swarm_scope:run(Scope,fun() ->
         ?assertMatch({ok,#{value := Scope}},swarm_published_state:read(Key))
     end) || Scope <- [<<"one">>,<<"two">>]],
     ?assertEqual(unknown,swarm_published_state:read(Key)),

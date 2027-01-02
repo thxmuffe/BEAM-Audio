@@ -24,7 +24,7 @@
 -define(MAX_PATHS,32).
 -define(ROUTE_REFRESH_MS,1000).
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
 probe(Peer) -> cast({probe,Peer}).
 callback(Peer,Search) -> cast({callback,Peer,Search}).
@@ -42,11 +42,11 @@ send(Peer,Sealed) ->
         _ -> {error,no_path}
     catch error:badarg -> {error,no_path}  % no direct paths in this Session scope
     end.
-status() -> gen_server:call(swarm_session_scope:ref(?MODULE),status).
+status() -> gen_server:call(swarm_scope:ref(?MODULE),status).
 %% Inspect's worker reads each link itself; the path owner only supplies handles.
 %% This adds no polling to the ordinary graph or packet handling.
 diagnostic_status() ->
-    case swarm_session_scope:whereis(?MODULE) of
+    case swarm_scope:whereis(?MODULE) of
         undefined -> #{};
         Owner ->
             {View,Handles}=gen_server:call(Owner,diagnostic_links,1000),
@@ -76,7 +76,7 @@ refresh_route(Peer,#{link := Link}=Path,Now) when not is_map_key(route_request,P
     case Now >= maps:get(route_refresh,Path,Now) of
         true ->
             Owner=self(),Ref=make_ref(),Handle=swarm_link:handle(Link),
-            swarm_session_scope:spawn(fun() -> Owner ! {route_read,Peer,Ref,swarm_link:route(Handle)} end),
+            swarm_scope:spawn(fun() -> Owner ! {route_read,Peer,Ref,swarm_link:route(Handle)} end),
             Path#{route_request => Ref,route_refresh => Now+?ROUTE_REFRESH_MS};
         false -> Path
     end;
@@ -88,7 +88,7 @@ clear_route(Peer,Path) ->
 
 %% This Device's network path changed (the host saw it): every path is set up
 %% again at once, in every Session, instead of waiting for ICE to fail.
-network_changed() -> [gen_server:cast(P,network_changed) || P <- swarm_session_scope:all(?MODULE)],ok.
+network_changed() -> [gen_server:cast(P,network_changed) || P <- swarm_scope:all(?MODULE)],ok.
 %% Accepted neighbours whose paths are up (local read).
 connected() ->
     try [P || {{neighbour,P},true} <- ets:match_object(table(),{{neighbour,'_'},true}),connected(P)]
@@ -98,11 +98,11 @@ connected(Peer) -> try ets:member(table(),Peer) catch error:badarg -> false end.
 %% A first connection or reconnection is already being set up; discovery
 %% should not start another probe on top of it.
 setting_up(Peer) -> try ets:member(table(),{setup,Peer}) catch error:badarg -> false end.
-cast(Message) -> gen_server:cast(swarm_session_scope:ref(?MODULE),Message).
+cast(Message) -> gen_server:cast(swarm_scope:ref(?MODULE),Message).
 
 init([]) ->
     process_flag(trap_exit,true),
-    swarm_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
+    swarm_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     _=swarm_published_state:open(swarm_direct_path_state),
     notify_session(path_ready),
     {ok,#{id => swarm_authentication:device_id(),paths => #{},handles => #{}}}.
@@ -372,4 +372,4 @@ notify_session(Message) -> (swarm_settings:component(network_events)):notify_ses
 greet(Peer) -> (swarm_settings:component(network_events)):greet(Peer).
 relay_needed(Peer) -> (swarm_settings:component(network_events)):relay_needed(Peer).
 
-table() -> swarm_session_scope:table(?MODULE).
+table() -> swarm_scope:table(?MODULE).

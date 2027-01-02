@@ -29,7 +29,7 @@ request(Body) ->
         #{<<"command">> := Text} when is_binary(Text) ->
             Scope=maps:with([<<"session">>],Body),
             Device=fun(R) ->
-                Reply=swarm_sessions:request(maps:merge(R,Scope)),
+                Reply=swarm_tabs:request(maps:merge(R,Scope)),
                 json:decode(iolist_to_binary(json:encode(Reply)))
             end,
             command(Text,fun() -> Device end,Provider);

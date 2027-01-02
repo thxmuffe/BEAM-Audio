@@ -127,5 +127,5 @@ engine_stall(_) -> ok.
 note(Text) ->
     Line=iolist_to_binary(["System: ",Text]),
     logger:warning("~s",[Line]),
-    [Chat ! {swarm_debug_notice,Line} || Chat <- swarm_session_scope:all(swarm_chat)],
+    [Chat ! {swarm_debug_notice,Line} || Chat <- swarm_scope:all(swarm_chat)],
     ok.

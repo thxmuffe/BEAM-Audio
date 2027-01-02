@@ -25,7 +25,7 @@
 
 max_ms() -> ?LIMIT_MS.
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 -type kind() :: devices | monitor | monitor_graph.
 -spec decode_kind(binary()) -> kind().
 decode_kind(<<"devices">>) -> devices;
@@ -38,13 +38,13 @@ collect(Kind,Idle,Max) -> collect(Kind,Idle,Max,infinity).
 collect(Kind,Idle,Max,Limit) when is_integer(Idle),Idle>0,is_integer(Max),Max>0,Max=< ?LIMIT_MS ->
     swarm_collection_limits:run(collection,fun() ->
         Value=local_value(Kind),
-        Server=swarm_session_scope:ref(?MODULE),Token=make_ref(),
+        Server=swarm_scope:ref(?MODULE),Token=make_ref(),
         try gen_server:call(Server,{collect,Kind,Value,Idle,Max,Limit,Token},Max+2000)
         catch exit:Reason -> gen_server:cast(Server,{cancel,Token}),exit(Reason) end
     end).
 %% What the newest running graph collection has heard so far; a
 %% collection keeps no state once it has finished.
-partial() -> gen_server:call(swarm_session_scope:ref(?MODULE),partial).
+partial() -> gen_server:call(swarm_scope:ref(?MODULE),partial).
 %% Answer a question everybody got: at a random moment, so that the answers of a
 %% large Session do not arrive in one burst. Nobody knows its size; the Devices
 %% whose messages came by give an estimate.
@@ -63,7 +63,7 @@ spread(Kind,Devices,Left) ->
     max(0,min(Left div 2,Devices*Packets*1000 div ?ANSWERS_PER_S)).
 
 answer_after(Delay,Author,Id,Kind,Expires) ->
-    _=swarm_session_scope:spawn(fun() ->
+    _=swarm_scope:spawn(fun() ->
         timer:sleep(Delay()),
         try
             Value=local_value(Kind),
@@ -95,8 +95,8 @@ local_value(devices) -> #{<<"name">> => swarm_device_label:own()};
 local_value(Kind) -> (reports()):answer(Kind).
 reports() -> swarm_settings:component(session_reports).
 
-answer(Author,Id,Value) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{answer,Author,Id,Value}).
-graph_block(Author,Id,N,Value) -> gen_server:cast(swarm_session_scope:ref(?MODULE),{graph_block,Author,Id,N,Value}).
+answer(Author,Id,Value) -> gen_server:cast(swarm_scope:ref(?MODULE),{answer,Author,Id,Value}).
+graph_block(Author,Id,N,Value) -> gen_server:cast(swarm_scope:ref(?MODULE),{graph_block,Author,Id,N,Value}).
 valid_request(#{<<"kind">> := Kind,<<"expires_ms">> := End}=V)
         when map_size(V)=:=2,is_integer(End),End>0 ->
     _=decode_kind(Kind),ok.

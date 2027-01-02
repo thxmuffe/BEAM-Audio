@@ -16,30 +16,30 @@
 -define(CLOSER_MS,300000).
 -define(FLAG_MS,60000). %% at most one flag to a neighbour in this time
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
-problem() -> gen_server:call(swarm_session_scope:ref(?MODULE),problem,500).
+problem() -> gen_server:call(swarm_scope:ref(?MODULE),problem,500).
 
 %% A neighbour's flag (swarm_gossip_owners): a request to look closer, which lapses.
 gossip_topic(<<"closer">>) -> {closer,addressed,60000,fun(V) when map_size(V)=:=0 -> ok end};
 gossip_topic(_) -> undefined.
 gossip_event({delivered,#{author := A,topic := <<"closer">>}}) ->
-    case swarm_session:current() of
-        {ok,#{neighbours := Neighbours}} -> [gen_server:cast(swarm_session_scope:ref(?MODULE),{trouble,flag})
+    case swarm_membership:current() of
+        {ok,#{neighbours := Neighbours}} -> [gen_server:cast(swarm_scope:ref(?MODULE),{trouble,flag})
              || lists:member(A,Neighbours)],ok;
         _ -> ok
     end;
 gossip_event(_) -> ok.
 
 level_history(From,To) ->
-    try gen_server:call(swarm_session_scope:ref(?MODULE),{level_history,From,To},1000)
+    try gen_server:call(swarm_scope:ref(?MODULE),{level_history,From,To},1000)
     catch exit:_ -> {error,unavailable} end.
 
 init([]) ->
     process_flag(trap_exit,true),
     %% Streams publish what went wrong for them: {trouble,Kind} and needs_attention.
     swarm_published_state:subscribe(ba_stream_trouble),
-    Owner=swarm_session_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new(swarm_settings:app(level_history_hours,undefined)),load => #{},sync_seen => {none,none}}}.
+    Owner=swarm_scope:whereis(ba_session_device_handler), monitor(process,Owner),self() ! sample,{ok,#{owner => Owner,history => ba_level_history:new(swarm_settings:app(level_history_hours,undefined)),load => #{},sync_seen => {none,none}}}.
 handle_call(problem,_,S) ->
     {reply,problem(now_ms(),S),S};
 handle_call({level_history,From,To},_,#{history := H}=S) ->
@@ -83,7 +83,7 @@ handle_info(Message,#{level_request := {Request,Timer,Engine}}=S) ->
             Next=finish_levels(Timer,S),
             %% The machine's load comes with the levels but is only for the history.
             Levels=maps:remove(machine,Reply),
-            case swarm_session_scope:whereis(ba_audio_engine) of
+            case swarm_scope:whereis(ba_audio_engine) of
                 Engine ->
                     {Load,Counters}=ba_machine_load:row(maps:get(machine,Reply,undefined),maps:get(load,Next,#{})),
                     {Sync,Seen}=sync(maps:get(sync_seen,Next,{none,none})),
@@ -149,7 +149,7 @@ closer_look(Kind,Now,#{history := History}=S) ->
 %% (Device and Session): its queue is not a lane's.
 queues() ->
     Lanes=swarm_gossip_owners:waiting(),
-    case swarm_session_scope:whereis(swarm_session) of
+    case swarm_scope:whereis(swarm_membership) of
         undefined -> Lanes;
         Pid -> case process_info(Pid,message_queue_len) of
             {_,N} -> Lanes#{<<"session_process">> => N};
@@ -201,7 +201,7 @@ read_diagnostics(S) ->
     case ba_audio_diagnostics:enabled(analysis) of
         false -> maps:remove(diagnostic_snapshot,S);
         true ->
-            {Pid,Ref}=swarm_session_scope:spawn_link_monitor(fun() ->
+            {Pid,Ref}=swarm_scope:spawn_link_monitor(fun() ->
                 View=ba_stream_host:diagnostic_snapshot(),
                 exit({diagnostics,ba_audio_diagnostics:snapshot(View,ba_response_time:clock_status()),
                       ba_audio_diagnostics:trace(View),now_ms()})
@@ -212,7 +212,7 @@ read_diagnostics(S) ->
 %% One request in flight, including while the native engine is waiting for
 %% hardware permissions. Both local UI and remote Inspect use the same cache.
 read_levels(S) ->
-    read_levels(swarm_session_scope:whereis(ba_audio_engine),S).
+    read_levels(swarm_scope:whereis(ba_audio_engine),S).
 read_levels(Engine,#{level_request := {_,_,Engine}}=S) -> S;
 read_levels(Engine,#{level_request := {Request,Timer,_}}=S) ->
     _=gen_server:receive_response(Request,0),

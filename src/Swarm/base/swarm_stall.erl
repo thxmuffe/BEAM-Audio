@@ -18,7 +18,7 @@ measure({M,F,A},Fun) when is_atom(M),is_atom(F),is_integer(A),A>=0,is_function(F
     after
         Elapsed=erlang:monotonic_time(millisecond)-Mono,
         case Elapsed>=?LATE_MS of
-            true -> graph(swarm_session_scope:current(),operation,
+            true -> graph(swarm_scope:current(),operation,
                 #{module => atom_to_binary(M),function => atom_to_binary(F),arity => A,
                   started_ms => Started,duration_ms => Elapsed,threshold_ms => ?LATE_MS,
                   queue_before => Before,queue_after => queue_size(self()),queue_includes_deferred => true,
@@ -39,12 +39,12 @@ graph(Scope,Reason,Details) ->
     Stamp={erlang:monotonic_time(millisecond),erlang:system_time(millisecond)},
     try
         History=swarm_settings:component(stall_history),
-        Scopes=case Scope of undefined -> swarm_session_scope:scopes(History);_ -> [Scope] end,
-        [gen_server:cast(swarm_session_scope:name(Id,History),
+        Scopes=case Scope of undefined -> swarm_scope:scopes(History);_ -> [Scope] end,
+        [gen_server:cast(swarm_scope:name(Id,History),
             {event,Stamp,runtime_stall,Reason,Details#{session_specific => Scope=/=undefined}}) || Id <- Scopes],ok
     catch _:_ -> ok end.
 process_scope(Pid) when is_pid(Pid) ->
-    case process_info(Pid,{dictionary,swarm_session_scope}) of
+    case process_info(Pid,{dictionary,swarm_scope}) of
         {_,no_session} -> undefined;
         {_,Scope} -> Scope;
         _ -> undefined

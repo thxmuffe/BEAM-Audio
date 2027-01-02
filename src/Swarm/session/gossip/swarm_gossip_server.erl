@@ -57,7 +57,7 @@ init([]) ->
     erlang:send_after(rand:uniform(10000),self(),repair),
     swarm_load:schedule(),
     erlang:send_after(1000,self(),publish_counters),
-    Table=swarm_session_scope:new_table(swarm_gossip,[named_table,protected,set,{read_concurrency,true}]),
+    Table=swarm_scope:new_table(swarm_gossip,[named_table,protected,set,{read_concurrency,true}]),
     ets:insert(Table,{transport_started_ms,utc()}),
     swarm_published_state:publish(swarm_gossip_graph_state,graph_state()),
     {Pub,Private}=swarm_authentication:identity(),
@@ -68,8 +68,8 @@ init([]) ->
     %% this Device's own records are back before the Session start returns.
     %% Promises membership made while gossip was not running yet are made
     %% again on gossip_started.
-    gen_server:cast(swarm_session_scope:ref(swarm_session),gossip_started),
-    case swarm_session:current() of
+    gen_server:cast(swarm_scope:ref(swarm_membership),gossip_started),
+    case swarm_membership:current() of
         {ok,View} -> {noreply,Ready}=handle_cast_now({view,View},S),{ok,Ready};
         _ -> {ok,S}
     end.

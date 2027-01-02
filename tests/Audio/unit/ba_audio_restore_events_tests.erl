@@ -185,7 +185,7 @@ fixture(Fun) ->
     true = register(swarm_gossip,Gossip),
     Session = spawn(fun Loop() -> receive {'$gen_call',From,current} ->
         gen_server:reply(From,{ok,#{session => maps:get(session,I),neighbours => [Peer]}}),Loop() end end),
-    true = register(swarm_session,Session),
+    true = register(swarm_membership,Session),
     Old = application:get_env(ba_device,audio_clock_adapter),application:set_env(ba_device,audio_clock_adapter,?MODULE),
     R = #{intent => I,state => waiting_for_source,media => undefined,retry_at => erlang:monotonic_time(millisecond)-1,packets => 0},
     D = #{sample_rate => 48000,channel_count => 2,clock => <<"test">>},
@@ -197,7 +197,7 @@ fixture(Fun) ->
         publications => #{},lapses => #{},rejected => 0},
     try Fun(S,Id) after
         erase(test_resync),erase(test_clock),flush_wakeups(),
-        [begin exit(P,kill),unregister_if_present(N) end || {N,P} <- [{swarm_gossip,Gossip},{swarm_session,Session}]],
+        [begin exit(P,kill),unregister_if_present(N) end || {N,P} <- [{swarm_gossip,Gossip},{swarm_membership,Session}]],
         case OldPort of false -> os:unsetenv("BA_AUDIO_ENGINE");_ -> os:putenv("BA_AUDIO_ENGINE",OldPort) end,
         case Old of undefined -> application:unset_env(ba_device,audio_clock_adapter);{ok,V} -> application:set_env(ba_device,audio_clock_adapter,V) end
     end.

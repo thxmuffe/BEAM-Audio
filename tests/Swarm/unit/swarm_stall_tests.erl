@@ -4,7 +4,7 @@
 %% retain their existing debug notice; normal timings say nothing.
 
 chat() ->
-    {global,Key}=swarm_session_scope:name(scope,swarm_chat),
+    {global,Key}=swarm_scope:name(scope,swarm_chat),
     Test=self(),
     Pid=spawn(fun Loop() -> receive M -> Test!M,Loop() end end),
     yes=global:register_name(Key,Pid),
@@ -34,9 +34,9 @@ late_timer_is_recorded_without_duplicate_chat_test() -> with_graph(fun() ->
 end).
 
 with_graph(F) ->
-    {global,Key}=swarm_session_scope:name(slow_test,swarm_settings:component(stall_history)),
+    {global,Key}=swarm_scope:name(slow_test,swarm_settings:component(stall_history)),
     yes=global:register_name(Key,self()),
-    try swarm_session_scope:run(slow_test,F) after global:unregister_name(Key) end.
+    try swarm_scope:run(slow_test,F) after global:unregister_name(Key) end.
 slow_event() ->
     receive {'$gen_cast',{event,_,runtime_stall,Reason,Details}} -> {Reason,Details}
     after 1000 -> error(no_slow_event) end.

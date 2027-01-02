@@ -3,7 +3,7 @@
 
 %% A calibration problem is critical only without a delay for the output playing.
 problem_level_test() -> in_directory(fun(_) ->
-    swarm_session_scope:run(<<"tab1">>,fun() ->
+    swarm_scope:run(<<"tab1">>,fun() ->
         _=swarm_published_state:open(ba_session_alignment),
         Level=fun(Outputs) ->
             ok=swarm_published_state:publish(ba_session_alignment,#{outputs => Outputs}),
@@ -19,9 +19,9 @@ end).
 moved_test() -> in_directory(fun(Dir) ->
     A=binary:copy(<<"A">>,32),B=binary:copy(<<"B">>,32),
     Self=binary:copy(<<"1">>,64),Peer=binary:copy(<<"2">>,64),
-    swarm_session_scope:run(<<"tab1">>,fun() ->
+    swarm_scope:run(<<"tab1">>,fun() ->
         %% Builds until 2026-12-25 kept the delay among a round's results.
-        ok=swarm_session_scope:run(A,fun() ->
+        ok=swarm_scope:run(A,fun() ->
             swarm_device_store:save(session_audio,#{session => A,device => Self,alignment => 7.5,alignment_round => B})
         end),
         [begin
@@ -36,7 +36,7 @@ moved_test() -> in_directory(fun(Dir) ->
         ok=gen_server:stop(Other),
         %% Until 2026-12-28 the delays were in the Session's own file.
         Saved=#{session => A,device => Self,output => <<"bt">>,outputs => #{<<"bt">> => #{name => <<"JBL">>,ms => 42.0,round => B}}},
-        ok=swarm_session_scope:run(A,fun() -> swarm_device_store:save(session_alignment,Saved) end),
+        ok=swarm_scope:run(A,fun() -> swarm_device_store:save(session_alignment,Saved) end),
         [begin
              Again=delay(<<"tab1">>,A,Self),
              ?assertMatch(#{alignment_ms := 42.0,round := B},ba_session_alignment:settings()),
@@ -44,7 +44,7 @@ moved_test() -> in_directory(fun(Dir) ->
              ?assertMatch(#{A := #{outputs := #{<<"bt">> := #{ms := 42.0}}}},swarm_settings:get(output_delays,#{}))
          end || _ <- [moved,settings]]
     end),
-    swarm_session_scope:run(A,fun() -> swarm_device_store:forget_session(A) end),
+    swarm_scope:run(A,fun() -> swarm_device_store:forget_session(A) end),
     ?assertNot(filelib:is_file(filename:join([Dir,"sessions",A,"session_alignment.term"]))),
     ?assertEqual(#{},swarm_settings:get(output_delays,none)),
     %% Ten rounds of a speaker are kept; a round that reports again counts once.
@@ -59,7 +59,7 @@ in_directory(F) ->
     ok=file:make_dir(Dir),os:putenv("BA_STATE_DIR",Dir),os:putenv("BA_IDENTITY_SEED","test"),
     {ok,_}=swarm_settings:start_link(),{ok,Graph}=swarm_local_graph:start_link(),
     {ok,Pub}=pg:start_link(swarm_published_state),
-    ok=swarm_session_scope:init(),
+    ok=swarm_scope:init(),
     try F(Dir)
     after
         ets:delete(swarm_session_registry),
@@ -70,7 +70,7 @@ in_directory(F) ->
 
 %% The process that holds the delay, in a tab of the Session.
 delay(Tab,Session,Self) ->
-    ok=swarm_session_scope:enter(Tab),
+    ok=swarm_scope:enter(Tab),
     _=swarm_published_state:open(swarm_membership_state),
     ok=swarm_published_state:publish(swarm_membership_state,#{status => #{session => Session,id => Self}}),
     {ok,Pid}=ba_session_alignment:start_link(),

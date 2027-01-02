@@ -30,7 +30,7 @@ action(<<"start">>,R,Source) ->
             {error,iolist_to_binary([<<"Use interval_ms 1–60000 and sources "/utf8>>,Names,<<".">>])};
         true ->
             case ensure() of
-                {ok,P} -> gen_server:call(P,{start,swarm_session_scope:current(),I,{Source,lists:usort(Sources)}});
+                {ok,P} -> gen_server:call(P,{start,swarm_scope:current(),I,{Source,lists:usort(Sources)}});
                 Error -> Error
             end
     end;
@@ -71,7 +71,7 @@ record(Name,Value) when is_binary(Name) ->
         none -> ok;
         {P,Run} -> gen_server:cast(P,{record,Run,Name,Value,stamp()})
     end.
-stamp() -> {erlang:system_time(microsecond),erlang:monotonic_time(microsecond),swarm_session_scope:current()}.
+stamp() -> {erlang:system_time(microsecond),erlang:monotonic_time(microsecond),swarm_scope:current()}.
 
 start_link() -> swarm_device_scope:start_link(?MODULE).
 init(Device) ->
@@ -83,8 +83,8 @@ handle_call({start,Scope,I,{_,Sources}=Sampled},_,#{active := none,runs := Runs}
     case swarm_device_permission:enter(inspect) of
         {ok,Token} ->
             Run=swarm_hex:random(16),Owner=self(),Started=erlang:system_time(microsecond),
-            {Pid,Ref}=swarm_session_scope:spawn_link_monitor(fun() ->
-                swarm_session_scope:run(Scope,fun() ->
+            {Pid,Ref}=swarm_scope:spawn_link_monitor(fun() ->
+                swarm_scope:run(Scope,fun() ->
                     monitor(process,Owner),sample_loop(Owner,Run,I,Sampled,Token,erlang:monotonic_time(millisecond))
                 end)
             end),

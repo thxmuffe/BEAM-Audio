@@ -119,10 +119,10 @@ Paths below are relative to [src](../src/). The last column is a proposal.
 |---|---|---|
 | Host and lifetime | Apps/ba_app, Swarm/swarm_devices, swarm_device_sup, swarm_device | Host provides shared OTP services. Device owns its supervision tree and handle. |
 | Identity and state | Swarm/base/swarm_device_scope, base/protocol/swarm_authentication, base/configuration/swarm_settings | Device selects persistent identity and storage. Swarm authenticates messages with the supplied identity. |
-| Membership | Swarm/session/swarm_join, swarm_session, swarm_saved_sessions | Device remembers where to return and what it promises there. Swarm handles admission, connections and recovery. |
+| Membership | Swarm/session/swarm_join, swarm_membership, swarm_saved_sessions | Device remembers where to return and what it promises there. Swarm handles admission, connections and recovery. |
 | Messaging | Swarm/network, session/gossip, session/requests/swarm and swarm_reads | Swarm owns routing, delivery, expiry and replies. The consuming component interprets its payload. |
 | Commands and state | Device/device_api, Swarm/api/swarm_device_api, device/swarm_device_state, Audio/playback/ba_device_state | Device assembles providers. Swarm supplies the network view. Audio supplies playback state. |
-| Rights | Device/device_rights, Swarm/session/requests/swarm_privileges, swarm_session | Device owns per-membership rights, requests and answers. Swarm transports their signed records. Audio declares on_air. |
+| Rights | Device/device_rights, Swarm/session/requests/swarm_privileges, swarm_membership | Device owns per-membership rights, requests and answers. Swarm transports their signed records. Audio declares on_air. |
 | Local consent | Device/device_consent, Audio/io/ba_audio_policy, Swarm/base/configuration/swarm_device_config | Device owns approval, expiry and revocation. Audio maps playback, recording and calibration to resources. |
 | Media policy | Audio/streams/ba_session_policy, ba_response_setting, ba_delay_watch | Audio owns response time, broadcast and silence rules and their messages. Preserve existing wire topics. |
 | Hardware | Audio/engine, Audio/native, Audio/playback | A provider owns its hardware. Audio keeps all media in native code. Device supervises the provider and mediates access. |
@@ -162,7 +162,7 @@ Neither root owns the other.
    [swarm_device_sup](../src/Swarm/swarm_device_sup.erl) reads the
    [application configuration](../src/ba_device.app.src). The Device starts
    its audio worker after Reception. Each joined Session gets additional
-   workers through [swarm_session_runtime_sup](../src/Swarm/session/swarm_session_runtime_sup.erl).
+   workers through [swarm_runtime_sup](../src/Swarm/session/swarm_runtime_sup.erl).
 2. [swarm_device:start/1](../src/Swarm/swarm_device.erl) starts a supervised
    child with an empty override map. The shared CLI instead calls
    [start_in/3](../src/Apps/cli/ba_cli_shared.erl) with the silent Audio configuration. The supervisor merges them into

@@ -110,14 +110,14 @@ with_connected_neighbour(Fun) ->
     {ok,Graph}=swarm_local_graph:start_link(),
     _=swarm_published_state:open(swarm_direct_path_state),
     Table=ets:new(swarm_direct_path,[named_table,public]),
-    true=register(swarm_session,self()),
+    true=register(swarm_membership,self()),
     {ok,Agent}=gen_server:start(?MODULE,[],[]),Peer=binary:copy(<<"A">>,64),
     Path=#{link => #{agent => Agent,role => controlling,state => connected,candidates => []},
            neighbour => true,search => none,received => 0,route_request => make_ref()},
     ets:insert(Table,[{Peer,Agent},{{neighbour,Peer},true}]),
     try Fun(Peer,Agent,#{paths => #{Peer => Path},handles => #{Agent => Peer}})
     after
-        unregister(swarm_session),ets:delete(Table),
+        unregister(swarm_membership),ets:delete(Table),
         gen_server:stop(Graph),
         try gen_server:stop(Agent) catch exit:_ -> ok end,
         receive {path_down,Peer} -> ok after 0 -> ok end

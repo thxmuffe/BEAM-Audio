@@ -1,15 +1,15 @@
 %% Dependency ordering inside the runtime, separate from Reception connection failures.
--module(swarm_session_runtime_sup).
+-module(swarm_runtime_sup).
 -behaviour(supervisor).
 -export([start_link/1,init/1]).
 %% A bare runtime, of a job Session: connections, gossip and reads. None of the
 %% application's workers, no clock of its own and no chat.
-start_link(Bare) -> supervisor:start_link(swarm_session_scope:registration(swarm_session_runtime_sup),?MODULE,Bare).
+start_link(Bare) -> supervisor:start_link(swarm_scope:registration(swarm_runtime_sup),?MODULE,Bare).
 init(Bare) ->
     Children=case Bare of true -> #{};false -> swarm_settings:component(runtime_children) end,
-    swarm_session_scope:new_table(swarm_session_state,[named_table,public,set]),
+    swarm_scope:new_table(swarm_session_state,[named_table,public,set]),
     {ok,{#{strategy => rest_for_one,intensity => 5,period => 10,auto_shutdown => any_significant},
-         [#{id => swarm_session,start => {swarm_session,start_link,[]},restart => temporary,significant => true},
+         [#{id => swarm_membership,start => {swarm_membership,start_link,[]},restart => temporary,significant => true},
           %% After membership (it gives the view), before the Device's own processes (they promise).
           #{id => swarm_gossip,start => {swarm_gossip,start_link,[]}},
           %% The gossip lanes, one queue each (DESIGN 9, point 13).

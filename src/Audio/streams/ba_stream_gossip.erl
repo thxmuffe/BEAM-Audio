@@ -41,7 +41,7 @@ publication(Source,#{<<"offer">> := Offer,<<"refresh_levels">> := Refresh}=V) wh
     end.
 
 receiver(Message) ->
-    case swarm_session_scope:whereis(ba_stream_host) of
+    case swarm_scope:whereis(ba_stream_host) of
         undefined -> ok;
         Pid -> Pid ! Message,ok
     end.

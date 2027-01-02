@@ -135,7 +135,7 @@ validate(Call,Method,Params,Spec) ->
     Missing=[N || {N,_,required,_} <- Spec,not is_map_key(N,Params)],
     Read=fun(P) ->
         Request=with_id(Method,P#{<<"method">> => Method}),
-        reply(Method,swarm_sessions:request(in_session(Call,Request)))
+        reply(Method,swarm_tabs:request(in_session(Call,Request)))
     end,
     case {Unknown,Missing} of
         {[],[]} when Method=:=<<"inspect">>,is_map_key(<<"log">>,Params) ->

@@ -93,7 +93,7 @@ handle_info(connect, #{conn := undefined, url := URL} = S) when is_binary(URL) -
             resolve_ice([H || U <- swarm_settings:app(direct_stun_urls,[]),
                               {ok,#{host := H}} <- ['Elixir.ExSTUN.URI':parse(U)]]),
             Self = self(), Ref = make_ref(),
-            _ = swarm_session_scope:spawn(fun() -> Self ! {resolved, Ref, try Module:Function(Host) catch _:_ -> {error, resolver_failed} end} end),
+            _ = swarm_scope:spawn(fun() -> Self ! {resolved, Ref, try Module:Function(Host) catch _:_ -> {error, resolver_failed} end} end),
             erlang:send_after(5000, self(), {resolved, Ref, {error, domain_lookup_timeout}}),
             {noreply, S#{resolving := Ref}}
     end;
@@ -179,7 +179,7 @@ incoming(_, S) -> S.
 resolve_ice(Hosts) ->
     case swarm_settings:app(reception_resolver) of
         {ok,{M,F}} ->
-            [swarm_session_scope:spawn(fun() ->
+            [swarm_scope:spawn(fun() ->
                 case M:F(H) of
                     {ok,_} -> ok;
                     {error,_} -> logger:warning("ICE server DNS lookup failed")

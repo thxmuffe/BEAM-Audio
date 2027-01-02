@@ -6,7 +6,7 @@
 -include_lib("eunit/include/eunit.hrl").
 -export([init/1]).
 
-%% Stands in for swarm_session_runtime_sup: the same strategy, no fixed children.
+%% Stands in for swarm_runtime_sup: the same strategy, no fixed children.
 init(runtime) -> {ok,{#{strategy => rest_for_one,intensity => 5,period => 10},[]}}.
 
 audio_restart_leaves_streams_test() ->
@@ -14,7 +14,7 @@ audio_restart_leaves_streams_test() ->
     {ok,Graph}=swarm_local_graph:start_link(),
     Pg=case pg:start(swarm_published_state) of {ok,P} -> P;{error,{already_started,_}} -> undefined end,
     Gossip=spawn(fun Loop() -> receive _ -> Loop() end end),true=register(swarm_gossip,Gossip),
-    {ok,Runtime}=supervisor:start_link({local,swarm_session_runtime_sup},?MODULE,runtime),
+    {ok,Runtime}=supervisor:start_link({local,swarm_runtime_sup},?MODULE,runtime),
     try
         ok=ba_audio_sup:ensure_started(),
         Host=whereis(ba_stream_host),Streams=whereis(ba_streams_sup),Audio=whereis(ba_audio_sup),

@@ -3,10 +3,10 @@
 -behaviour(gen_server).
 -export([start_link/0,reset/0,configure/4,advertise/1,lookup/2,send/3,status/0]).
 -export([init/1,handle_continue/2,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
-reset() -> gen_server:call(swarm_session_scope:ref(?MODULE),reset).
-configure(Session,URLs,Primary,Routes) -> gen_server:call(swarm_session_scope:ref(?MODULE),{configure,Session,URLs,Primary,Routes}).
-advertise(Cap) -> gen_server:call(swarm_session_scope:ref(?MODULE),{advertise,Cap}).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
+reset() -> gen_server:call(swarm_scope:ref(?MODULE),reset).
+configure(Session,URLs,Primary,Routes) -> gen_server:call(swarm_scope:ref(?MODULE),{configure,Session,URLs,Primary,Routes}).
+advertise(Cap) -> gen_server:call(swarm_scope:ref(?MODULE),{advertise,Cap}).
 %% Nothing here waits on a Reception connection (AGENTS.md, Nothing waits):
 %% each swarm_reception_connection pushes connected/disconnected/presence/error, this process
 %% keeps that view, answers status and send from it at once and hands frames
@@ -14,7 +14,7 @@ advertise(Cap) -> gen_server:call(swarm_session_scope:ref(?MODULE),{advertise,Ca
 %% ordinary condition: {error,unavailable}.
 %% A lookup waits for Reception's answer in the caller, never in this process.
 lookup(URL,Cap) ->
-    try gen_server:call(swarm_session_scope:ref(?MODULE),{lookup,URL,Cap}) of
+    try gen_server:call(swarm_scope:ref(?MODULE),{lookup,URL,Cap}) of
         {ok,Pid,Session} -> gen_server:call(Pid,{lookup,Session,Cap},4000);
         Error -> Error
     catch exit:_ -> {error,reception_unavailable} end.
@@ -22,7 +22,7 @@ send(To,Type,Packet) ->
     case published() of
         #{send := S} ->
             case route_packet(To,Type,Packet,S) of
-                {error,unavailable}=Error -> gen_server:cast(swarm_session_scope:ref(?MODULE),send_failed),Error;
+                {error,unavailable}=Error -> gen_server:cast(swarm_scope:ref(?MODULE),send_failed),Error;
                 Reply -> Reply
             end;
         _ -> {error,unavailable}

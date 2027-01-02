@@ -13,7 +13,7 @@ device_names_without_an_audio_handler_test() ->
         ok=swarm_published_state:open(swarm_label_instance),
         ok=swarm_published_state:publish(swarm_label_instance,Instance),
         ?assertEqual(Expected(Instance),swarm_collection:local_value(devices)),
-        swarm_session_scope:run(<<"other">>,fun() ->
+        swarm_scope:run(<<"other">>,fun() ->
             ?assertEqual(Expected(swarm_authentication:device_id()),swarm_collection:local_value(devices))
         end)
     after

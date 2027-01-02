@@ -6,7 +6,7 @@
 commands() -> [
     %% ---- The Session as this Device sees it
     {snapshot,window,read,<<"This Device's whole state: Session, members, privileges, audio, settings, requests.">>,[]},
-    {list_sessions,window,read,<<"The Session tabs open on this Device (answered by swarm_sessions).">>,[]},
+    {list_sessions,window,read,<<"The Session tabs open on this Device (answered by swarm_tabs).">>,[]},
     {measurements,window,action,<<"Live measurements. Status is read-only. Start and stop require the owner. Inspect approval applies.">>,
         [{<<"action">>,<<"string">>,optional,<<"status (default), start or stop.">>},
          {<<"interval_ms">>,<<"integer">>,optional,<<"Sampling interval for start.">>}]},
@@ -61,8 +61,8 @@ commands() -> [
     {create_session,window,action,<<"Create a new Session here.">>,
         [{<<"name">>,<<"string">>,required,<<"Its name.">>},{<<"receptions">>,<<"array">>,required,<<"Reception addresses; [] for none.">>},
          {<<"nonce">>,<<"string">>,optional,<<"Makes a repeated create the same one.">>}]},
-    {new_session,window,action,<<"Open a new, empty Session tab (answered by swarm_sessions).">>,[]},
-    {close_session,window,action,<<"Close a Session tab, leaving that Session (answered by swarm_sessions).">>,
+    {new_session,window,action,<<"Open a new, empty Session tab (answered by swarm_tabs).">>,[]},
+    {close_session,window,action,<<"Close a Session tab, leaving that Session (answered by swarm_tabs).">>,
         [{<<"session">>,<<"string">>,required,<<"The tab's id from list_sessions.">>}]},
     {forget_saved_session,window,action,<<"Forget a saved Session.">>,[{<<"entry">>,<<"string">>,required,<<"The saved Session's id.">>}]},
     %% ---- Groups: a local name for one Session's link, never a resolved Device list.
@@ -71,7 +71,7 @@ commands() -> [
          {<<"link">>,<<"string">>,required,<<"The invitation link to save.">>}]},
     {group_forget,window,action,<<"Forget a local group name.">>,[{<<"group">>,<<"string">>,required,<<"The group's name.">>}]},
     {group_list,window,read,<<"The locally saved groups.">>,[]},
-    {group_send,window,action,<<"Send commands to every Device in a group's Session (swarm_sessions routes it into that Session).">>,
+    {group_send,window,action,<<"Send commands to every Device in a group's Session (swarm_tabs routes it into that Session).">>,
         [{<<"group">>,<<"string">>,required,<<"The group's name.">>},
          {<<"commands">>,<<"list">>,required,<<"join_session, leave_session, policy or config requests.">>}]},
     %% ---- The app's native host
@@ -141,12 +141,12 @@ command(send,#{<<"text">> := Text}) when is_binary(Text) -> swarm_chat_command:s
 command(exclude,#{<<"device">> := Id,<<"excluded">> := B}) -> swarm_exclusions:exclude(Id,B);
 command(sticky_labels,_) -> {ok,swarm_sticky_labels:values()};
 command(problem_watch,R) -> swarm_watch:problems(maps:get(<<"reports_per_s">>,R,20));
-command(neighbourhoods,_) -> swarm_session:neighbourhoods();
+command(neighbourhoods,_) -> swarm_membership:neighbourhoods();
 command(set_neighbourhoods,#{<<"preferences">> := Input}) ->
-    swarm_session:set_neighbourhoods(Input);
+    swarm_membership:set_neighbourhoods(Input);
 command(avoid_device,#{<<"device">> := Peer,<<"avoid">> := Flag}) when is_boolean(Flag) ->
-    swarm_session:avoid(Peer,Flag);
-command(forget_device,#{<<"device">> := Device}) -> swarm_session:forget(Device);
+    swarm_membership:avoid(Peer,Flag);
+command(forget_device,#{<<"device">> := Device}) -> swarm_membership:forget(Device);
 
 %% Chat's debug switch: whether this Device gossips its audio report and shows debug lines.
 command(debug,#{<<"enabled">> := B}) when is_boolean(B) -> swarm_settings:put(debug,B);
@@ -163,9 +163,9 @@ command(ui_set,#{<<"key">> := <<"ai_provider">>,<<"value">> := P}) ->
         false -> {error,<<"Unknown AI provider.">>}
     end;
 
-%% Sessions (list_sessions, new_session and close_session are swarm_sessions')
+%% Sessions (list_sessions, new_session and close_session are swarm_tabs')
 command(rename_session,#{<<"name">> := Name}) -> swarm_session_operations:rename(Name);
-command(invitation,_) -> remember_link(swarm_session:invite(null));
+command(invitation,_) -> remember_link(swarm_membership:invite(null));
 command(join_session,#{<<"invitation">> := Link}=R) ->
     %% The person approved remote control with the join: that changes the setting.
     _=case R of
@@ -192,7 +192,7 @@ command(group_set,#{<<"link">> := Link}=R) ->
     _=swarm_remote_groups:set(maps:get(<<"group">>,R,<<>>),Link),ok;
 command(group_forget,#{<<"group">> := Name}) -> _=swarm_remote_groups:forget(Name),ok;
 command(group_list,_) -> {ok,swarm_remote_groups:list()};
-%% swarm_sessions already ran this inside the group's own Session (its
+%% swarm_tabs already ran this inside the group's own Session (its
 %% prepare/3 clause); here it is only the remote control command itself.
 command(group_send,#{<<"commands">> := Commands}) -> swarm_remote_control:send(Commands);
 %% A Session exists once its invitation link exists: creating one makes its link.
@@ -202,13 +202,13 @@ command(create_session,#{<<"name">> := Name,<<"receptions">> := Receptions}=R) -
     case swarm_join:create(Name,Receptions,maps:get(<<"nonce">>,R,undefined),Options) of
         ok ->
             %% The Session said its name before its link was saved.
-            _=try {ok,Link}=remember_link(swarm_session:invite(null)),{_,I}=swarm_invitation:parse_invitation(Link),
+            _=try {ok,Link}=remember_link(swarm_membership:invite(null)),{_,I}=swarm_invitation:parse_invitation(Link),
                 swarm_saved_sessions:touch(maps:get(<<"session">>,I),Name) catch _:_ -> ok end,ok;
         Other -> Other
     end;
 command(forget_saved_session,#{<<"entry">> := Session}) ->
     case swarm_saved_sessions:forget_session(Session) of
-        ok -> swarm_sessions:forget(Session);
+        ok -> swarm_tabs:forget(Session);
         Error -> Error
     end;
 

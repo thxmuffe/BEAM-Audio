@@ -70,8 +70,8 @@ with_session(F) ->
     with_state(fun(S,Ctx) ->
         Test=self(),
         Session=spawn(fun Loop() -> receive {'$gen_cast',Event} -> Test ! {session,Event},Loop() end end),
-        true=register(swarm_session,Session),
-        try F(S,Ctx) after unregister(swarm_session),exit(Session,kill) end
+        true=register(swarm_membership,Session),
+        try F(S,Ctx) after unregister(swarm_membership),exit(Session,kill) end
     end).
 %% Meeting a neighbour (encountered) is not an event under test.
 session_event() ->
@@ -456,7 +456,7 @@ not_kept_is_kept_by_every_device_and_reaches_only_the_keeper_test() ->
 
 silence_requires_on_air_even_with_grant_test() ->
     S=#{state => authorized,held => [<<"grant">>]},
-    ?assertEqual({reply,{error,on_air_required},S},swarm_session:handle_call({silence,<<"all">>},undefined,S)).
+    ?assertEqual({reply,{error,on_air_required},S},swarm_membership:handle_call({silence,<<"all">>},undefined,S)).
 
 silence_is_live_and_delivered_once_test() ->
     with_session(fun(S,{Session,InvKey,Ctx}) ->
@@ -625,7 +625,7 @@ departure_stops_at_neighbour_test() ->
         ?assertError(function_clause,Sign(true)),
         Packet=Sign(false),
         ets:insert(swarm_direct_path,{Peer,self()}),
-        true=register(swarm_session,self()),
+        true=register(swarm_membership,self()),
         try
             Direct=input(udp,Peer,<<"neighbour">>,Packet,S),
             receive {departed,Peer} -> ok after 200 -> error(no_departure) end,
@@ -635,7 +635,7 @@ departure_stops_at_neighbour_test() ->
             ?assertMatch({<<"C">>,#{<<"kind">> := <<"digest">>}},udp()),
             {noreply,_}=info({greet,<<"C">>},Greeting),
             ?assertEqual(none,udp())
-        after unregister(swarm_session) end
+        after unregister(swarm_membership) end
     end).
 
 gossip_measurement_counts_duplicate_without_forwarding_again_test() ->

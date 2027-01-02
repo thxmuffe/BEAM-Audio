@@ -12,7 +12,7 @@ wait_ms() -> 5000.
 limit(history) -> 3;
 limit(collection) -> 2.
 run(Kind,Fun) ->
-    Admission=try gen_server:call(swarm_device_scope:ref(?MODULE),{acquire,{swarm_session_scope:current(),Kind}},infinity)
+    Admission=try gen_server:call(swarm_device_scope:ref(?MODULE),{acquire,{swarm_scope:current(),Kind}},infinity)
               catch exit:_ -> {error,unavailable} end,
     case Admission of
         {ok,Ref} -> try Fun() after gen_server:cast(swarm_device_scope:ref(?MODULE),{release,Ref}) end;

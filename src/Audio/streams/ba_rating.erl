@@ -19,7 +19,7 @@
 -define(DELAY,[quick,average,slow]).
 -define(AVAILABILITY,swarm_load:availability_codes()).
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% Its gossip record (swarm_gossip_owners): how this Device is doing, told to its
 %% neighbours only. Read on demand (swarm_gossip:values/1); nothing reacts to it.

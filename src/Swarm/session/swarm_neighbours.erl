@@ -108,7 +108,7 @@ advance(S) ->
         {Next,{introduce,Peer,Join}} -> swarm_gossip:introduce(Peer,Join),Next;
         {#{startup := #{join := Join},cap := Cap}=Next,{lookup,URL}} ->
             Self=self(),
-            swarm_session_scope:spawn(fun() -> Self ! {search_contacts,Join,URL,
+            swarm_scope:spawn(fun() -> Self ! {search_contacts,Join,URL,
                 %% A job Session was told whom to contact (swarm_jobs).
                 case swarm_jobs:contacts() of none -> swarm_reception:lookup(URL,Cap);Told -> Told end} end),
             Next
@@ -118,7 +118,7 @@ contact_list({ok,Owners},#{id := Id}=S) ->
     Candidates=[P || P <- Owners,P=/=Id,swarm_hex:valid(P,64),not swarm_exclusions:neighbour_blocked(P)],
     Now=now_ms(),
     Listed=?POLICY:contacts(Candidates,Now,S),
-    Next=swarm_session:publish(swarm_neighbourhoods:formation(Now,Listed)),
+    Next=swarm_membership:publish(swarm_neighbourhoods:formation(Now,Listed)),
     case ?POLICY:initial_groups(Now,Next) of
         {Roots,Rest} ->
             Branches=[{P,{swarm_hex:random(16),Limit}} || {P,Limit} <- Roots],
@@ -193,7 +193,7 @@ admission(_,{S,wait}) -> S;
 admission(_,{S,offer}) -> offer_neighbours(S);
 admission(Peer,{#{session := Session}=S,{activate,Action}}) ->
     swarm_direct_path:activate(Peer),
-    swarm_sessions:remember_peer(Session,Peer),
+    swarm_tabs:remember_peer(Session,Peer),
     Ready=refresh(encounter(Peer,swarm_spares:admitted(Peer,swarm_spares:remove(Peer,S)))),
     case Action of
         finish -> finish_startup(Ready);
@@ -248,15 +248,15 @@ refresh(#{state := authorized,present := Previous}=S) ->
         true -> S;
         false ->
             swarm_join_history:changed(maps:get(session,S),length(Present)),
-            swarm_session:publish(S#{present := Present})
+            swarm_membership:publish(S#{present := Present})
     end;
 refresh(S) -> S.
 
 %% Forget locally. Closing the path lets repair look for neighbours again.
 forget(Peer,#{encountered := Seen,session := Session}=S) ->
-    swarm_sessions:forget_peer(Session,Peer),
+    swarm_tabs:forget_peer(Session,Peer),
     swarm_direct_path:close(Peer),
-    swarm_session:publish(swarm_spares:remove(Peer,S#{encountered := lists:delete(Peer,Seen)})).
+    swarm_membership:publish(swarm_spares:remove(Peer,S#{encountered := lists:delete(Peer,Seen)})).
 
 %% ---- Neighbours --------------------------------------------------------------------------
 %% Dark Sessions: the Devices shown are this one and the ones it has bumped

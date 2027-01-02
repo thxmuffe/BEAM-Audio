@@ -9,7 +9,7 @@
 -export([log/2]).
 
 log(Event,#{config := #{recipient := Pid}}) ->
-    Target=case swarm_session_scope:whereis(swarm_chat) of undefined -> Pid;P -> P end,
+    Target=case swarm_scope:whereis(swarm_chat) of undefined -> Pid;P -> P end,
     case notice(Event) of
         none -> ok;
         {Kind,Text} ->
@@ -40,7 +40,7 @@ notice(#{msg := {report,#{label := {supervisor,child_terminated},report := Repor
 notice(_) -> none.
 
 %% What our own supervisors run is ours, whichever layer or product it is from.
-own_supervisor({global,{swarm_session,_,_,Name}}) -> own_name(Name);
+own_supervisor({global,{swarm_membership,_,_,Name}}) -> own_name(Name);
 own_supervisor({_,Name}) -> own_name(Name);
 own_supervisor(Name) -> own_name(Name).
 own_name(Name) when is_atom(Name) ->

@@ -11,11 +11,11 @@ now_ms() -> erlang:monotonic_time(millisecond).
 stamp() -> {now_ms(),erlang:system_time(millisecond)}.
 
 started(Kind) ->
-    gen_server:cast(swarm_device_scope:ref(?MODULE),{start,swarm_session_scope:current(),self(),Kind,swarm_neighbours:target(),stamp()}).
+    gen_server:cast(swarm_device_scope:ref(?MODULE),{start,swarm_scope:current(),self(),Kind,swarm_neighbours:target(),stamp()}).
 changed(Session,Count) ->
     gen_server:cast(swarm_device_scope:ref(?MODULE),{count,Session,Count,stamp()}).
 ended(Reason) ->
-    gen_server:cast(swarm_device_scope:ref(?MODULE),{stop,swarm_session_scope:current(),self(),Reason,stamp()}).
+    gen_server:cast(swarm_device_scope:ref(?MODULE),{stop,swarm_scope:current(),self(),Reason,stamp()}).
 
 init(Device) ->
     ok=swarm_device_scope:enter(Device,?MODULE),
@@ -79,7 +79,7 @@ finish(Session,Reason,Time,#{active := Active}=S) ->
 %% Reuse the graph's bounded list of timestamped measurements. No full history
 %% in a graph report, and no new top-level fields for older graph readers.
 measurements() ->
-    try ets:lookup(swarm_device_scope:table(?MODULE),swarm_session_scope:current()) of
+    try ets:lookup(swarm_device_scope:table(?MODULE),swarm_scope:current()) of
         [{_,R}] ->
             Start=maps:get(<<"started_ms">>,R),
             maps:from_list([{Name,[#{<<"at_ms">> => At,<<"value">> => V}]} ||

@@ -19,15 +19,15 @@ device_startup_restores_participation_test() ->
         {ok,#{<<"error">> := null,device := Device,session_id := Id,session := #{state := authorized,session := Id}}}=
             beamaudio:start(#{session => Command,consent => #{speaker => true}}),
         ?assertMatch(#{primary := SecondUrl},
-            swarm_session_scope:run(Id,fun() -> swarm_device_store:load(receptions,undefined) end)),
+            swarm_scope:run(Id,fun() -> swarm_device_store:load(receptions,undefined) end)),
         Peer=binary:copy(<<"7">>,64),
-        ok=swarm_session_scope:run(Id,fun() -> swarm_session:forget(Peer) end),
+        ok=swarm_scope:run(Id,fun() -> swarm_membership:forget(Peer) end),
         ok=swarm_settings:flush(),
         ok=application:stop(ba_device),
         ?assertEqual({none,previous},swarm_trace:report(1000,[],0,previous)),
         {ok,_}=beamaudio:start(),
         await_restored(Id,100),
-        ?assertEqual([Peer],swarm_session_scope:run(Id,fun swarm_exclusions:avoided/0)),
+        ?assertEqual([Peer],swarm_scope:run(Id,fun swarm_exclusions:avoided/0)),
         ?assert(maps:get(speaker,swarm_device_config:consent())),
         CleanDir=filename:join(Dir,"clean"),
         ?assertEqual({error,device_already_started},beamaudio:start_clean(CleanDir)),
@@ -35,7 +35,7 @@ device_startup_restores_participation_test() ->
         ?assertEqual({error,eexist},beamaudio:start_clean(Dir)),
         {ok,_}=beamaudio:start_clean(CleanDir),
         #{device := CleanDevice,session := #{state := idle}}=
-            swarm_sessions:request(#{<<"method">> => <<"snapshot">>}),
+            swarm_tabs:request(#{<<"method">> => <<"snapshot">>}),
         ?assertNotEqual(Device,CleanDevice),
         ?assertNot(maps:get(speaker,swarm_device_config:consent())),
         ?assert(filelib:is_regular(filename:join(Dir,"user.device.config")))
@@ -56,7 +56,7 @@ session_test_() ->
          os:putenv("BA_IDENTITY_SEED","0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
          %% The Device as it starts: its one empty Session tab runs swarm_join.
          {ok,Pid}=swarm_device_sup:start_link(),unlink(Pid),
-         #{session_id := Id}=swarm_sessions:request(#{<<"method">> => <<"snapshot">>}),
+         #{session_id := Id}=swarm_tabs:request(#{<<"method">> => <<"snapshot">>}),
          {Pid,Saved,Dir,Id}
      end,
      fun({Pid,Saved,Dir,_}) ->
@@ -80,14 +80,14 @@ session_test_() ->
 
 %% Commands run in the Device's first Session tab, as the app's do.
 in_first_tab() ->
-    #{session_id := Id}=swarm_sessions:request(#{<<"method">> => <<"snapshot">>}),
-    put(swarm_session_scope,Id),ok.
-%% Create as the app does: swarm_sessions moves the empty tab to the created
+    #{session_id := Id}=swarm_tabs:request(#{<<"method">> => <<"snapshot">>}),
+    put(swarm_scope,Id),ok.
+%% Create as the app does: swarm_tabs moves the empty tab to the created
 %% Session's own ID (it names this Device as creator); later calls run there.
 create(Name) ->
-    #{<<"error">> := null,session_id := Id}=swarm_sessions:request(#{<<"method">> => <<"create_session">>,
+    #{<<"error">> := null,session_id := Id}=swarm_tabs:request(#{<<"method">> => <<"create_session">>,
         <<"name">> => Name,<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>]}),
-    put(swarm_session_scope,Id),ok.
+    put(swarm_scope,Id),ok.
 %% End the test's Session as a Device that forgets it: stop and drop the return link.
 end_session() ->
     #{session := Session}=swarm_join:status(),
@@ -103,23 +103,23 @@ await_unbanned(Peer,N) ->
 %% Creating with the remote_control option marks the Session's own status,
 %% so a Device can tell it is in one without parsing its own invitation.
 creating_remote_control_marks_the_session() ->
-    #{<<"error">> := null,session_id := Id}=swarm_sessions:request(#{<<"method">> => <<"create_session">>,
+    #{<<"error">> := null,session_id := Id}=swarm_tabs:request(#{<<"method">> => <<"create_session">>,
         <<"name">> => <<"Remote Controlled by Paavo">>,<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>],
         <<"remote_control">> => true}),
-    put(swarm_session_scope,Id),
-    ?assertEqual(true,maps:get(remote_control,swarm_session:status())),
+    put(swarm_scope,Id),
+    ?assertEqual(true,maps:get(remote_control,swarm_membership:status())),
     end_session(),
     create(<<"Ordinary">>),
-    ?assertEqual(false,maps:get(remote_control,swarm_session:status())),
+    ?assertEqual(false,maps:get(remote_control,swarm_membership:status())),
     end_session().
 
 %% Only this Device's grant privilege in a Session it itself knows is remote
 %% control lets it send a command there; the creator always holds grant.
 remote_control_authorizes_only_in_a_remote_control_session() ->
-    #{<<"error">> := null,session_id := Id}=swarm_sessions:request(#{<<"method">> => <<"create_session">>,
+    #{<<"error">> := null,session_id := Id}=swarm_tabs:request(#{<<"method">> => <<"create_session">>,
         <<"name">> => <<"Remote Controlled by Paavo">>,<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>],
         <<"remote_control">> => true}),
-    put(swarm_session_scope,Id),
+    put(swarm_scope,Id),
     ?assertEqual(true,swarm_remote_control:authorized()),
     end_session(),
     create(<<"Ordinary">>),
@@ -129,28 +129,28 @@ remote_control_authorizes_only_in_a_remote_control_session() ->
 %% A remote join: the Device ends up only in the remote control Session and
 %% the new one, never still in the audio Session it held before.
 remote_control_joins_the_new_session_and_leaves_the_old() ->
-    #{<<"error">> := null,session_id := Control}=swarm_sessions:request(#{<<"method">> => <<"create_session">>,
+    #{<<"error">> := null,session_id := Control}=swarm_tabs:request(#{<<"method">> => <<"create_session">>,
         <<"name">> => <<"Remote Controlled by Paavo">>,<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>],
         <<"remote_control">> => true}),
-    #{session_id := Blank}=swarm_sessions:request(#{<<"method">> => <<"new_session">>}),
-    #{<<"error">> := null,session_id := Old}=swarm_sessions:request(#{<<"method">> => <<"create_session">>,
+    #{session_id := Blank}=swarm_tabs:request(#{<<"method">> => <<"new_session">>}),
+    #{<<"error">> := null,session_id := Old}=swarm_tabs:request(#{<<"method">> => <<"create_session">>,
         <<"name">> => <<"Old audio Session">>,<<"receptions">> => [<<"ws://127.0.0.1:4001/reception">>],
         <<"session">> => Blank}),
-    put(swarm_session_scope,Control),
+    put(swarm_scope,Control),
     ?assertEqual(lists:sort([Control,Old]),lists:sort(swarm_remote_control:held_sessions())),
     NewLink=swarm_invitation:link(#{<<"authority">> => binary:copy(<<"9">>,64),<<"nonce">> => binary:copy(<<"8">>,32),
                                    <<"secret">> => binary:copy(<<"7">>,32),<<"receptions">> => [<<"ws://127.0.0.1:4002/reception">>]}),
     Target=swarm_remote_control:target(NewLink),
-    Author=maps:get(id,swarm_session:status()),
+    Author=maps:get(id,swarm_membership:status()),
     swarm_remote_control:gossip_event({delivered,#{author => Author,topic => <<"remote_command">>,value => #{<<"commands">> =>
         [#{<<"method">> => <<"join_session">>,<<"invitation">> => NewLink}]}}}),
     await_held(Control,[Control,Target],100),
     %% Back to the one blank tab every other test in this fixture starts from.
-    #{<<"error">> := null}=swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Target}),
-    #{<<"error">> := null}=swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Control}).
+    #{<<"error">> := null}=swarm_tabs:request(#{<<"method">> => <<"close_session">>,<<"session">> => Target}),
+    #{<<"error">> := null}=swarm_tabs:request(#{<<"method">> => <<"close_session">>,<<"session">> => Control}).
 await_held(_,_,0) -> error(not_left);
 await_held(Scope,Want,N) ->
-    put(swarm_session_scope,Scope),
+    put(swarm_scope,Scope),
     case lists:sort(swarm_remote_control:held_sessions())=:=lists:sort(Want) of
         true -> ok;
         false -> timer:sleep(10),await_held(Scope,Want,N-1)
@@ -162,25 +162,25 @@ await_held(Scope,Want,N) ->
 %% remote_control_joins_the_new_session_and_leaves_the_old, which calls
 %% gossip_event directly; this only checks the routing group_join adds on top.
 group_join_finds_the_named_sessions_own_tab() ->
-    #{<<"error">> := null,session_id := Control}=swarm_sessions:request(#{<<"method">> => <<"create_session">>,
+    #{<<"error">> := null,session_id := Control}=swarm_tabs:request(#{<<"method">> => <<"create_session">>,
         <<"name">> => <<"Remote Controlled by Paavo">>,<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>],
         <<"remote_control">> => true}),
-    put(swarm_session_scope,Control),
-    {ok,ControlLink}=swarm_session:invite(null),
-    ?assertMatch(#{<<"error">> := null},swarm_sessions:request(#{<<"method">> => <<"group_set">>,
+    put(swarm_scope,Control),
+    {ok,ControlLink}=swarm_membership:invite(null),
+    ?assertMatch(#{<<"error">> := null},swarm_tabs:request(#{<<"method">> => <<"group_set">>,
         <<"group">> => <<"remotes">>,<<"link">> => ControlLink})),
     ?assertMatch(#{<<"error">> := null,<<"result">> := #{<<"remotes">> := ControlLink}},
-        swarm_sessions:request(#{<<"method">> => <<"group_list">>})),
+        swarm_tabs:request(#{<<"method">> => <<"group_list">>})),
     ?assertEqual(error,swarm_remote_groups:get(<<"no-such-group">>)),
     NewLink=swarm_invitation:link(#{<<"authority">> => binary:copy(<<"5">>,64),<<"nonce">> => binary:copy(<<"6">>,32),
                                    <<"secret">> => binary:copy(<<"7">>,32),<<"receptions">> => [<<"ws://127.0.0.1:4003/reception">>]}),
     ?assertMatch(#{<<"error">> := <<"No such group.">>},
-        swarm_sessions:request(#{<<"method">> => <<"group_send">>,<<"group">> => <<"wrong-name">>,<<"commands">> => [#{<<"method">> => <<"join_session">>,<<"invitation">> => NewLink}]})),
+        swarm_tabs:request(#{<<"method">> => <<"group_send">>,<<"group">> => <<"wrong-name">>,<<"commands">> => [#{<<"method">> => <<"join_session">>,<<"invitation">> => NewLink}]})),
     ?assertMatch(#{<<"error">> := null},
-        swarm_sessions:request(#{<<"method">> => <<"group_send">>,<<"group">> => <<"remotes">>,<<"commands">> => [#{<<"method">> => <<"join_session">>,<<"invitation">> => NewLink}]})),
-    #{<<"error">> := null}=swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => Control}),
+        swarm_tabs:request(#{<<"method">> => <<"group_send">>,<<"group">> => <<"remotes">>,<<"commands">> => [#{<<"method">> => <<"join_session">>,<<"invitation">> => NewLink}]})),
+    #{<<"error">> := null}=swarm_tabs:request(#{<<"method">> => <<"close_session">>,<<"session">> => Control}),
     ?assertMatch(#{<<"error">> := null},
-        swarm_sessions:request(#{<<"method">> => <<"group_forget">>,<<"group">> => <<"remotes">>})),
+        swarm_tabs:request(#{<<"method">> => <<"group_forget">>,<<"group">> => <<"remotes">>})),
     ?assertEqual(#{},swarm_remote_groups:list()).
 %% A remote control link needs this Device's consent: settings changes
 %% accepted without asking, the setting itself, or approval with the join.
@@ -190,12 +190,12 @@ remote_control_link_needs_the_setting() ->
         <<"remote_control">> => true}),
     Join=#{<<"method">> => <<"join_session">>,<<"invitation">> => Link},
     Joins=fun(Request) ->
-        #{<<"error">> := null,session_id := Id}=swarm_sessions:request(Request),
-        put(swarm_session_scope,Id),end_session()
+        #{<<"error">> := null,session_id := Id}=swarm_tabs:request(Request),
+        put(swarm_scope,Id),end_session()
     end,
     ok=swarm_device_config:auto_accept(false,#{}),
     ok=swarm_device_config:policy(config_requests,ask,#{}),
-    ?assertMatch(#{<<"error">> := <<"remote_control_refused">>},swarm_sessions:request(Join)),
+    ?assertMatch(#{<<"error">> := <<"remote_control_refused">>},swarm_tabs:request(Join)),
     ok=swarm_device_config:policy(config_requests,always,#{}),
     Joins(Join),
     ok=swarm_device_config:policy(config_requests,ask,#{}),
@@ -204,7 +204,7 @@ remote_control_link_needs_the_setting() ->
     Joins(Join),
     {ok,_}=swarm_settings:configure(<<"allow_remote_control">>,<<"no">>),ok.
 owner_name_in_connection() ->
-    Join=swarm_session_scope:ref(swarm_join),Original=sys:get_state(Join),
+    Join=swarm_scope:ref(swarm_join),Original=sys:get_state(Join),
     {Pub,Key}=crypto:generate_key(eddsa,ed25519),Id=binary:encode_hex(Pub),Nonce=binary:copy(<<"A">>,32),
     _=Key,Link=swarm_invitation:link(#{<<"authority">> => Id,<<"nonce">> => Nonce,
         <<"secret">> => binary:copy(<<"B">>,32),<<"receptions">> => [<<"ws://127.0.0.1:4000/reception">>]}),
@@ -223,7 +223,7 @@ owner_name_in_connection() ->
 
 response_time_selection_survives_rejoin_and_ignores_adjustments_when_fixed() ->
     ok=create(<<"Response time">>),
-    {ok,Link}=swarm_session:invite(null),
+    {ok,Link}=swarm_membership:invite(null),
     try
         ?assertMatch({1500,true,_,true},ba_response_time:setting()),
         ok=ba_response_time:set(250),
@@ -249,7 +249,7 @@ response_time_selection_survives_rejoin_and_ignores_adjustments_when_fixed() ->
 
 crash_notice_does_not_block_supervision() ->
     ok=create(<<"Crash notice test">>),
-    Chat=swarm_session_scope:whereis(swarm_chat),Sup=swarm_session_scope:ref(ba_session_device_sup),
+    Chat=swarm_scope:whereis(swarm_chat),Sup=swarm_scope:ref(ba_session_device_sup),
     {ok,Child}=supervisor:start_child(Sup,
         #{id => ba_crash_test_child,start => {?MODULE,crash_child,[]},restart => temporary}),
     ok=sys:suspend(Chat),
@@ -274,8 +274,8 @@ await_notice(N) ->
 %% from gossip, and while it is stuck the rest goes on.
 chat_restarts_alone() ->
     ok=create(<<"Chat lane test">>),
-    Others=fun() -> [{Id,Pid} || {Id,Pid,_,_} <- supervisor:which_children(swarm_session_scope:ref(swarm_session_runtime_sup)),Id=/=swarm_chat] end,
-    Before=Others(),Chat=swarm_session_scope:whereis(swarm_chat),
+    Others=fun() -> [{Id,Pid} || {Id,Pid,_,_} <- supervisor:which_children(swarm_scope:ref(swarm_runtime_sup)),Id=/=swarm_chat] end,
+    Before=Others(),Chat=swarm_scope:whereis(swarm_chat),
     Long=binary:copy(<<"long ">>,400),
     ok=swarm_chat:send(<<"first">>),ok=swarm_chat:send(Long),
     ok=sys:suspend(Chat),
@@ -283,16 +283,16 @@ chat_restarts_alone() ->
     Ref=monitor(process,Chat),exit(Chat,kill),
     receive {'DOWN',Ref,process,Chat,killed} -> ok after 1000 -> error(chat_not_stopped) end,
     await_lines(lists:sort([<<"first">>,Long,<<"while stuck">>]),200),
-    ?assertNotEqual(Chat,swarm_session_scope:whereis(swarm_chat)),
+    ?assertNotEqual(Chat,swarm_scope:whereis(swarm_chat)),
     ?assertEqual(Before,Others()),
     end_session().
 %% Every gossip lane killed at once: each starts again, nothing else does, and
 %% records reach their owners through the new ones.
 lanes_restart_alone() ->
     ok=create(<<"Lanes test">>),
-    Runtime=fun() -> [{Id,Pid} || {Id,Pid,_,_} <- supervisor:which_children(swarm_session_scope:ref(swarm_session_runtime_sup))] end,
+    Runtime=fun() -> [{Id,Pid} || {Id,Pid,_,_} <- supervisor:which_children(swarm_scope:ref(swarm_runtime_sup))] end,
     Lanes=[Lane || {Lane,_,_} <- swarm_gossip_owners:lanes()],
-    Before=Runtime(),Old=[{Lane,swarm_session_scope:whereis(Lane)} || Lane <- Lanes],
+    Before=Runtime(),Old=[{Lane,swarm_scope:whereis(Lane)} || Lane <- Lanes],
     ?assert(lists:all(fun({_,Pid}) -> is_pid(Pid) end,Old)),
     [begin
         exit(Pid,kill),
@@ -304,7 +304,7 @@ lanes_restart_alone() ->
     end_session().
 await_new(Lane,_,0) -> error({lane_not_restarted,Lane});
 await_new(Lane,Old,N) ->
-    case swarm_session_scope:whereis(Lane) of
+    case swarm_scope:whereis(Lane) of
         Pid when is_pid(Pid),Pid=/=Old -> ok;
         _ -> receive after 10 -> ok end,await_new(Lane,Old,N-1)
     end.
@@ -318,7 +318,7 @@ await_lines(Expected,N) ->
 idle_and_lifecycle() ->
     ?assertEqual(#{state => idle}, swarm_join:status()),
     %% Ban needs a Session; the page's command says so instead of failing.
-    #{<<"error">> := BanError}=swarm_sessions:request(#{<<"method">> => <<"ban_device">>,
+    #{<<"error">> := BanError}=swarm_tabs:request(#{<<"method">> => <<"ban_device">>,
         <<"device">> => binary:copy(<<"9">>,64),<<"banned">> => true}),
     ?assert(is_binary(BanError)),
     ?assertEqual(ok, swarm_join:leave()),
@@ -329,7 +329,7 @@ idle_and_lifecycle() ->
     ?assertEqual(<<"Living Room Jam">>, maps:get(name, Status)),
     ?assertEqual(authorized, maps:get(state, Status)),
     ?assertEqual({error, already_in_session}, swarm_join:create(<<"Another">>,[URL],undefined)),
-    {ok, Link} = swarm_session:invite(null),
+    {ok, Link} = swarm_membership:invite(null),
     ?assert(is_binary(Link)),
     end_session().
 
@@ -355,36 +355,36 @@ ban_needs_its_own_privilege() ->
     Peer=binary:copy(<<"7">>,64),
     ok=swarm_privileges:take(Self,Ban),
     ?assertNot(lists:member(Ban,maps:get(privileges,swarm_join:status()))),
-    ?assertEqual({error,ban_privilege_required},swarm_session:ban(Peer,true)),
+    ?assertEqual({error,ban_privilege_required},swarm_membership:ban(Peer,true)),
     ?assertNot(swarm_gossip:banned(Peer)),
     %% A grant holder's own request needs nobody else's approval.
     ok=swarm_privileges:request(Ban),
-    ok=swarm_session:ban(Peer,true),await_banned(Peer,200),
+    ok=swarm_membership:ban(Peer,true),await_banned(Peer,200),
     ?assertEqual([Peer],swarm_gossip:banned()),
     %% The banner stays in the Session; Unban lifts the ban.
     ?assertEqual(authorized,maps:get(state,swarm_join:status())),
-    ok=swarm_session:ban(Peer,false),await_unbanned(Peer,200),
+    ok=swarm_membership:ban(Peer,false),await_unbanned(Peer,200),
     end_session().
 %% Forget is local and always allowed; neither Forget nor Ban applies to this Device.
 forget_and_ban_are_about_other_devices() ->
     ok=create(<<"Forget">>),
     Self=maps:get(id,swarm_join:status()),Peer=binary:copy(<<"7">>,64),
-    ok=swarm_session:forget(Peer),
+    ok=swarm_membership:forget(Peer),
     ?assert(swarm_exclusions:neighbour_blocked(Peer)),
     ?assertNot(swarm_exclusions:blocked(Peer)),
-    {ok,Link}=swarm_session:invite(null),
+    {ok,Link}=swarm_membership:invite(null),
     ok=swarm_join:leave(),ok=swarm_join:join(Link),
     ?assert(swarm_exclusions:neighbour_blocked(Peer)),
-    ok=swarm_session:avoid(Peer,false),
+    ok=swarm_membership:avoid(Peer,false),
     ?assertNot(swarm_exclusions:neighbour_blocked(Peer)),
-    ?assertEqual({error,unknown_device},swarm_session:forget(Self)),
-    ?assertEqual({error,unknown_device},swarm_session:ban(Self,true)),
-    ?assertEqual({error,unknown_device},swarm_session:ban(<<"not a device">>,true)),
+    ?assertEqual({error,unknown_device},swarm_membership:forget(Self)),
+    ?assertEqual({error,unknown_device},swarm_membership:ban(Self,true)),
+    ?assertEqual({error,unknown_device},swarm_membership:ban(<<"not a device">>,true)),
     ?assertEqual(authorized,maps:get(state,swarm_join:status())),
     end_session().
 leave_and_resume_owner() ->
     ok=create(<<"Remember ownership">>),
-    Before=swarm_join:status(),{ok,Link}=swarm_session:invite(null),
+    Before=swarm_join:status(),{ok,Link}=swarm_membership:invite(null),
     ok=swarm_join:leave(),ok=swarm_join:leave(),?assertEqual(#{state => idle},swarm_join:status()),
     #{config := #{mode := join,invitation := Link}}=swarm_device_store:load(session_connection,undefined),
     ok=swarm_join:join(Link),After=swarm_join:status(),
@@ -397,7 +397,7 @@ leave_and_resume_owner() ->
 %% Startup status is now a published read while the join worker restores.
 await_restored(Id,0) -> error({session_not_restored,Id});
 await_restored(Id,Attempts) ->
-    case swarm_sessions:request(#{<<"method">> => <<"snapshot">>}) of
+    case swarm_tabs:request(#{<<"method">> => <<"snapshot">>}) of
         #{session_id := Id,session := #{state := authorized,session := Id}} -> ok;
         _ -> timer:sleep(10),await_restored(Id,Attempts-1)
     end.

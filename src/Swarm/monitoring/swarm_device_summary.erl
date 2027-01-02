@@ -10,7 +10,7 @@ current(#{<<"neighbours">> := Neighbours}=Row) ->
       <<"build">> => maps:get(<<"version">>,maps:get(<<"build">>,Row,#{}),null)}.
 
 latest_join() ->
-    Scope=swarm_session_scope:current(),
+    Scope=swarm_scope:current(),
     case events(fun(B) -> swarm_join_history:page(Scope,B) end,fun(_) -> true end) of
         {error,_} -> null;
         {Rows,_} -> joining(Rows)

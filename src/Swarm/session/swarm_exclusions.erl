@@ -13,7 +13,7 @@ exclusions() -> swarm_device_store:load(session_exclusions,[]).
 %% Subscribers to swarm_exclusions_view (the Device's audio among them) react.
 exclude(Peer,B) when is_boolean(B) ->
     Self=swarm_authentication:device_id(),
-    case swarm_hex:valid(Peer,64) andalso Peer=/=Self andalso is_pid(swarm_session_scope:whereis(swarm_session)) of
+    case swarm_hex:valid(Peer,64) andalso Peer=/=Self andalso is_pid(swarm_scope:whereis(swarm_membership)) of
         true ->
             Old=exclusions(),New=case B of true -> lists:usort([Peer|Old]);false -> lists:delete(Peer,Old) end,
             ok=swarm_device_store:save(session_exclusions,New),

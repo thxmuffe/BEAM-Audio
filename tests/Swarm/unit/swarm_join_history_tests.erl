@@ -5,7 +5,7 @@
 
 with_history(F) ->
     {ok,P}=swarm_join_history:start_link(),
-    try swarm_session_scope:run(?S,F) after gen_server:stop(P) end.
+    try swarm_scope:run(?S,F) after gen_server:stop(P) end.
 
 send(E) -> gen_server:cast(swarm_join_history,E).
 start(Session,Owner) -> send({start,Session,Owner,join,7,{100,1000}}).
@@ -60,7 +60,7 @@ cli_test() ->
 
 owner_down_test() -> with_history(fun() ->
     Parent=self(),
-    {_,Ref}=spawn_monitor(fun() -> swarm_session_scope:run(?S,fun() ->
+    {_,Ref}=spawn_monitor(fun() -> swarm_scope:run(?S,fun() ->
         swarm_join_history:started(join),
         swarm_join_history:changed(?S,4),
         _=page(?S,999),

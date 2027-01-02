@@ -42,8 +42,8 @@ on_air(Audio) ->
 %% For the current Session: offers of others to leave alone, because this Device
 %% hears that Broadcast better elsewhere, and what it offers here as a Bridge.
 plan(Current) ->
-    Copies=[C || #{id := Id,session := Session} <- swarm_sessions:tabs(),is_binary(Session),
-        C <- swarm_session_scope:run(Id,fun() -> copies(Id) end)],
+    Copies=[C || #{id := Id,session := Session} <- swarm_tabs:tabs(),is_binary(Session),
+        C <- swarm_scope:run(Id,fun() -> copies(Id) end)],
     plan(swarm_authentication:device_id(),Current,Copies,enabled()).
 
 copies(Id) ->

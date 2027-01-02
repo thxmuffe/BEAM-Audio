@@ -13,7 +13,7 @@
 %% From membership: the Session, neighbours, searches and paths.
 -export([replay/1,replay_lane/1,view/1,introduce/2,pass_on/4,spares/2,neighbour/3,path/3,path_closed/1]).
 -export([start_link/0]).
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),swarm_gossip_server,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),swarm_gossip_server,[],[]).
 
 -type target() :: self | session | binary().
 -type session_view() :: #{session := binary(),invitation := binary(),join := binary(),
@@ -67,7 +67,7 @@ banned() -> swarm_gossip_table:banned().
 
 %% An observation signed and sent before returning: for a Device about to stop.
 -spec observe_now(target(),binary(),term()) -> ok | {error,no_session}.
-observe_now(Subject,Topic,Value) -> gen_server:call(swarm_session_scope:ref(?MODULE),{make,Subject,Topic,Value},5000).
+observe_now(Subject,Topic,Value) -> gen_server:call(swarm_scope:ref(?MODULE),{make,Subject,Topic,Value},5000).
 %% Stream setup and read answers use path delivery. Their topic
 %% definitions make them transient so a sender can repeat the same value.
 -spec direct(binary(),binary(),term()) -> ok.
@@ -78,7 +78,7 @@ direct(Device,Topic,Value,Tag) -> cast({direct,Device,Topic,Value,{self(),Tag}})
 -spec view(session_view()) -> ok.
 view(View) -> cast({view,maps:with([session,invitation,join,neighbours,envelope],View)}).
 
-cast(Message) -> gen_server:cast(swarm_session_scope:ref(?MODULE),Message).
+cast(Message) -> gen_server:cast(swarm_scope:ref(?MODULE),Message).
 
 %% For an owner that starts: the records held under a topic prefix, once more.
 -spec replay(binary()) -> ok.

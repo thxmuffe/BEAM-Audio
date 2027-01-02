@@ -1,6 +1,6 @@
 %% Neighbour searches (DESIGN "neighbours"): a Device looking for more
 %% neighbours sends a search a few hops out, to a couple of random neighbours
-%% at each hop. A Device that hears it may call back (swarm_session); the search
+%% at each hop. A Device that hears it may call back (swarm_membership); the search
 %% itself is never kept. Runs inside the gossip process, on its state.
 -module(swarm_gossip_introduction).
 -export([start/3,heard/5,max_hops/0]).
@@ -24,7 +24,7 @@ heard(Peer,Hops,Packet,#{author := Origin,topic := <<"neighbour_search:",Search/
         false ->
             #{lifetime := Lifetime}=swarm_gossip_record:topic(<<"neighbour_search:",Search/binary>>),
             erlang:send_after(Lifetime,self(),{expire_introduction,Key}),
-            [gen_server:cast(swarm_session_scope:ref(swarm_session),{introduction,Origin,Search}) || Peer=/=Origin],
+            [gen_server:cast(swarm_scope:ref(swarm_membership),{introduction,Origin,Search}) || Peer=/=Origin],
             case Hops>0 andalso utc()-Rev<?INTRODUCTION_SPREAD_MS of
                 true ->
                     Next=swarm_direct_path:connected()--[Peer,Origin],

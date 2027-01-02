@@ -32,12 +32,12 @@ forget_discards_return_and_privileges_test() ->
     Session=binary:copy(<<"A">>,32),Other=binary:copy(<<"B">>,32),
     try
         os:putenv("BA_STATE_DIR",Dir),os:putenv("BA_IDENTITY_SEED",lists:duplicate(64,$1)),
-        [swarm_session_scope:run(Scope,fun() ->
+        [swarm_scope:run(Scope,fun() ->
             ok=swarm_device_store:save(held_privileges,#{Session => #{signed => old_privileges},Other => #{signed => keep_privileges}}),
             ok=swarm_device_store:save(session_connection,#{session => Session,config => #{invitation => <<"forgotten link">>}})
         end) || Scope <- [Session]],
-        ok=swarm_sessions:forget(Session),
-        [swarm_session_scope:run(Scope,fun() ->
+        ok=swarm_tabs:forget(Session),
+        [swarm_scope:run(Scope,fun() ->
             ?assertEqual(#{Other => #{signed => keep_privileges}},swarm_device_store:load(held_privileges,#{})),
             ?assertEqual(undefined,swarm_device_store:load(session_connection,undefined))
         end) || Scope <- [Session]]

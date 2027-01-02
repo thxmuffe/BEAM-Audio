@@ -53,9 +53,9 @@ heard(Author,#{<<"for">> := <<First:8/binary,_/binary>>}=V) ->
 play(#{<<"for">> := Members,<<"start_ms">> := Start}=V) ->
     ba_sounds:planned(sounds([binary:encode_hex(M) || <<M:8/binary>> <= Members],Start,V)),
     maybe
-        #{state := authorized,id := Self} ?= swarm_session:published_status(),
+        #{state := authorized,id := Self} ?= swarm_membership:published_status(),
         {_,Index} ?= lists:keyfind(prefix(Self),1,lists:zip([M || <<M:8/binary>> <= Members],lists:seq(0,byte_size(Members) div 8-1))),
-        Engine=swarm_session_scope:whereis(ba_audio_engine),
+        Engine=swarm_scope:whereis(ba_audio_engine),
         true ?= ba_audio_policy:calibration_role()=/=skip andalso is_pid(Engine),
         part(Engine,Index,Start,V)
     else

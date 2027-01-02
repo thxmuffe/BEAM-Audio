@@ -46,7 +46,7 @@ wire(Value) when is_atom(Value) -> atom_to_binary(Value);
 wire(Value) when is_binary(Value) -> Value.
 
 %% Every command also takes request_id, which the reply echoes, and session,
-%% which Session tab it is for (swarm_sessions). Settings changes take
+%% which Session tab it is for (swarm_tabs). Settings changes take
 %% expected_revision, refused if the settings changed meanwhile.
 -spec commands() -> [command()].
 commands() -> lists:append([Table || {_,Table} <- tables()]).

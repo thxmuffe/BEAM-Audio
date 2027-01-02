@@ -17,7 +17,7 @@ main() ->
 %% host matches replies by request_id, in any order.
 loop() ->
     case io:get_line(standard_io, "") of
-        eof -> swarm_sessions:disconnect_all(),init:stop();
+        eof -> swarm_tabs:disconnect_all(),init:stop();
         {error, _} -> init:stop(1);
         Line ->
             _ = spawn(fun() -> io:put_chars(standard_io, [request(Line), $\n]) end),
@@ -70,7 +70,7 @@ dispatch(Request) ->
     %% The page's commands and the native host's own; never the CLI's.
     Allowed=lists:member(maps:get(<<"method">>,Request,<<"snapshot">>),device_api:methods(host)),
     Reply=try case Allowed of
-              true -> swarm_sessions:request(Request);
+              true -> swarm_tabs:request(Request);
               false -> maps:merge(#{<<"error">> => <<"Unsupported command.">>},maps:with([<<"request_id">>],Request))
           end
           catch _:_ -> maps:merge(#{<<"error">> => <<"Session runtime unavailable.">>},

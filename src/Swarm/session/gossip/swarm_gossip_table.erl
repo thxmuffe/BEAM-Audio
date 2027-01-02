@@ -8,7 +8,7 @@
 -type observation() :: #{author := binary(),revision := integer(),value := term()}.
 -export_type([observation/0]).
 
-table() -> swarm_session_scope:table(swarm_gossip).
+table() -> swarm_scope:table(swarm_gossip).
 
 %% ---- Reads, from any process --------------------------------------------------------
 %% Project only the fields callers use. Signed packets and return routes

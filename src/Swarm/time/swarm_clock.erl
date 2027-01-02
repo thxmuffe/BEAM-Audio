@@ -22,7 +22,7 @@
 %% As ba_audio_engine's step: more than this is sleep or a clock set by hand.
 -define(WAKE_NS,250000000).
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% Every Device runs the same timeline: UTC.
 id() -> ?TIMELINE.
@@ -64,13 +64,13 @@ status() ->
 
 %% After a resume or a network change: read UTC again now.
 resync(Reason) when Reason=:=resume;Reason=:=network_changed;Reason=:=explicit ->
-    gen_server:cast(swarm_session_scope:ref(?MODULE),resync).
+    gen_server:cast(swarm_scope:ref(?MODULE),resync).
 %% This Device's network path changed: every Session's clock reads again.
-network_changed() -> [gen_server:cast(P,resync) || P <- swarm_session_scope:all(?MODULE)],ok.
+network_changed() -> [gen_server:cast(P,resync) || P <- swarm_scope:all(?MODULE)],ok.
 
 init([]) ->
     swarm_published_state:open(swarm_clock_graph_state),
-    swarm_session_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
+    swarm_scope:new_table(?MODULE,[named_table,protected,{read_concurrency,true}]),
     Reference=case swarm_settings:app(clock_reference,{ntp,"ntp.metas.ch"}) of {ntp,H} -> {ntp,H,123};R -> R end,
     Interval=swarm_settings:app(clock_interval_ms,300000),
     PPM=swarm_settings:app(clock_slew_ppm,500),
@@ -128,7 +128,7 @@ terminate(_,_) -> ok.
 
 start_query(#{query := undefined,blocked := false,reference := {ntp,_,_}=R}=S) ->
     Owner=self(),
-    {Pid,Ref}=swarm_session_scope:spawn_monitor(fun() ->
+    {Pid,Ref}=swarm_scope:spawn_monitor(fun() ->
         Owner ! {reading,self(),try measure(R) catch _:_ -> {error,query_failed} end} end),
     S#{query := {Pid,Ref}};
 start_query(S) -> S.
@@ -193,11 +193,11 @@ measure({ntp,Host,Port}) ->
 
 save(#{clock := D}=S) ->
     Previous=maps:is_key(mapping,snapshot()),
-    ets:insert(swarm_session_scope:table(?MODULE),{clock,D}),
+    ets:insert(swarm_scope:table(?MODULE),{clock,D}),
     swarm_published_state:publish(swarm_clock_graph_state,#{clock => published()}),
     [swarm_published_state:notify(swarm_clock_view) || Previous=/=maps:is_key(mapping,D)],S.
 snapshot() ->
-    try ets:lookup(swarm_session_scope:table(?MODULE),clock) of [{clock,D}] -> D;_ -> #{}
+    try ets:lookup(swarm_scope:table(?MODULE),clock) of [{clock,D}] -> D;_ -> #{}
     catch error:badarg -> #{} end.
 
 valid_reference(system) -> true;

@@ -32,7 +32,7 @@ unavailable() ->
     end.
 
 submit(Control,Desired,Id) ->
-    case swarm_session_scope:whereis(ba_session_device_handler) of
+    case swarm_scope:whereis(ba_session_device_handler) of
         undefined -> {error,audio_controls_unavailable};
         Handler ->
             Deadline=erlang:monotonic_time(millisecond)+2000,
@@ -71,7 +71,7 @@ stop_capture(Kind,false) -> ba_audio_capture:stop_confirmed(Kind).
 %% until the engine has processed the stops, without holding the audio worker.
 confirm_mute() -> confirm_mute(erlang:monotonic_time(millisecond)+2000).
 confirm_mute(Deadline) ->
-    case swarm_session_scope:whereis(ba_audio_engine) of
+    case swarm_scope:whereis(ba_audio_engine) of
         undefined -> completed;
         Engine ->
             Remaining=Deadline-erlang:monotonic_time(millisecond),

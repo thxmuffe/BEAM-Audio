@@ -2,7 +2,7 @@
 -module(ba_session_device_sup).
 -behaviour(supervisor).
 -export([start_link/0,init/1]).
-start_link() -> supervisor:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[]).
+start_link() -> supervisor:start_link(swarm_scope:registration(?MODULE),?MODULE,[]).
 init([]) ->
     {ok,{#{strategy => rest_for_one,intensity => 5,period => 10},[
         %% First: the audio engine reads the delay when it starts.

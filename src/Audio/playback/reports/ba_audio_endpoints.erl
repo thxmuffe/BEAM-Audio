@@ -29,7 +29,7 @@ own() ->
                 {ok,Found} -> {ok,rows(Found,#{
                     audio => maps:get(audio,ba_session_device_handler:published_status(),#{}),
                     timing => ba_session_alignment:settings(),history => fun ba_speaker_history:values/1,
-                    latest => fun(Id) -> ba_speaker_history:measured(Id,maps:get(session,swarm_session:published_status(),none)) end,measured => measured()})};
+                    latest => fun(Id) -> ba_speaker_history:measured(Id,maps:get(session,swarm_membership:published_status(),none)) end,measured => measured()})};
                 Error -> Error
             end
     end.

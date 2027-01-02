@@ -1,6 +1,6 @@
 %% Session processes use OTP names keyed by Device, local tab and role.
 %% Spawn helpers preserve the Device as well as the current Session.
--module(swarm_session_scope).
+-module(swarm_scope).
 -export([init/0,name/2,all/1,scopes/1,enter/1,current/0,run/2,ref/1,registration/1,whereis/1,
          new_table/2,table/1,state_directory/1,set_env/2,unset_env/1,get_env/1,get_env/2,
          spawn/1,spawn_monitor/1,spawn_link_monitor/1,clear/1,clear_all/0]).
@@ -10,16 +10,16 @@ init() -> swarm_device_scope:new_table(swarm_session_registry,[named_table,publi
 %% Preserve registered names for the existing application.
 owner() ->
     case swarm_device_scope:current() of default -> node();Device -> {node(),Device} end.
-name(Scope,Role) -> {global,{swarm_session,owner(),Scope,Role}}.
+name(Scope,Role) -> {global,{swarm_membership,owner(),Scope,Role}}.
 all(Role) -> [Pid || Scope <- scopes(Role),{global,Key} <- [name(Scope,Role)],
                      Pid <- [global:whereis_name(Key)],is_pid(Pid)].
 scopes(Role) ->
     Owner=owner(),
-    [Scope || {swarm_session,D,Scope,R} <- global:registered_names(),D=:=Owner,R=:=Role].
+    [Scope || {swarm_membership,D,Scope,R} <- global:registered_names(),D=:=Owner,R=:=Role].
 
-enter(Scope) -> put(swarm_session_scope,Scope),ets:insert(?TABLE,{{process,self()},Scope}),ok.
+enter(Scope) -> put(swarm_scope,Scope),ets:insert(?TABLE,{{process,self()},Scope}),ok.
 current() ->
-    case get(swarm_session_scope) of
+    case get(swarm_scope) of
         no_session -> undefined;
         undefined ->
             Ancestors=case get('$ancestors') of L when is_list(L) -> L;_ -> [] end,
@@ -29,15 +29,15 @@ current() ->
 find([]) -> undefined;
 find([P|Rest]) ->
     try ets:lookup(?TABLE,{process,ancestor(P)}) of
-        [{_,Scope}] -> put(swarm_session_scope,Scope),Scope;
+        [{_,Scope}] -> put(swarm_scope,Scope),Scope;
         _ -> find(Rest)
     catch error:badarg -> find(Rest) end.
 ancestor(Name) when is_atom(Name) -> erlang:whereis(Name);
 ancestor(Pid) -> Pid.
 %% Explicitly clearing the Session must also suppress ancestor lookup.
 run(undefined,F) -> run(no_session,F);
-run(Scope,F) -> Old=get(swarm_session_scope),put(swarm_session_scope,Scope),
-    try F() after put(swarm_session_scope,Old) end.
+run(Scope,F) -> Old=get(swarm_scope),put(swarm_scope,Scope),
+    try F() after put(swarm_scope,Old) end.
 %% Standalone workers without a Session use their local name.
 ref(Role) -> case current() of undefined -> Role;Scope -> name(Scope,Role) end.
 registration(Role) -> case ref(Role) of Role -> {local,Role};Ref -> Ref end.

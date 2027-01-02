@@ -46,7 +46,7 @@ answer(S,Parent,C) ->
         {ok,B} ->
             try
                 Request=json:decode(B),
-                Reply=case swarm_sessions:cancellable_collection(Request) of
+                Reply=case swarm_tabs:cancellable_collection(Request) of
                     true -> collection_reply(S,fun() -> reply(Request,C) end);
                     false -> reply(Request,C)
                 end,
@@ -65,7 +65,7 @@ answer(S,Parent,C) ->
 %% Watch disconnects while a read-only request waits in the Session runtime.
 collection_reply(Socket,Fun) ->
     ok=inet:setopts(Socket,[{active,once}]),
-    {Pid,Ref}=swarm_session_scope:spawn_monitor(fun() -> exit({collection_reply,Fun()}) end),
+    {Pid,Ref}=swarm_scope:spawn_monitor(fun() -> exit({collection_reply,Fun()}) end),
     try wait_for_collection(Socket,Pid,Ref)
     after inet:setopts(Socket,[{active,false}]) end.
 wait_for_collection(Socket,Pid,Ref) ->
@@ -93,7 +93,7 @@ reply(#{<<"instance">> := I}=R,#{<<"instance">> := I}=S) ->
         <<"hold">> -> #{error => null};
         <<"start_web">> when map_get(device,S)=/=default -> #{error => <<"Web requires a separate VM.">>};
         <<"start_web">> -> start_web(maps:get(root,S),R);
-        _ -> swarm_sessions:request(maps:remove(<<"instance">>,R))
+        _ -> swarm_tabs:request(maps:remove(<<"instance">>,R))
     end,
     %% The optional service publishes its endpoint; native core releases must
     %% not import modules from a web application they do not package.
@@ -106,7 +106,7 @@ reply(#{<<"instance">> := I}=R,#{<<"instance">> := I}=S) ->
 reply(_,_) -> #{error => <<"Device instance mismatch.">>}.
 handle_call(_,_,S) -> {reply,ok,S}.
 handle_cast(stop,S) ->
-    swarm_sessions:disconnect_all(),
+    swarm_tabs:disconnect_all(),
     case swarm_device:current() of
         default -> init:stop();
         Device -> spawn(fun() -> swarm_device:stop(Device) end)

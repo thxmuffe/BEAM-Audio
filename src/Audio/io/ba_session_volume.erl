@@ -21,7 +21,7 @@
 %% One volume key press, in percent: Apple's 16 steps over the whole range.
 -define(STEP,6.25).
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% In percent; none before the first sound.
 -spec current() -> 0..100 | none.
@@ -35,12 +35,12 @@ newest() ->
 %% This Device is about to start a sound, with its own volume at V: the
 %% Session's from now on, unless it has one.
 -spec start_at(0..100) -> ok.
-start_at(V) when is_integer(V),V>=0,V=<100 -> gen_server:call(swarm_session_scope:ref(?MODULE),{start_at,V}).
+start_at(V) when is_integer(V),V>=0,V=<100 -> gen_server:call(swarm_scope:ref(?MODULE),{start_at,V}).
 
 %% A volume key on this Device: Direction 1 up, -1 down.
 -spec step(1 | -1) -> ok.
 step(Direction) when Direction=:=1;Direction=:=-1 ->
-    gen_server:cast(swarm_session_scope:ref(?MODULE),{step,Direction}).
+    gen_server:cast(swarm_scope:ref(?MODULE),{step,Direction}).
 
 %% Where one step from the standing volume goes: the next of the 16 steps up
 %% or down, so presses never drift and 16 take full volume to silence. A volume
@@ -54,7 +54,7 @@ stepped(V,Direction) ->
 gossip_topic(<<"volume_step">>) ->
     {volume_step,promise,infinity,fun(V) when is_integer(V),V>=0,V=<100 -> ok end};
 gossip_topic(_) -> undefined.
-gossip_event({delivered,_}) -> gen_server:cast(swarm_session_scope:ref(?MODULE),changed);
+gossip_event({delivered,_}) -> gen_server:cast(swarm_scope:ref(?MODULE),changed);
 gossip_event(_) -> ok.
 
 init([]) ->
@@ -90,7 +90,7 @@ tell(V,#{own := Own}=S) ->
 mix(#{sent := Sent,own := Own}=S) ->
     {_,V}=max(Own,newest()),
     ok=swarm_published_state:publish(?MODULE,V),
-    case swarm_session_scope:whereis(ba_audio_engine) of
+    case swarm_scope:whereis(ba_audio_engine) of
         undefined -> S#{sent := none};
         Engine when Sent=:={Engine,V} -> S;
         Engine -> gen_server:cast(Engine,{session_volume,case V of none -> -1.0;_ -> V/100 end}),S#{sent := {Engine,V}}

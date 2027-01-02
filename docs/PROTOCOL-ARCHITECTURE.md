@@ -19,7 +19,7 @@ The [first peer read](SWARM-READ.md) is implemented. The remaining boundaries ar
 
 | Responsibility | Owns | Existing starting point |
 |---|---|---|
-| Swarm participation | Invitation, membership intent, return, privileges, exclusions and independent simultaneous groups | swarm_join, swarm_sessions, swarm_session |
+| Swarm participation | Invitation, membership intent, return, privileges, exclusions and independent simultaneous groups | swarm_join, swarm_tabs, swarm_membership |
 | Discovery | Bounded contact samples and a return route for setup. Reception has no authority over swarm policy | swarm_reception and services/reception |
 | Peer connectivity | Connect to a Device, deliver bounded control data, report path generation, availability, overload and route changes | swarm_direct_path, ExICE and swarm_network_events |
 | Protocol selection | Match compatible roles and versions on a link in one swarm. Apply local permission separately | Proposed. Start from topic ownership and [extensions](EXTENDING.md) |

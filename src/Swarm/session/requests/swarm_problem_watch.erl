@@ -24,7 +24,7 @@ valid_report(#{<<"health">> := Health,<<"seq">> := N,<<"expires_ms">> := End,
 %% The local Device may always decline. Sampling never prompts the user.
 answer(Key,#{<<"expires_ms">> := Until}=Notice) ->
     Owner=self(),
-    swarm_session_scope:spawn(fun() ->
+    swarm_scope:spawn(fun() ->
         try
             true=swarm_device_config:allowed(inspect),
             {Health,Details}=(swarm_settings:component(session_reports)):problem(),

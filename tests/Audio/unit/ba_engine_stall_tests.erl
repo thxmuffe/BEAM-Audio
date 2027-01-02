@@ -4,7 +4,7 @@
 %% retain their existing debug notice; normal timings say nothing.
 
 chat() ->
-    {global,Key}=swarm_session_scope:name(scope,swarm_chat),
+    {global,Key}=swarm_scope:name(scope,swarm_chat),
     Test=self(),
     Pid=spawn(fun Loop() -> receive M -> Test!M,Loop() end end),
     yes=global:register_name(Key,Pid),

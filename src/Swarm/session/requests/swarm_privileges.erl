@@ -11,7 +11,7 @@
 %% what it holds. Nobody waits for anybody: a wish stays open until answered.
 %%
 %% The functions on a state map run inside this Device's Session process
-%% (swarm_session), which owns `held`, this Device's privileges.
+%% (swarm_membership), which owns `held`, this Device's privileges.
 -module(swarm_privileges).
 -behaviour(swarm_gossip_owners).
 -export([gossip_topic/1,gossip_event/1,gossip_handled/1]).
@@ -56,7 +56,7 @@ take(Device,Wire) -> call({change,false,Device,Wire}).
 decline(Device,Wire) -> call({decline,Device,Wire}).
 %% Sets a Device's privileges to exactly those listed.
 set(Device,Wires) -> call({grant,Device,Wires}).
-call(Request) -> gen_server:call(swarm_session_scope:ref(swarm_session),Request).
+call(Request) -> gen_server:call(swarm_scope:ref(swarm_membership),Request).
 
 %% ---- Inside the Session process -----------------------------------------------------------
 -spec holds(privilege(),map()) -> boolean().
@@ -118,7 +118,7 @@ set_held(Wire,Held,#{held := Old}=S) ->
     New = case Held of true -> lists:usort([Wire|Old]);false -> lists:delete(Wire,Old) end,
     case New=:=Old of
         true -> S;
-        false -> swarm_session:changed(promise_held(S#{held := New}))
+        false -> swarm_membership:changed(promise_held(S#{held := New}))
     end.
 %% Only a Device that holds, or held, a privilege promises: the many with none
 %% make no record. Giving up the last one is promised, replacing the old one.
@@ -154,7 +154,7 @@ gossip_event({delivered,#{topic := <<"privilege:",Wire/binary>>}}) -> session({a
 gossip_event({stored,#{topic := <<"wish:",_/binary>>}}) -> session(wishes_changed);
 gossip_event({stored,#{topic := <<"privilege:",_/binary>>}}) -> session(wishes_changed);
 gossip_event(_) -> ok.
-session(Event) -> gen_server:cast(swarm_session_scope:ref(swarm_session),Event).
+session(Event) -> gen_server:cast(swarm_scope:ref(swarm_membership),Event).
 
 gossip_handled(#{topic := <<"wish:",Wire/binary>>,author := Device,revision := Asked}) -> wish_answered(Device,Wire,Asked);
 gossip_handled(_) -> false.
@@ -203,4 +203,4 @@ wish_answered(Device,Wire,Asked) ->
     lists:any(fun(#{value := Value}) -> maps:get(<<"wish_revision">>,Value,0)>=Asked end,
         swarm_gossip:about(Device,<<"privilege:",Wire/binary>>)).
 
-chat(Event) -> case swarm_session_scope:whereis(swarm_chat) of undefined -> ok;Chat -> Chat ! Event,ok end.
+chat(Event) -> case swarm_scope:whereis(swarm_chat) of undefined -> ok;Chat -> Chat ! Event,ok end.

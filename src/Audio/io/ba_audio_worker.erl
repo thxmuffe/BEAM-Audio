@@ -17,7 +17,7 @@ control(Pid,Control,Desired,Id) -> gen_server:cast(Pid,{control,Control,Desired,
 %% This prototype restarts streams; it does not migrate native buffers/ICE.
 %% `changed` tells the caller (ba_session_device_handler:refresh/0) to re-reconcile.
 restart_host() ->
-    Engine=swarm_session_scope:whereis(ba_audio_engine),
+    Engine=swarm_scope:whereis(ba_audio_engine),
     Current=case Engine of
         undefined -> undefined;
         _ -> try gen_server:call(Engine,target) catch exit:_ -> undefined end
@@ -26,9 +26,9 @@ restart_host() ->
         true -> ok;
         false ->
             [ba_audio_capture:stop(K) || K <- [microphone,broadcast]],
-            case swarm_session_scope:whereis(ba_audio_engine) of
+            case swarm_scope:whereis(ba_audio_engine) of
                 undefined -> ok;
-                _ -> ok=supervisor:terminate_child(swarm_session_scope:ref(ba_audio_sup),ba_audio_engine)
+                _ -> ok=supervisor:terminate_child(swarm_scope:ref(ba_audio_sup),ba_audio_engine)
             end,
             swarm_trace:emit(<<"engine_host_changed">>,#{stage => <<"control">>}),
             changed
@@ -111,7 +111,7 @@ reconcile(S) ->
     end,
     Requested=Gates#{microphone := maps:get(microphone,Gates) andalso swarm_settings:get(mic_live,false) =:= true,
                      speaker := maps:get(speaker,Gates) andalso swarm_settings:get(muted,false) =/= true},
-    {Held,Current}=swarm_session:membership_view(),
+    {Held,Current}=swarm_membership:membership_view(),
     OnAir=lists:member(<<"on_air">>,Held),
     Desired=Requested#{broadcast := maps:get(broadcast,Requested) andalso OnAir},
     Consent=case swarm_settings:app(audio_suspended,false) of
@@ -139,7 +139,7 @@ reconcile(S) ->
                 || P <- Contacts,not swarm_exclusions:blocked(P),O <- Local],
             %% Heard once: a Broadcast this Device receives better in another of
             %% its Sessions is left alone here, and as a Bridge offered on.
-            {Skip,Carry}=ba_stream_bridge:plan(swarm_session_scope:current()),
+            {Skip,Carry}=ba_stream_bridge:plan(swarm_scope:current()),
             Offers=[O || #{device := D,source_key := K}=O <- maps:get(offers,View,[]),not swarm_exclusions:blocked(D),
                 not swarm_exclusions:blocked(ba_stream_bridge:origin(D,K)),not lists:member({D,K},Skip)],
             ok=ba_stream_host:carry(case Listen of true -> Carry;false -> #{} end),
@@ -235,7 +235,7 @@ report_audio(Audio,#{owner := Owner}=S) ->
 %% Each change becomes a local chat line; the chat process owns the wording.
 announce_on_air(Now,S) ->
     Before=maps:get(on_air,S,[]),
-    case swarm_session_scope:whereis(swarm_chat) of
+    case swarm_scope:whereis(swarm_chat) of
         undefined -> ok;
         Chat -> [Chat ! {on_air,D,true} || D <- Now,not known(D,Before)],[Chat ! {on_air,D,false} || D <- Before,not known(D,Now)]
     end,
@@ -273,7 +273,7 @@ printable(R) -> iolist_to_binary(io_lib:format("~p",[R])).
 %% Both kinds of temporary work belong to this worker. Abnormal owner death
 %% propagates through links; normal shutdown explicitly cancels and joins them.
 start_job(Work) ->
-    swarm_session_scope:spawn_link_monitor(fun() -> exit(Work()) end).
+    swarm_scope:spawn_link_monitor(fun() -> exit(Work()) end).
 
 confirmation_done(Ref,Outcome,S) ->
     case maps:take(Ref,maps:get(confirmations,S,#{})) of
@@ -290,4 +290,4 @@ terminate(_,#{actions := Actions}=S) ->
     [exit(Pid,kill) || {_,Pid} <- Jobs],
     [receive {'DOWN',Ref,process,_,_} -> ok end || {Ref,_} <- Jobs],
     [try ba_audio_capture:stop(K) catch exit:_ -> ok end || K <- [microphone,broadcast]],
-    case swarm_session_scope:whereis(ba_stream_host) of undefined -> ok;_ -> try ba_stream_host:stop() catch exit:_ -> ok end end,ok.
+    case swarm_scope:whereis(ba_stream_host) of undefined -> ok;_ -> try ba_stream_host:stop() catch exit:_ -> ok end end,ok.

@@ -9,22 +9,22 @@
 
 -define(OWN_SESSIONS,32).
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% Joining or restarting gossip reads the last saved records once. Binding the
 %% current gossip process also prevents a late write from restoring forgotten data.
 restore(Session) ->
-    case swarm_session_scope:whereis(?MODULE) of
+    case swarm_scope:whereis(?MODULE) of
         undefined -> records(Session,load());
         Pid -> gen_server:call(Pid,{restore,Session})
     end.
 flush() ->
-    case swarm_session_scope:whereis(?MODULE) of
+    case swarm_scope:whereis(?MODULE) of
         undefined -> ok;
         Pid -> gen_server:call(Pid,flush)
     end.
 forget(Session) ->
-    case swarm_session_scope:whereis(?MODULE) of
+    case swarm_scope:whereis(?MODULE) of
         undefined -> All=load(),persist(All,maps:remove(Session,All));
         Pid -> gen_server:call(Pid,{forget,Session})
     end.
@@ -74,7 +74,7 @@ maybe_save(Definition,Key,Packet,S) ->
         false -> ok;
         true ->
             #{context := #{session := Session}}=S,
-            gen_server:cast(swarm_session_scope:ref(?MODULE),
+            gen_server:cast(swarm_scope:ref(?MODULE),
                 {remember,self(),Session,key_id(Key),Packet,erlang:system_time(millisecond)})
     end.
 put_back(#{id := Id,context := #{session := Session}=C}=S) ->
@@ -90,6 +90,6 @@ put_back(#{id := Id,context := #{session := Session}=C}=S) ->
             _ -> Acc
         end
     end,S,Saved),
-    [gen_server:cast(swarm_session_scope:ref(swarm_session),gossip_changed) || map_size(Saved)>0],
+    [gen_server:cast(swarm_scope:ref(swarm_membership),gossip_changed) || map_size(Saved)>0],
     Restored.
 key_id(Key) -> binary:encode_hex(binary:part(crypto:hash(sha256,term_to_binary(Key)),0,16)).

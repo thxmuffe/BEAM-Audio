@@ -2,7 +2,7 @@
 %% records such as `session_name`; the newest revision stands.
 %% A Device without grant asks the grant holders it is in contact with. The
 %% functions on a state map run inside this Device's Session process
-%% (swarm_session), which owns the state.
+%% (swarm_membership), which owns the state.
 -module(swarm_session_records).
 -behaviour(swarm_gossip_owners).
 -export([write/3,write_revisioned/3,setting/2,session_name/1]).
@@ -16,7 +16,7 @@ gossip_topic(_) -> undefined.
 gossip_event({delivered,#{topic := <<"wish:",_/binary>>}}) -> ok;
 gossip_event({delivered,_}) -> session(gossip_changed);
 gossip_event(_) -> ok.
-session(Event) -> gen_server:cast(swarm_session_scope:ref(swarm_session),Event).
+session(Event) -> gen_server:cast(swarm_scope:ref(swarm_membership),Event).
 
 session_name(#{<<"name">> := Name}=V) when map_size(V)=:=1,is_binary(Name),byte_size(Name)>0,byte_size(Name)=<128 ->
     true=is_list(unicode:characters_to_list(Name)),ok.

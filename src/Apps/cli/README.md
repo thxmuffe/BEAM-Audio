@@ -1311,7 +1311,7 @@ is a sound card without hardware: it has no `volume_cdb`, so its output level is
 unknown.
 
 `queues` tells how many records waited on each gossip lane (`device`, `chat`,
-`session`, `stream`, `graph`, `playback`) and at `swarm_session` (`session_process`). About once
+`session`, `stream`, `graph`, `playback`) and at `swarm_membership` (`session_process`). About once
 a second `machine` tells how busy the Device was. Shares are of the whole machine,
 all processors together; a missing key is unknown.
 

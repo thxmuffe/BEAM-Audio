@@ -191,7 +191,7 @@ function timeline(){const ds=shown(),H=ROW,{s,W,X,hatch}=frame($('time'),24+ds.l
   d.windows.filter(p=>p.status!='unknown'&&p.to_ms>=from&&p.from_ms<=to).forEach(p=>{const a=X(Math.max(from,p.from_ms)),b=X(Math.min(to,p.to_ms));sv(s,'rect',{x:a,y:base+4,width:Math.max(3,b-a),height:7,fill:p.status=='continuous'?'var(--good)':p.status=='missing_frames'||p.status=='callbacks_stalled'?'var(--bad)':'var(--warn)'})});
   d.decisions.filter(o=>inside(o.at_ms)&&(o.action=='switch'||o.action=='promote_path'||(o.action=='source_selected'&&o.details.previous_conn!=null))).forEach(o=>{const x=X(o.at_ms);sv(s,'path',{d:`M${x} ${base+12}l5 8h-10z`,fill:'var(--ink)'})});
  })}
-const LANES=[[15,'Chat'],[16,'Session'],[17,'Stream'],[18,'Graph'],[19,'Playback'],[20,'Device (main)'],[21,'swarm_session']];
+const LANES=[[15,'Chat'],[16,'Session'],[17,'Stream'],[18,'Graph'],[19,'Playback'],[20,'Device (main)'],[21,'swarm_membership']];
 // Column in a level row, title, unit, fixed range (null: from the data) and how a pixel is reduced.
 const CURVES=[[2,'Source peak (broadcast)','dBFS',[-96,0],'max'],[13,'Sender volume, applied to the received stream (loudest)','%',[0,100],'mean'],[1,'Speaker signal peak, before the volume knob','dBFS',[-96,0],'max'],[4,'Speaker signal RMS, before the volume knob','dBFS',[-96,0],'mean'],
  [11,'Everything Windows plays on this output, peak before the volume knob','dBFS',[-96,0],'max'],[9,'Own volume knob','%',[0,100],'mean'],[10,'Output peak, after the volume knob','dBFS',[-96,0],'max'],[3,'Microphone peak','dBFS',[-96,0],'max'],

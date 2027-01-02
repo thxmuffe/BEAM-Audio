@@ -9,7 +9,7 @@
 load(Name, Default) ->
     case transient(Name) of
         true ->
-            try ets:lookup(swarm_session_scope:table(swarm_session_state),Name) of [{_,Data}] -> Data;[] -> Default
+            try ets:lookup(swarm_scope:table(swarm_session_state),Name) of [{_,Data}] -> Data;[] -> Default
             catch error:badarg -> Default end;
         false -> load_file(Name,Default)
     end.
@@ -40,7 +40,7 @@ decode(Name, Bytes) ->
 
 save(Name, Data) ->
     case transient(Name) of
-        true -> ets:insert(swarm_session_scope:table(swarm_session_state),{Name,Data}),ok;
+        true -> ets:insert(swarm_scope:table(swarm_session_state),{Name,Data}),ok;
         false -> save_file(Name,Data)
     end.
 save_file(Name,Data) ->
@@ -63,7 +63,7 @@ save_file(Name,Data) ->
 %% Called by the Session owner after stopping its workers, or for a closed
 %% scope. Forget clears the stable Session profile even before audio modules load.
 forget_session(Session) ->
-    case swarm_session_scope:current() of
+    case swarm_scope:current() of
         Session when is_binary(Session) ->
             [case path(Name) of
                  undefined -> ok;
@@ -113,7 +113,7 @@ folder(Session) ->
     end.
 
 path(Name) ->
-    case swarm_session_scope:state_directory(Name) of
+    case swarm_scope:state_directory(Name) of
         false -> undefined; % Existing command-line/probe profiles remain ephemeral.
         Directory ->
             %% Never persist membership under an identity that cannot be restored.

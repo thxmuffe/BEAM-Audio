@@ -45,18 +45,18 @@ set_output_correction(Ms) when is_number(Ms),Ms >= -1000,Ms =< 1000 ->
     ok=swarm_settings:put(output_correction_round,null),
     %% A maintenance command can come from an idle tab: every Session of this
     %% Device has its own context in the engine.
-    [{ok,_}=command(Engine,#{op => output_correction,ns => round(Ms*1.0e6)}) || Engine <- swarm_session_scope:all(?MODULE)],
+    [{ok,_}=command(Engine,#{op => output_correction,ns => round(Ms*1.0e6)}) || Engine <- swarm_scope:all(?MODULE)],
     ok;
 set_output_correction(_) -> {error,<<"The correction must be a number of ms within 1 s.">>}.
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,#{owner => undefined},[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,#{owner => undefined},[]).
 ensure() ->
     ok=ba_audio_sup:ensure_started(),
-    case supervisor:start_child(swarm_session_scope:ref(ba_audio_sup),
+    case supervisor:start_child(swarm_scope:ref(ba_audio_sup),
             #{id => ?MODULE,start => {?MODULE,start_link,[]},restart => temporary}) of
         {ok,Pid} -> {ok,Pid};
         {error,{already_started,Pid}} -> {ok,Pid};
         {error,already_present} ->
-            _=supervisor:delete_child(swarm_session_scope:ref(ba_audio_sup),?MODULE),ensure();
+            _=supervisor:delete_child(swarm_scope:ref(ba_audio_sup),?MODULE),ensure();
         Error -> Error
     end.
 available() -> ba_audio_engine_transport:target()=/=program orelse filelib:is_regular(executable()).
@@ -152,7 +152,7 @@ init(Opts) ->
     %% A new Session controller must receive the current output hold even if
     %% playback intent did not change.
     [Pid ! payload_ready || maps:get(owner,Opts)=:=undefined,
-        Pid <- [swarm_session_scope:whereis(ba_stream_host)],is_pid(Pid)],
+        Pid <- [swarm_scope:whereis(ba_stream_host)],is_pid(Pid)],
     erlang:send_after(1000,self(),trace_watchdog),
     {ok,S1#{trace_at => erlang:monotonic_time(millisecond),trace_counts => #{}}}.
 
@@ -281,14 +281,14 @@ event(#{event := <<"audio_notice">>,reason := Reason}=E,S) ->
 event(#{event := Kind}=E,#{owner := Owner}=S)
         when Kind=:=<<"duplicate_observations">>;Kind=:=<<"input_stalled">>;Kind=:=<<"input_source">> ->
     Target=case Owner of
-        undefined -> swarm_session_scope:whereis(ba_stream_host);
+        undefined -> swarm_scope:whereis(ba_stream_host);
         _ -> Owner
     end,
     [Target ! {ba_audio_engine,self(),E} || is_pid(Target)],
     S;
 %% A volume key pressed on this computer moves the Session's volume a step.
 event(#{event := <<"volume_key">>,step := Step},S) when Step=:=1;Step=:=-1 ->
-    [ba_session_volume:step(Step) || swarm_session_scope:whereis(ba_session_volume)=/=undefined],S;
+    [ba_session_volume:step(Step) || swarm_scope:whereis(ba_session_volume)=/=undefined],S;
 %% The shell knows no streams: every capture hears it; the system capture acts.
 event(#{event := <<"capture_output_changed">>}=E,S) ->
     Listeners=maps:get(listeners,S),
@@ -424,7 +424,7 @@ exited(_,0,_) -> ok;
 %% down: no fault, so a debug entry.
 exited(Status,_,_) when Status=:=129;Status=:=130;Status=:=143 ->
     logger:notice("Audio engine was asked to stop (status ~p)",[Status]),
-    case swarm_session_scope:whereis(swarm_chat) of
+    case swarm_scope:whereis(swarm_chat) of
         undefined -> ok;
         Chat -> Chat ! {swarm_debug_notice,<<"Audio engine was asked to stop.">>},ok
     end;
@@ -435,7 +435,7 @@ report(Report) -> logger:error("~ts",[Report]),post_chat(Report).
 
 %% Session chat limits one entry to 4096 bytes; long reports go in parts.
 post_chat(Report) ->
-    case swarm_session_scope:whereis(swarm_chat) of
+    case swarm_scope:whereis(swarm_chat) of
         undefined -> ok;
         _ -> [try swarm_chat:send(Part) catch exit:_ -> ok end || Part <- chunks(Report)],ok
     end.

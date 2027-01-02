@@ -148,11 +148,11 @@ device_request(Command,#{record := Path}) ->
     %% Reuse the CLI's instance-checked, bounded local socket protocol.
     {ok,Result}=swarm_cli_device:call(Record,Command),
     Result;
-device_request(Command,#{device := _}) -> swarm_sessions:request(Command);
+device_request(Command,#{device := _}) -> swarm_tabs:request(Command);
 device_request(Command,_) ->
     %% The service is optional: it never creates a Device or enables audio.
     true=is_pid(whereis(swarm_device_sup)),
-    swarm_sessions:request(Command).
+    swarm_tabs:request(Command).
 
 %% What the window shows, pushed when it changes (ba_view_stream). A closed
 %% connection ends this process (Cowboy stops the stream), so there is

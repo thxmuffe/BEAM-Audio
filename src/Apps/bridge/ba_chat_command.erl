@@ -75,7 +75,7 @@ execute({usage,Help}) -> {error,Help};
 %% A correction says how late the speaker is, so a larger one plays earlier. The
 %% next calibration measures the whole delay again and replaces this.
 execute({offset,Ms}) ->
-    case swarm_session:published_status() of
+    case swarm_membership:published_status() of
         #{state := authorized,id := Self} ->
             case ba_audio_engine:set_output_correction(ba_audio_engine:output_correction_ms()-Ms) of
                 ok -> swarm_chat:notice(calibration,Self,iolist_to_binary(io_lib:format("now plays ~s ms ~s, until its next calibration.",

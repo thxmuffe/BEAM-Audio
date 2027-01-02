@@ -2,7 +2,7 @@
 %% Each scope isolates local neighbour/gossip workers and saved state; identity,
 %% address book and Reception connections are shared. At least one empty tab
 %% exists so commands always have a local scope to run in.
--module(swarm_sessions).
+-module(swarm_tabs).
 -behaviour(gen_server).
 -export([start_link/1,request/1,discard/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1,tabs/0,all_tabs/0,ended/1,cancellable_collection/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
@@ -56,7 +56,7 @@ forget(Session) ->
     gen_server:cast(swarm_device_scope:ref(?MODULE),{forget_connections,Session}),
     Scopes=lists:usort([Session|[Id || #{id := Id,session := B} <- all_tabs(),B=:=Session]]),
     lists:foreach(fun(Scope) ->
-        in(Scope,fun() -> case swarm_session_scope:whereis(swarm_join) of
+        in(Scope,fun() -> case swarm_scope:whereis(swarm_join) of
             undefined -> ok=swarm_join:forget_local(Session);
             %% A scope that is closing (close_session stops it in the
             %% background) may stop during the call: forget in the store directly.
@@ -130,7 +130,7 @@ handle_call({request,#{<<"method">> := <<"new_session">>}=Command},From,S) ->
         false -> Nonce
     end,
     Job=#{kind => new,ids => [Id],id => Id,from => From,command => Command,create => Create},
-    Trees=swarm_device_scope:where(swarm_session_trees_sup),
+    Trees=swarm_device_scope:where(swarm_trees_sup),
     Temporary=maps:get(<<"system">>,Command,false)=:=true,
     {noreply,work(Job,fun() -> new_session(maps:get(api,S),Trees,Id,Create,Nonce,Temporary) end,S)};
 handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=Command},_,#{tabs := Tabs}=S) ->
@@ -139,7 +139,7 @@ handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=
         true ->
             %% The tab goes at once; leaving and stopping its workers can take
             %% seconds, so they run outside this process (Nothing waits).
-            Trees=swarm_device_scope:where(swarm_session_trees_sup),
+            Trees=swarm_device_scope:where(swarm_trees_sup),
             Temporary=is_system(Id,Tabs),
             Closing=work(#{kind => close,ids => [Id]},fun() ->
                 try in(Id,fun swarm_join:leave/0) catch exit:_ -> ok end,stop(Trees,Id),
@@ -160,7 +160,7 @@ handle_call({request,Command},From,#{tabs := Tabs}=S) ->
                 {replace,Selected,Start,Rewritten} ->
                     Job=#{kind => replace,ids => [Id,Selected],id => Selected,old => Id,start => Start,
                           from => From,command => Rewritten},
-                    Trees=swarm_device_scope:where(swarm_session_trees_sup),Closing=closing(Selected,S),
+                    Trees=swarm_device_scope:where(swarm_trees_sup),Closing=closing(Selected,S),
                     Temporary=is_system(Id,Tabs),
                     {noreply,work(Job,fun() ->
                         finished(Closing),Temporary andalso Start andalso swarm_device_store:mark_temporary(Selected),
@@ -193,7 +193,7 @@ busy(Id,#{jobs := Jobs}) ->
 closing(Id,#{jobs := Jobs}) -> [Pid || #{kind := close,ids := Ids,pid := Pid} <- maps:values(Jobs),lists:member(Id,Ids)].
 finished(Pids) -> [receive {'DOWN',Ref,process,_,_} -> ok end || Ref <- [monitor(process,Pid) || Pid <- Pids]],ok.
 work(Job,Work,#{jobs := Jobs}=S) ->
-    {Pid,Ref}=swarm_session_scope:spawn_link_monitor(fun() -> exit({work_result,Work()}) end),
+    {Pid,Ref}=swarm_scope:spawn_link_monitor(fun() -> exit({work_result,Work()}) end),
     Owned=case Job of
         #{kind := request,command := Command,from := {Caller,_}} ->
             case cancellable_collection(Command) of
@@ -265,7 +265,7 @@ finish_work(#{kind := Kind},{work_result,_},S) when Kind=:=close;Kind=:=restore 
 finish_work(#{kind := Kind},_,S) ->
     logger:warning("Local ~p work stopped before completion.",[Kind]),S.
 
-in(Id,F) -> swarm_session_scope:run(Id,F).
+in(Id,F) -> swarm_scope:run(Id,F).
 %% An empty tab, so the Device always has a scope for its commands.
 at_least_one(#{tabs := Tabs}=S) ->
     case visible(Tabs) of
@@ -273,13 +273,13 @@ at_least_one(#{tabs := Tabs}=S) ->
             ok=start(Id),save(S#{tabs := [#{id => Id,name => <<"New Session">>,session => null}|Tabs]});
         _ -> save(S)
     end.
-start(Id) -> start(swarm_device_scope:where(swarm_session_trees_sup),Id).
+start(Id) -> start(swarm_device_scope:where(swarm_trees_sup),Id).
 start(Trees,Id) ->
-    Spec=#{id => {session,Id},start => {swarm_session_sup,start_link,[Id]},type => supervisor,shutdown => infinity},
+    Spec=#{id => {session,Id},start => {swarm_sup,start_link,[Id]},type => supervisor,shutdown => infinity},
     case supervisor:start_child(Trees,Spec) of
         {ok,_} -> ok;{error,{already_started,_}} -> ok;Error -> Error
     end.
-stop(Trees,Id) -> supervisor:terminate_child(Trees,{session,Id}),supervisor:delete_child(Trees,{session,Id}),swarm_session_scope:clear(Id).
+stop(Trees,Id) -> supervisor:terminate_child(Trees,{session,Id}),supervisor:delete_child(Trees,{session,Id}),swarm_scope:clear(Id).
 save_changed(#{tabs := Tabs},#{tabs := Tabs}=S) -> S;
 save_changed(_,S) -> save(S).
 %% open_sessions lists the IDs of the Sessions to join at start; empty slots

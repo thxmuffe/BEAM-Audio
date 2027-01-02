@@ -42,7 +42,7 @@ delay can be set by hand: `/offset 5` in its Chat plays 5 ms later than now.
 
 An application (see [Building on BEAM Audio](../EXTENDING.md)) brings a controller with
 `ba_calibration:install(Module)`. `Module:start_link/0` registers a gen_server with
-`swarm_session_scope:registration(ba_calibration)`. The Session supervisor starts one in each
+`swarm_scope:registration(ba_calibration)`. The Session supervisor starts one in each
 Session, last, so its restart stops no audio.
 
 - **Calls** from the core: `results`, and `own_loudness` for the speaker list. The commands that

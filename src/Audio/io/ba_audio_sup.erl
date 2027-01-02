@@ -6,13 +6,13 @@
 -export([start_link/0, ensure_started/0, start_source/1, start_media/1, media/0, init/1]).
 -export([start_analysis/3, analysis/1]).
 
-start_link() -> supervisor:start_link(swarm_session_scope:registration(?MODULE), ?MODULE, []).
+start_link() -> supervisor:start_link(swarm_scope:registration(?MODULE), ?MODULE, []).
 
 ensure_started() ->
     %% Audio carries streams: streams first (and no Session runtime, neither).
     case ba_streams_sup:ensure_started() of
         ok ->
-            case supervisor:start_child(swarm_session_scope:ref(swarm_session_runtime_sup),
+            case supervisor:start_child(swarm_scope:ref(swarm_runtime_sup),
                     #{id => ?MODULE, start => {?MODULE, start_link, []},
                       type => supervisor, shutdown => infinity}) of
                 {ok, _} -> ok;
@@ -34,27 +34,27 @@ start_media(Args) ->
 %% An analysis job (ba_analysis), found again by its Id.
 start_analysis(Id, Module, Args) ->
     case ensure_started() of
-        ok -> supervisor:start_child(swarm_session_scope:ref(?MODULE), #{id => {analysis, Id},
+        ok -> supervisor:start_child(swarm_scope:ref(?MODULE), #{id => {analysis, Id},
                   start => {Module, start_link, Args}, restart => temporary});
         Error -> Error
     end.
 analysis(Id) ->
-    case swarm_session_scope:whereis(?MODULE) of
+    case swarm_scope:whereis(?MODULE) of
         undefined -> undefined;
-        _ -> case [Pid || {{analysis, I}, Pid, _, _} <- supervisor:which_children(swarm_session_scope:ref(?MODULE)), I =:= Id, is_pid(Pid)] of
+        _ -> case [Pid || {{analysis, I}, Pid, _, _} <- supervisor:which_children(swarm_scope:ref(?MODULE)), I =:= Id, is_pid(Pid)] of
                  [Pid] -> Pid;
                  [] -> undefined
              end
     end.
 
 start_child(Kind, Module, Args) ->
-    supervisor:start_child(swarm_session_scope:ref(?MODULE), #{id => {Kind, make_ref()},
+    supervisor:start_child(swarm_scope:ref(?MODULE), #{id => {Kind, make_ref()},
         start => {Module, start_link, Args}, restart => temporary}).
 
 media() ->
-    case swarm_session_scope:whereis(?MODULE) of
+    case swarm_scope:whereis(?MODULE) of
         undefined -> [];
-        _ -> [Pid || {{subscription, _}, Pid, _, _} <- supervisor:which_children(swarm_session_scope:ref(?MODULE)), is_pid(Pid)]
+        _ -> [Pid || {{subscription, _}, Pid, _, _} <- supervisor:which_children(swarm_scope:ref(?MODULE)), is_pid(Pid)]
     end.
 
 %% Children start on demand; one that dies takes the ones started after it.

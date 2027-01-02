@@ -17,7 +17,7 @@ resolve({protocol,indirect,Swarm,Name,Vs},Ms) when is_integer(Ms),Ms>0,Ms=<5000 
     end);
 resolve({protocol,neighbours,Swarm,Name,Vs},Ms) when is_integer(Ms),Ms>0,Ms=<5000 ->
     swarm:within(Swarm,fun() ->
-        try gen_server:call(swarm_session_scope:ref(swarm_gossip),{negotiate,Name,Vs,Ms},Ms+1000) of
+        try gen_server:call(swarm_scope:ref(swarm_gossip),{negotiate,Name,Vs,Ms},Ms+1000) of
             {error,_}=Error -> Error;
             Answers -> {resolved,Swarm,Name,Answers}
         catch

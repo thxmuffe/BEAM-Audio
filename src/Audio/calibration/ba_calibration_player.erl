@@ -49,7 +49,7 @@ sound(_) -> sweep.
 
 %% Another Device's round names this one.
 invited(Author,Members) ->
-    case swarm_session:published_status() of
+    case swarm_membership:published_status() of
         #{state := authorized,id := Self} when Author=/=Self ->
             case lists:member(Self,Members) andalso can_play() of true -> {ok,Self}; false -> no end;
         _ -> no
@@ -60,7 +60,7 @@ join(Module,Role,#{id := Id,self := Self,members := [Starter|_]}=S) ->
     From=case Starter of Self -> <<"local">>;_ -> Starter end,
     maybe
         ok ?= check(can_play(),<<"This Device has no speaker to calibrate.">>),
-        ok ?= check(swarm_session_scope:whereis(ba_local_calibration)=:=undefined,<<"Calibration is already running.">>),
+        ok ?= check(swarm_scope:whereis(ba_local_calibration)=:=undefined,<<"Calibration is already running.">>),
         ok ?= check(Role=/=skip,<<"Calibration is disabled.">>),
         ok ?= check([]=:=[R || K <- permissions(Role),{error,R} <- [swarm_requests:approve(K,From)]],
                     <<"Check calibration permissions in Notifications and Settings, then calibrate again.">>),
@@ -94,7 +94,7 @@ patience(Place) -> ?WAIT+?TURN*Place.
 
 %% A record for the round running here, if any.
 forward(Author,Id,Value) ->
-    case swarm_session_scope:whereis(ba_local_calibration) of
+    case swarm_scope:whereis(ba_local_calibration) of
         undefined -> ok;
         Pid -> Pid ! {round,Id,Author,Value},ok
     end.
@@ -229,7 +229,7 @@ close(_) -> ok.
 %% until it ends, also when it takes no part or fails. First for as long as the
 %% members may take to agree on the plan, then through the plan.
 hush(Value) ->
-    case {hush_ms(Value),swarm_session_scope:whereis(ba_audio_engine)} of
+    case {hush_ms(Value),swarm_scope:whereis(ba_audio_engine)} of
         {{Ms,Extend},E} when is_pid(E) -> gen_server:cast(E,{hush,Ms,Extend});
         _ -> ok
     end.

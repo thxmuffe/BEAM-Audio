@@ -3,8 +3,8 @@
 -define(S,<<"00000000000000000000000000000001">>).
 
 with_history(F) ->
-    swarm_session_scope:run(?S,fun() ->
-        ok=swarm_session_scope:init(),ok=swarm_session_scope:enter(?S),
+    swarm_scope:run(?S,fun() ->
+        ok=swarm_scope:init(),ok=swarm_scope:enter(?S),
         {ok,P}=ba_stream_history:start_link(),
         try F(P) after gen_server:stop(P),ets:delete(swarm_session_registry) end
     end).

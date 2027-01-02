@@ -159,7 +159,7 @@ it stops. An empty object disables ranking and restores the startup
 
 The [application description](../ba_device.app.src) supplies
 `runtime_children` to [the Device supervisor](swarm_device_sup.erl) and
-[the Session supervisor](session/swarm_session_runtime_sup.erl). Each list
+[the Session supervisor](session/swarm_runtime_sup.erl). Each list
 is inserted at a named point in startup order. A failure restarts that child
 and later children in the same supervisor. On leave, [swarm_join](session/swarm_join.erl)
 announces departure, stops the configured `stop_before_runtime` children
@@ -186,7 +186,7 @@ a local `create_session` or `join_session` Device API command at startup.
 Tests can use `beamaudio:start_clean(Directory)` before starting a Device in
 the VM. It creates a new directory and identity and starts idle. The test owns
 the directory and its cleanup.
-`swarm_join:create/3`, `join/1` and `leave/0` control participation; `swarm_session:ban/2` and
+`swarm_join:create/3`, `join/1` and `leave/0` control participation; `swarm_membership:ban/2` and
 `forget/1` act on another Device. Membership provides
 `request_privilege/1`, `grant_privilege/2`, `take_privilege/2` and invitations. Applications use `device_api`;
 frontends submit commands and display snapshots, without owning policy.
@@ -302,7 +302,7 @@ running instance and expires on stop. Only use a storage root in one VM.
 
 `swarm_device:run/2` selects a Device in the calling process and restores
 the previous context on return or exception. Use the scoped spawn helpers
-in `swarm_session_scope` to pass that context to a child. Ordinary Erlang
+in `swarm_scope` to pass that context to a child. Ordinary Erlang
 `spawn` does not inherit it. Use `swarm_device:request/2` for local Device API
 commands. Session IDs are local to each Device. Sessions on one Device
 share its Reception connection per URL and its TURN credentials. The host
@@ -318,7 +318,7 @@ The Device's local tab/router process owns temporary request, restore and
 close jobs using links and monitors. Results are handled by that same owner;
 its shutdown cancels jobs, and closed scopes reject late results.
 
-`swarm_sessions:request/1` accepts `list_sessions`, `new_session`, `close_session`,
+`swarm_tabs:request/1` accepts `list_sessions`, `new_session`, `close_session`,
 and the existing Device API commands with an optional `session` field. Replies
 include `session_id` and `sessions`. Omitting the field targets the first open
 Session. Native hosts continue to use the default single-Session API.

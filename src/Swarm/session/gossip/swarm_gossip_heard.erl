@@ -14,7 +14,7 @@
 -endif.
 -define(TRACE_SEEN_LIMIT,512).
 
-table() -> swarm_session_scope:table(swarm_gossip).
+table() -> swarm_scope:table(swarm_gossip).
 utc() -> erlang:system_time(millisecond).
 mono() -> erlang:monotonic_time(millisecond).
 

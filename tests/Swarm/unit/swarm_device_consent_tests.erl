@@ -88,9 +88,9 @@ device_wide_consent_test() ->
     {ok,Sup}=swarm_device_sup:start_link(),unlink(Sup),
     try
         ?assertNot(maps:get(speaker,ba_audio_controls:consent())),
-        A=maps:get(session_id,swarm_sessions:request(#{<<"method">> => <<"new_session">>})),
-        B=maps:get(session_id,swarm_sessions:request(#{<<"method">> => <<"new_session">>})),
-        In=fun(Id,F) -> swarm_session_scope:run(Id,F) end,
+        A=maps:get(session_id,swarm_tabs:request(#{<<"method">> => <<"new_session">>})),
+        B=maps:get(session_id,swarm_tabs:request(#{<<"method">> => <<"new_session">>})),
+        In=fun(Id,F) -> swarm_scope:run(Id,F) end,
         Default=whereis(swarm_device_config),
         ?assertEqual(Default,In(A,fun() -> whereis(swarm_device_config) end)),
         ?assertEqual(Default,In(B,fun() -> whereis(swarm_device_config) end)),
@@ -101,9 +101,9 @@ device_wide_consent_test() ->
         ?assertNot(maps:get(broadcast,In(B,fun ba_audio_controls:consent/0))),
         %% A supervised Session process inherits its scope from its parents.
         %% It must still be able to read Device-wide consent without a call.
-        Parent=self(),Join=In(A,fun() -> swarm_session_scope:whereis(swarm_join) end),
+        Parent=self(),Join=In(A,fun() -> swarm_scope:whereis(swarm_join) end),
         _=sys:replace_state(Join,fun(State) ->
-            Parent ! {worker_consent,swarm_session_scope:current(),ba_audio_controls:consent()},State
+            Parent ! {worker_consent,swarm_scope:current(),ba_audio_controls:consent()},State
         end),
         receive {worker_consent,A,Consent} -> ?assertMatch(#{microphone := true,broadcast := true},Consent)
         after 1000 -> error(no_worker_consent) end,
@@ -112,7 +112,7 @@ device_wide_consent_test() ->
         ?assertEqual({error,local_approval_required},swarm_device_config:undo(#{})),
         ?assertNot(maps:get(can_undo,swarm_device_config:snapshot())),
         ok=swarm_device_config:change(#{speaker => true,calibrate_speaker => true},#{}),
-        swarm_sessions:request(#{<<"method">> => <<"close_session">>,<<"session">> => A}),
+        swarm_tabs:request(#{<<"method">> => <<"close_session">>,<<"session">> => A}),
         ?assert(maps:get(speaker,In(B,fun ba_audio_controls:consent/0))),
         ok=gen_server:stop(Default),
         %% The root restarts its single permission owner; the Device returns to the state it was in.

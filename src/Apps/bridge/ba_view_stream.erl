@@ -101,7 +101,7 @@ look(Send,Sent,Changed) ->
     catch exit:{Reason,_} when Reason=:=noproc;Reason=:=normal;Reason=:=shutdown -> Sent end.
 
 look_ready(Send,Sent,Changed) ->
-    Tabs=swarm_sessions:tabs(),
+    Tabs=swarm_tabs:tabs(),
     Ids=[Id || #{id := Id} <- Tabs],
     Old=maps:get(watched,Sent,[]),
     watch(Ids,Old),
@@ -118,8 +118,8 @@ look_ready(Send,Sent,Changed) ->
     schedule_expiry(Ids,S2).
 
 look_session(Send,Id,Kind,Sent) ->
-    try swarm_session_scope:run(Id,fun() ->
-        case {Kind,swarm_session_scope:whereis(swarm_join)} of
+    try swarm_scope:run(Id,fun() ->
+        case {Kind,swarm_scope:whereis(swarm_join)} of
             {_,undefined} -> Sent;
             {chat,_} -> chat(Send,Id,public(swarm_chat:history()),Sent);
             {view,_} ->
@@ -137,8 +137,8 @@ watch(Ids,Old) ->
     Keys=[ba_stream_host_state,ba_audio_handler_state,ba_audio_control_state,
           swarm_join_state,swarm_membership_state,swarm_direct_path_state,swarm_chat_state,
           swarm_gossip_view,swarm_clock_view,ba_delay_view,swarm_exclusions_view,ba_session_volume],
-    [swarm_session_scope:run(Id,fun() -> subscribe(Keys) end) || Id <- Ids--Old],
-    [swarm_session_scope:run(Id,fun() -> [swarm_published_state:unsubscribe(K) || K <- Keys] end) || Id <- Old--Ids],
+    [swarm_scope:run(Id,fun() -> subscribe(Keys) end) || Id <- Ids--Old],
+    [swarm_scope:run(Id,fun() -> [swarm_published_state:unsubscribe(K) || K <- Keys] end) || Id <- Old--Ids],
     ok.
 subscribe(Keys) ->
     [swarm_published_state:subscribe(K) || K <- Keys],ok.

@@ -16,34 +16,34 @@
 -define(ASKERS,4).
 -define(WITHIN_MS,2000).
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
 valid(#{<<"interval_ms">> := I,<<"expires_ms">> := End}=V)
         when map_size(V)=:=2,is_integer(I),I>0,is_integer(End),End>0 -> ok;
 valid(V) -> swarm_problem_watch:valid_notice(V).
 
 problems(Budget) when is_integer(Budget),Budget>=1,Budget=<50 ->
-    gen_server:call(swarm_session_scope:ref(?MODULE),{problems,Budget});
+    gen_server:call(swarm_scope:ref(?MODULE),{problems,Budget});
 problems(_) -> {error,invalid_request}.
 problem(Author,Id,Value) -> cast({problem,Author,Id,Value}).
 
 watched(Asker,Id,Value) -> cast({watched,Asker,Id,Value}).
 answer(Author,Id,N,Value) -> cast({answer,Author,Id,N,Value}).
-cast(Message) -> gen_server:cast(swarm_session_scope:ref(?MODULE),Message).
+cast(Message) -> gen_server:cast(swarm_scope:ref(?MODULE),Message).
 
 %% Ask for reports for Lease ms more. The same Id comes back while a Watch of that interval runs.
-ask(Interval,Lease,Session) -> gen_server:call(swarm_session_scope:ref(?MODULE),{ask,Interval,Lease,Session}).
+ask(Interval,Lease,Session) -> gen_server:call(swarm_scope:ref(?MODULE),{ask,Interval,Lease,Session}).
 
 %% What the Devices have reported for Id so far, [{Device,Report,AgeMs}]; the owner is not called.
 rows(Id) ->
-    case swarm_session_scope:table(?MODULE) of
+    case swarm_scope:table(?MODULE) of
         undefined -> [];
         Table -> Now=erlang:monotonic_time(millisecond),
                  [{Device,Report,Now-At} || [Device,Report,At] <- ets:match(Table,{{Id,'$1'},'$2','$3'})]
     end.
 
 init([]) ->
-    Table=swarm_session_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
+    Table=swarm_scope:new_table(?MODULE,[named_table,protected,set,{read_concurrency,true}]),
     erlang:send_after(?TICK_MS,self(),tick),
     {ok,#{table => Table,self => swarm_authentication:device_id(),held => #{},asking => #{},blocks => #{}}}.
 

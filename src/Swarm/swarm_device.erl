@@ -46,7 +46,7 @@ id(Device) -> run(Device,fun swarm_authentication:device_id/0).
 -spec run(device(),fun(() -> T)) -> T.
 run(Device,Fun) ->
     check(Device),
-    swarm_device_scope:run(Device,fun() -> swarm_session_scope:run(undefined,Fun) end).
+    swarm_device_scope:run(Device,fun() -> swarm_scope:run(undefined,Fun) end).
 
 check(default) -> ok;
 check({device,Pid,Index}) when is_pid(Pid) ->
@@ -55,4 +55,4 @@ check({device,Pid,Index}) when is_pid(Pid) ->
         _ -> error(device_stopped)
     end.
 
-request(Device,Command) -> run(Device,fun() -> swarm_sessions:request(Command) end).
+request(Device,Command) -> run(Device,fun() -> swarm_tabs:request(Command) end).

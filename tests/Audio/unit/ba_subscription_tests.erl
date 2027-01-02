@@ -24,8 +24,8 @@ fresh_clock_required_after_resume_test() ->
 with_store(Fun) ->
     Dir = filename:join("/tmp","ba_device-subscriptions-"++integer_to_list(erlang:unique_integer([positive]))),
     Saved = [{K,os:getenv(K)} || K <- ["BA_STATE_DIR","BA_IDENTITY_SEED"]],
-    %% The live Session runtime creates this table (swarm_session_runtime_sup).
-    swarm_session_scope:new_table(swarm_session_state,[named_table,public,set]),
+    %% The live Session runtime creates this table (swarm_runtime_sup).
+    swarm_scope:new_table(swarm_session_state,[named_table,public,set]),
     try os:putenv("BA_STATE_DIR",Dir),os:putenv("BA_IDENTITY_SEED","test-only"),Fun()
     after
         ets:delete(swarm_session_state),

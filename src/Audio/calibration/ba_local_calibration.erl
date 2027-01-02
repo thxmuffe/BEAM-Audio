@@ -62,7 +62,7 @@ permissions(_) ->
 
 -spec start_link(pid(),binary(),delivery()) -> gen_server:start_ret().
 start_link(Engine,Id,Notify) ->
-    gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,{Engine,Id,Notify},[]).
+    gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,{Engine,Id,Notify},[]).
 
 init({Engine,Id,Notify}) ->
     process_flag(trap_exit,true),

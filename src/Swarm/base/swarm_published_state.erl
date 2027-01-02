@@ -17,7 +17,7 @@ publish(Key,Value,Comparable) ->
 notify(Key) -> notify(Key,undefined).
 %% Subscribers get Revision in the message. A reading that nobody keeps may travel there instead.
 notify(Key,Revision) ->
-    Scope=swarm_session_scope:current(),
+    Scope=swarm_scope:current(),
     [Pid ! {published_state,Scope,Key,Revision} ||
         Pid <- swarm_device_scope:members(?MODULE,{Scope,Key})],ok.
 
@@ -28,7 +28,7 @@ notify_all(Key) ->
     [Pid ! {published_state,Scope,Key,undefined} ||
         {Scope,K} <- Groups,K=:=Key,Pid <- swarm_device_scope:members(?MODULE,{Scope,K})],ok.
 
-read(Key) -> swarm_local_graph:read({swarm_session_scope:current(),Key}).
+read(Key) -> swarm_local_graph:read({swarm_scope:current(),Key}).
 %% The value at Path inside a section; Default when the section or any step is absent.
 get(Key,Path,Default) ->
     case read(Key) of
@@ -48,14 +48,14 @@ read_shared(Key) -> swarm_local_graph:read({undefined,Key}).
 %% The refresh owner controls the cadence and coalesces outstanding requests.
 read(Key,RefreshOwner) ->
     Copy=read(Key),
-    gen_server:cast(swarm_session_scope:ref(RefreshOwner),{refresh_published_state,Key}),
+    gen_server:cast(swarm_scope:ref(RefreshOwner),{refresh_published_state,Key}),
     Copy.
 
 %% Join before reading so a publication during subscription is either in the
 %% returned copy or in the caller's mailbox. Revisions identify duplicates.
 subscribe(Key) ->
-    ok=swarm_device_scope:join(?MODULE,{swarm_session_scope:current(),Key}),
+    ok=swarm_device_scope:join(?MODULE,{swarm_scope:current(),Key}),
     read(Key).
 
 unsubscribe(Key) ->
-    _=swarm_device_scope:leave(?MODULE,{swarm_session_scope:current(),Key}),ok.
+    _=swarm_device_scope:leave(?MODULE,{swarm_scope:current(),Key}),ok.

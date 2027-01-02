@@ -29,7 +29,7 @@ callers_test() ->
     ?assert(lists:member(<<"record_speaker">>,Owner--Host)).
 
 %% Check each declaration against its own provider. Session tabs are
-%% intercepted by swarm_sessions before local command dispatch.
+%% intercepted by swarm_tabs before local command dispatch.
 handled_test() ->
     Providers=[device_rights,device_consent|swarm_settings:component(device_apis)],
     [begin

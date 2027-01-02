@@ -20,7 +20,7 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2,format_status/1]).
 -define(BLOCKED_RETRY_MS,250).
 -define(MEASUREMENT_HISTORY,16).
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 %% The Devices this one hears on air: unpaused offers of the Session's broadcast.
 on_air_offers(Audio) ->
     Broadcast=ba_stream_payload:broadcast_source(),
@@ -84,13 +84,13 @@ carry(Wanted) -> call({carry,Wanted}).
 %% Drop a subscription that has no stream; what it left playing plays out.
 forget(Id) -> call({forget,Id}).
 broadcast_incarnation() ->
-    case swarm_session_scope:whereis(?MODULE) of
+    case swarm_scope:whereis(?MODULE) of
         undefined -> undefined;
         Pid -> gen_server:call(Pid,broadcast_incarnation)
     end.
 %% The speaker is on in a live Session: keep the output open between streams.
 keep_output(Keep) when is_boolean(Keep) ->
-    case swarm_session_scope:whereis(?MODULE) of
+    case swarm_scope:whereis(?MODULE) of
         undefined -> ok;
         Pid -> gen_server:cast(Pid,{keep_output,Keep})
     end.
@@ -99,7 +99,7 @@ call(Request) ->
     maybe
         ok ?= ba_streams_sup:ensure_started(),
         ok ?= ba_stream_builder:media_ready(),
-        gen_server:call(swarm_session_scope:ref(?MODULE),Request,10000)
+        gen_server:call(swarm_scope:ref(?MODULE),Request,10000)
     end.
 init([]) ->
     %% At a Session's orderly end its sources stop first: their 'DOWN' messages
@@ -604,11 +604,11 @@ announce_publication(Key,#{sources := Sources}=S) ->
     S.
 
 session() ->
-    try swarm_session:current() of
+    try swarm_membership:current() of
         {ok,#{session := Session}} -> {ok,Session};
         _ -> {error,unavailable}
     catch exit:_ -> {error,unavailable} end.
-membership() -> try swarm_session:current() catch exit:_ -> {error,unavailable} end.
+membership() -> try swarm_membership:current() catch exit:_ -> {error,unavailable} end.
 unsubscribe(Id,S) ->
     case maps:is_key(Id,maps:get(subscriptions,S)) of
         true ->

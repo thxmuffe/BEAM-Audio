@@ -6,7 +6,7 @@
 -export([holds/1,request/1,grant/2,revoke/2,decline/2]).
 
 holds(Right) ->
-    case swarm_session:status() of
+    case swarm_membership:status() of
         #{state := authorized,privileges := Held} -> swarm_privileges:has(Right,Held);
         _ -> false
     end.
@@ -45,4 +45,4 @@ command(grant_privilege,#{<<"device">> := Device,<<"privilege">> := Name}) -> sw
 command(take_privilege,#{<<"device">> := Device,<<"privilege">> := Name}) -> swarm_privileges:take(Device,Name);
 command(decline_privilege,#{<<"device">> := Device,<<"privilege">> := Name}) -> swarm_privileges:decline(Device,Name);
 %% Ban or Unban a Device for the Session.
-command(ban_device,#{<<"device">> := Device,<<"banned">> := Banned}) -> swarm_session:ban(Device,Banned).
+command(ban_device,#{<<"device">> := Device,<<"banned">> := Banned}) -> swarm_membership:ban(Device,Banned).

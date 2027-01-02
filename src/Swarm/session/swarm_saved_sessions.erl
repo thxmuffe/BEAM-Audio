@@ -30,13 +30,13 @@ forgotten(Session,S) -> maps:is_key(Session,maps:get(forgotten_sessions,S,#{})).
 %% What a part of this Device keeps for one Session, by its invitation ID.
 %% swarm_device_store:forget_session/1 deletes it with the Session.
 load_profile(Session,Name) ->
-    try swarm_session_scope:run(Session,fun() -> swarm_device_store:load(Name,undefined) end)
+    try swarm_scope:run(Session,fun() -> swarm_device_store:load(Name,undefined) end)
     catch error:Reason -> logger:warning("Cannot read ~p: ~p",[Name,Reason]),undefined end.
 save_profile(Session,Name,Data) ->
     case forgotten(Session) of
         true -> {error,<<"Session was forgotten.">>};
         false ->
-            try swarm_session_scope:run(Session,fun() -> swarm_device_store:save(Name,Data) end)
+            try swarm_scope:run(Session,fun() -> swarm_device_store:save(Name,Data) end)
             catch error:Reason ->
                 logger:warning("Cannot save ~p: ~p",[Name,Reason]),
                 {error,<<"Cannot save Session placement.">>}

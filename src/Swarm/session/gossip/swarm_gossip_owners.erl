@@ -145,7 +145,7 @@ lanes() -> lists:keydelete(swarm_gossip,1,all()).
 -spec waiting() -> #{binary() => non_neg_integer()}.
 waiting() ->
     maps:from_list([{name(Lane),Queue+case Held of undefined -> 0;_ -> Held end} || Lane <- lane_processes(),
-        Pid <- [swarm_session_scope:whereis(Lane)],is_pid(Pid),
+        Pid <- [swarm_scope:whereis(Lane)],is_pid(Pid),
         [{message_queue_len,Queue},{{dictionary,waiting},Held}] <- [process_info(Pid,[message_queue_len,{dictionary,waiting}])]]).
 name(swarm_gossip) -> <<"device">>;
 name(Lane) ->
@@ -154,7 +154,7 @@ name(Lane) ->
 %% How far behind this Device is (ba_rating): the longest message queue. What
 %% a lane holds for its worker is not counted.
 longest_queue() ->
-    lists:max([0|[N || Lane <- lane_processes(),Pid <- [swarm_session_scope:whereis(Lane)],is_pid(Pid),
+    lists:max([0|[N || Lane <- lane_processes(),Pid <- [swarm_scope:whereis(Lane)],is_pid(Pid),
                        {message_queue_len,N} <- [process_info(Pid,message_queue_len)]]]).
 
 lane_processes() -> [swarm_gossip|[Lane || {Lane,_,_} <- lanes()]].

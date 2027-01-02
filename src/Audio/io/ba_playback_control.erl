@@ -13,7 +13,7 @@
                 | unavailable | unsupported | no_playable_track | automation_denied.
 -type event() :: {playback_step,direction(),binary()} | {playback_result,status(),binary() | undefined}.
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
 request(Peer,Direction,Incarnation) ->
     Payload=#{<<"kind">> => <<"playback_step">>,<<"direction">> => Direction,<<"incarnation">> => Incarnation},
@@ -27,7 +27,7 @@ request(Peer,Direction,Incarnation) ->
 -spec local_step(direction(),binary()) -> ok | {error,atom() | binary()}.
 local_step(Direction,Incarnation) ->
     case {maps:is_key(<<"playback_control">>,ba_audio_controls:unavailable()),
-          ba_stream_host:broadcast_incarnation(),swarm_session_scope:whereis(ba_audio_engine)} of
+          ba_stream_host:broadcast_incarnation(),swarm_scope:whereis(ba_audio_engine)} of
         {false,Incarnation,Engine} when is_pid(Engine) ->
             case ba_audio_engine:command(Engine,#{op => playback_step,direction => atom_to_binary(Direction)}) of
                 {ok,#{status := <<"done">>}} -> ok;
@@ -54,7 +54,7 @@ gossip_event(_) -> ok.
 execute(Peer,Payload,Revision) ->
     Age=max(0,erlang:system_time(millisecond)-Revision),
     Context=#{peer => Peer,deadline => now_ms()+max(0,30000-Age)},
-    case swarm_session_scope:whereis(?MODULE) of
+    case swarm_scope:whereis(?MODULE) of
         undefined -> ok;
         Pid ->
             case process_info(Pid,message_queue_len) of
@@ -66,8 +66,8 @@ execute(Peer,Payload,Revision) ->
 answer(Id,Allow) ->
     case swarm_device_config:answer_action(playback_control,Id,Allow) of
         {ok,#{scope := Scope}=Action} ->
-            swarm_session_scope:run(Scope,fun() ->
-                case swarm_session_scope:whereis(?MODULE) of
+            swarm_scope:run(Scope,fun() ->
+                case swarm_scope:whereis(?MODULE) of
                     undefined -> {error,request_expired};
                     Pid -> gen_server:cast(Pid,{answer,Allow,Action})
                 end
@@ -114,7 +114,7 @@ init([]) -> {ok,#{}}.
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast({remote,{playback_step,Direction,Inc},#{peer := Peer,deadline := Until}=Context},S) ->
     Id=swarm_hex:random(16),
-    Action=#{id => Id,from => Peer,scope => swarm_session_scope:current(),direction => Direction,incarnation => Inc,
+    Action=#{id => Id,from => Peer,scope => swarm_scope:current(),direction => Direction,incarnation => Inc,
              context => Context,deadline => min(Until,now_ms()+30000)},
     Next=case {os:type(),eligible(Action)} of
         {{unix,darwin},true} ->
@@ -146,7 +146,7 @@ handle_info(_,S) -> {noreply,S}.
 
 execute(#{from := Peer},#{engine_request := _}=S) -> reply(Peer,busy),S;
 execute(#{from := Peer,direction := Direction}=Action,S) ->
-    case {swarm_device_config:policy(playback_control),eligible(Action),swarm_session_scope:whereis(ba_audio_engine)} of
+    case {swarm_device_config:policy(playback_control),eligible(Action),swarm_scope:whereis(ba_audio_engine)} of
         {no,_,_} -> reply(Peer,refused),S;
         {_,true,Engine} when is_pid(Engine) ->
             Request=ba_audio_engine:send_command(Engine,#{op => playback_step,direction => atom_to_binary(Direction)}),
@@ -157,7 +157,7 @@ execute(#{from := Peer,direction := Direction}=Action,S) ->
 eligible(#{from := Peer,incarnation := Inc,deadline := Until}) ->
     try
         true=now_ms()<Until andalso not swarm_exclusions:blocked(Peer),
-        {ok,#{local_permissions := Local}}=swarm_session:current(),
+        {ok,#{local_permissions := Local}}=swarm_membership:current(),
         true=swarm_privileges:has(on_air,Local),
         Inc=:=ba_stream_host:broadcast_incarnation()
     catch _:_ -> false end.

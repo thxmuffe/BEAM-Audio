@@ -47,7 +47,7 @@ application:set_env(ba_device_web, options,
 application:ensure_all_started(ba_device_web).
 ```
 
-Without a `record` option, requests go through `swarm_sessions:request/1` to the selected Session. Stop
+Without a `record` option, requests go through `swarm_tabs:request/1` to the selected Session. Stop
 the optional endpoint with `application:stop(ba_device_web)`. Its listener and
 connections stop with it; it neither stops the Device nor changes audio consent.
 The macOS CLI can load/start this optional application during Device startup:
@@ -115,7 +115,7 @@ The web shell uses `list_sessions`, `new_session` and `close_session`. Existing
 commands carry `session` to select a local runtime tree; closing invokes Leave.
 Replies to the tab-management commands echo `request_id` for asynchronous client
 correlation. Native WebViews use the same shell through the local runtime bridge,
-which routes these commands through `swarm_sessions` too; each Session iframe
+which routes these commands through `swarm_tabs` too; each Session iframe
 receives only snapshots for its own `session` identifier.
 `session.html` may be framed only by this same loopback origin. No third-party
 framing is permitted. Session workers share one Device identity and Reception

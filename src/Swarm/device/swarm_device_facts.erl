@@ -13,11 +13,11 @@
 -define(KEEP_MS,60000).
 -define(READ,#{<<"read">> => <<"capabilities">>,<<"metrics">> => false}).
 
-start_link() -> gen_server:start_link(swarm_session_scope:registration(?MODULE),?MODULE,[],[]).
+start_link() -> gen_server:start_link(swarm_scope:registration(?MODULE),?MODULE,[],[]).
 
 %% The facts known so far about these Devices, keyed by Device. The others are asked for.
 get(Devices) ->
-    case swarm_session_scope:whereis(?MODULE) of
+    case swarm_scope:whereis(?MODULE) of
         undefined -> #{};
         Pid -> try gen_server:call(Pid,{get,Devices},100) catch exit:_ -> #{} end
     end.

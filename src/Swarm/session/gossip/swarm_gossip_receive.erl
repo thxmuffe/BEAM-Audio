@@ -264,7 +264,7 @@ record_heard(Peer,#{heard := Heard}=S) ->
     case maps:is_key(Peer,Heard) of
         true -> S;
         false ->
-            gen_server:cast(swarm_session_scope:ref(swarm_session),{encountered,Peer,0}),
+            gen_server:cast(swarm_scope:ref(swarm_membership),{encountered,Peer,0}),
             S#{heard := Heard#{Peer => true}}
     end.
 

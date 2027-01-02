@@ -36,7 +36,7 @@ start_link() -> swarm_device_scope:start_link(?MODULE).
 %% from those this Device is linked to or knows a way to. No list of the
 %% Session is needed, and who joins is their choice.
 start(Workers) when is_integer(Workers),Workers>0,Workers=<?MAX_WORKERS ->
-    case swarm_session:status() of
+    case swarm_membership:status() of
         #{state := authorized,id := Self,grant_holders := Holders} ->
             case lists:member(Self,Holders) of
                 true -> create(Self,Workers,candidates(Self));
@@ -51,15 +51,15 @@ held(Job) -> gen_server:call(ref(),{held,Job}).
 %% linked to.
 list() ->
     {ok,[#{job => Job,role => Role,
-           linked => length(swarm_session_scope:run(Job,fun swarm_direct_path:connected/0))}
+           linked => length(swarm_scope:run(Job,fun swarm_direct_path:connected/0))}
          || {Job,Role} <- gen_server:call(ref(),list)]}.
 ref() -> swarm_device_scope:ref(?MODULE).
 
 create(_,_,[]) -> {error,<<"There is no other Device to invite.">>};
 create(Self,Workers,Candidates) ->
     {Invitees,Spare}=lists:split(min(Workers,length(Candidates)),Candidates),
-    Parent=swarm_session_scope:current(),
-    {ok,Own}=swarm_session:invite(null),
+    Parent=swarm_scope:current(),
+    {ok,Own}=swarm_membership:invite(null),
     {_,#{<<"receptions">> := Receptions}}=swarm_invitation:parse_invitation(Own),
     Seed=swarm_hex:random(16),Expires=erlang:system_time(second)+?MAX_LIFE_S,
     Nonce=swarm_invitation:system_nonce(Seed,Expires),
@@ -82,11 +82,11 @@ candidates(Self) ->
     [D || {_,D} <- lists:sort([{rand:uniform(),D} || D <- Known])].
 %% Only the Device named is told.
 invite(Job,#{parent := Parent,link := Link,members := Members},Devices) ->
-    swarm_session_scope:run(Parent,fun() ->
+    swarm_scope:run(Parent,fun() ->
         [swarm_gossip:observe(Device,<<"job_invite">>,#{<<"link">> => Link,<<"members">> => Members}) || Device <- Devices] end),
     Job.
 
-ask(Command) -> swarm_sessions:request(Command).
+ask(Command) -> swarm_tabs:request(Command).
 
 %% ---- Records -----------------------------------------------------------------------------
 %% All straight to one Device of the parent Session, and kept by nobody.
@@ -108,8 +108,8 @@ gossip_topic(_) -> undefined.
 %% that holds the job's link.
 gossip_event({delivered,#{author := Author,topic := <<"job_invite">>,value := #{<<"link">> := Link,<<"members">> := Members}}}) ->
     case from_holder(Author) andalso not swarm_load:busy() of
-        true -> Parent=swarm_session_scope:current(),
-                _=swarm_session_scope:spawn(fun() -> join(Parent,Author,Members,Link) end),ok;
+        true -> Parent=swarm_scope:current(),
+                _=swarm_scope:spawn(fun() -> join(Parent,Author,Members,Link) end),ok;
         false -> ok
     end;
 gossip_event({delivered,#{author := Author,topic := <<"job_accept">>,value := #{<<"job">> := Job}}}) ->
@@ -119,19 +119,19 @@ gossip_event({delivered,#{author := Author,topic := <<"job_setup">>,
     gen_server:cast(ref(),{setup,Job,{Author,Search,Setup,Proof},?SETUP_TRIES});
 gossip_event({delivered,#{author := Author,topic := <<"job_lease">>,value := #{<<"end">> := End}}}) ->
     case from_holder(Author) of
-        true -> gen_server:cast(ref(),{lease,swarm_session_scope:current(),End});
+        true -> gen_server:cast(ref(),{lease,swarm_scope:current(),End});
         false -> ok
     end;
 gossip_event(_) -> ok.
 from_holder(Author) ->
-    case swarm_session:status() of
+    case swarm_membership:status() of
         #{id := Self,grant_holders := Holders} when Author=/=Self -> lists:member(Author,Holders);
         _ -> false
     end.
 %% In the job: false while it is not running yet.
 give(Link,Job,{Author,Search,Setup,Proof}) ->
-    swarm_session_scope:run(Job,fun() ->
-        case swarm_session_scope:whereis(swarm_direct_path) of
+    swarm_scope:run(Job,fun() ->
+        case swarm_scope:whereis(swarm_direct_path) of
             undefined -> false;
             _ -> Proof=:=proof(Link,Job,Author,swarm_authentication:device_id())
                      andalso not swarm_exclusions:neighbour_blocked(Author)
@@ -140,17 +140,17 @@ give(Link,Job,{Author,Search,Setup,Proof}) ->
         end
     end).
 deliver(Author,<<>>,Setup) -> swarm_direct_path:setup(Author,Setup),true;
-deliver(Author,Search,Setup) -> gen_server:cast(swarm_session_scope:ref(swarm_session),{neighbour_callback,Author,Search,Setup}),true.
+deliver(Author,Search,Setup) -> gen_server:cast(swarm_scope:ref(swarm_membership),{neighbour_callback,Author,Search,Setup}),true.
 
 %% ---- What a job Session asks, from inside it ----------------------------------------------
 %% A link setup for Peer goes through the parent; false in an ordinary Session.
 setup(Peer,Setup,Search) ->
-    case route(swarm_session_scope:current()) of
+    case route(swarm_scope:current()) of
         {Parent,Link} ->
-            Job=swarm_session_scope:current(),
+            Job=swarm_scope:current(),
             Value=#{<<"job">> => Job,<<"search">> => case Search of none -> <<>>;_ -> Search end,<<"setup">> => Setup,
                     <<"proof">> => proof(Link,Job,swarm_authentication:device_id(),Peer)},
-            swarm_session_scope:run(Parent,fun() -> swarm_gossip:observe(Peer,<<"job_setup">>,Value) end),
+            swarm_scope:run(Parent,fun() -> swarm_gossip:observe(Peer,<<"job_setup">>,Value) end),
             true;
         none -> false
     end.
@@ -158,7 +158,7 @@ setup(Peer,Setup,Search) ->
 proof(Link,Job,From,To) -> binary:encode_hex(crypto:mac(hmac,sha256,Link,[Job,From,To])).
 %% Whom to contact: the asker is first and waits; the others are told who else
 %% was asked. None in an ordinary Session, which asks Reception.
-contacts() -> of_job(contacts,swarm_session_scope:current()).
+contacts() -> of_job(contacts,swarm_scope:current()).
 route(Job) -> of_job(route,Job).
 %% Nothing is a job outside a Session, or where no job manager runs.
 of_job(_,undefined) -> none;
@@ -198,8 +198,8 @@ init(Device) ->
     Jobs=maps:from_list([{Job,arm(Job,Held#{role => worker,beat => 0})}
                          || {Job,#{expires := E}=Held} <- maps:to_list(swarm_settings:get(jobs,#{})),E>Now]),
     %% Whatever a job left behind goes first, also of one that is returned to.
-    Open=[Id || #{id := Id} <- swarm_sessions:all_tabs()],
-    [swarm_sessions:discard(Job) || Job <- swarm_device_store:temporary(),not lists:member(Job,Open)],
+    Open=[Id || #{id := Id} <- swarm_tabs:all_tabs()],
+    [swarm_tabs:discard(Job) || Job <- swarm_device_store:temporary(),not lists:member(Job,Open)],
     [self() ! {return,Link} || #{link := Link} <- maps:values(Jobs)],
     {ok,save(Jobs)}.
 handle_call({hold,Job,Held},_,Jobs) ->
@@ -274,7 +274,7 @@ handle_info({ask_more,Job,Rounds},Jobs) ->
     end;
 handle_info({setup,Job,Setup,Tries},Jobs) -> {noreply,hand_over(Job,Setup,Tries,Jobs)};
 handle_info({return,Link},Jobs) ->
-    _=swarm_session_scope:spawn(fun() -> enter(Link) end),
+    _=swarm_scope:spawn(fun() -> enter(Link) end),
     {noreply,Jobs};
 handle_info(_,Jobs) -> {noreply,Jobs}.
 hand_over(Job,Setup,Tries,Jobs) ->
@@ -282,7 +282,7 @@ hand_over(Job,Setup,Tries,Jobs) ->
     [erlang:send_after(?SETUP_RETRY_MS,self(),{setup,Job,Setup,Tries-1}) || not Given,Tries>1],
     Jobs.
 beat(Job,N,End) ->
-    swarm_session_scope:run(Job,fun() -> swarm_gossip:promise(<<"job_lease">>,#{<<"beat">> => N,<<"end">> => End}) end).
+    swarm_scope:run(Job,fun() -> swarm_gossip:promise(<<"job_lease">>,#{<<"beat">> => N,<<"end">> => End}) end).
 %% The asker renews; everyone else waits for the lease. Nothing outlasts the
 %% expiry: a timer that reaches it finds the job over.
 arm(Job,#{role := Role}=Held) ->
@@ -292,10 +292,10 @@ arm(Job,Held,Ms) ->
     Left=max(0,maps:get(expires,Held)*1000-erlang:system_time(millisecond)),
     Held#{timer => erlang:start_timer(min(Ms,Left),self(),{job,Job})}.
 %% Leaving takes a moment, so it runs aside. Closing a system Session removes
-%% everything it left (swarm_sessions).
+%% everything it left (swarm_tabs).
 close(Job,#{timer := Timer},Jobs) ->
     _=erlang:cancel_timer(Timer),
-    _=swarm_session_scope:spawn(fun() -> ask(#{<<"method">> => <<"close_session">>,<<"session">> => Job}) end),
+    _=swarm_scope:spawn(fun() -> ask(#{<<"method">> => <<"close_session">>,<<"session">> => Job}) end),
     save(maps:remove(Job,Jobs)).
 save(Jobs) ->
     ok=swarm_settings:put(jobs,maps:filtermap(fun(_,#{role := worker}=Held) -> {true,maps:with([link,expires,parent,members],Held)};

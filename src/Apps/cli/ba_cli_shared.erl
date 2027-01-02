@@ -85,7 +85,7 @@ start(Name,Instance,Root) ->
     try swarm_device:run(D,fun() ->
         Reply=case ba_cli_device:startup_session(C) of
             undefined -> #{};
-            Command -> swarm_sessions:request(Command)
+            Command -> swarm_tabs:request(Command)
         end,
         Config=(maps:remove(<<"invitation">>,C))#{root => Root,dir => Dir,features => [],
             startup_error => maps:get(<<"error">>,Reply,null)},

@@ -355,7 +355,7 @@ send_feed_actions(Actions,#{ssrc := Ssrc}) ->
 
 neighbours() ->
     case membership() of {ok,#{neighbours := Ns}} -> Ns;_ -> [] end.
-membership() -> try swarm_session:current() catch exit:_ -> {error,unavailable} end.
+membership() -> try swarm_membership:current() catch exit:_ -> {error,unavailable} end.
 now_ms() -> erlang:monotonic_time(millisecond).
 
 %% ---- Feeds: seek and feed through neighbours ---------------------------------
