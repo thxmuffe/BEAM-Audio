@@ -125,9 +125,8 @@ their own sections. Keep changes reviewable one step at a time.
    separately. Retain the current per-author trees as control. Evaluate
    GossipSub and iroh-gossip, then audit audience, retention and greeting costs.
 6. **Distributed services.** Verify [bounded level pages](PROGRESS.md#recent-samples-and-bounded-level-pages) across updated Devices.
-   [Distributed reporting](#distributed-reporting-deferred) is deferred.
-   Reuse group snapshots for spatial selection and
-   calibration without giving a proxy additional rights. Report collection has a
+   Work shared among Devices uses [cheap Sessions](#cheap-sessions-design-not-started).
+   Report collection has a
    [single-collector sample](REPORTING.md) on the existing Watch.
    [500 silent Devices](PROGRESS.md#500-silent-devices-on-loopback-2026-12-31)
    [heard all 20 simulated problems](PROGRESS.md#healthy-replies-yield-first)
@@ -242,14 +241,17 @@ Keep BEAM Audio running through each step. Preserve invitation links, existing
 Session IDs, rights, return behaviour, CLI contracts and native media paths.
 
 1. **Specify and trace one request (done in a fixture).** Follow an existing [read and reply](../src/Swarm/session/gossip/swarm_gossip_send.erl) over A–B–C. Document what happens if B leaves, the request expires or two replies arrive. Write down what the caller must know. Apply the same contract on paper to the 20-speaker case. Keep the existing wire format.
-2. **Introduce the Swarm API and hide return routing.** Implement the smallest group values first, a peer and the whole swarm. Move one existing caller behind the contract without changing delivery. Today the first incoming hop is stored with a request. Keep that short-lived mechanism as the baseline. Compare it with a bidirectional stream to a known endpoint and, separately, a routed query implementation such as Zenoh. A direct stream still needs discovery and cannot by itself collect multiple replies. Measure state per outstanding request, bytes, expiry cleanup and success after link loss. Never retry a non-idempotent action blindly.
+2. **Introduce the Swarm API and hide return routing.** Implement a peer and the whole swarm first. Move one existing caller behind the contract without changing delivery. Today the first incoming hop is stored with a request. Keep that short-lived mechanism as the baseline. Compare it with a bidirectional stream to a known endpoint and, separately, a routed query implementation such as Zenoh. A direct stream still needs discovery and cannot by itself collect multiple replies. Measure state per outstanding request, bytes, expiry cleanup and success after link loss. Never retry a non-idempotent action blindly.
 3. **Isolate connectivity and negotiate one role.** Move join, leave, discovery and link recovery behind a swarm handle. Keep tab management, audio consent and playback lifecycle in BEAM Audio. Separate link lifecycle from neighbour policy. Specify bootstrap, versions, refusal and older-peer behaviour with [CDDL](protocols/neighbour.cddl) and examples. Exercise an optional capability on one link before forwarding it. Compare Iroh with ExICE only at this boundary. Keep existing wire identity and rights.
 
    [Multiple Devices in one VM](#multiple-devices-in-one-beam-vm) use the
    same worker code regardless of placement.
 
 4. **Improve neighbour and route selection.** Use bounded exploration and accumulated path measurements beyond one hop. Prefer stable improvements and independent backup paths. Preserve outside contacts for partition recovery. Use HyParView and Plumtree as references. Move generic signing, publication and repair behind Swarm while leaving audio topic meanings with BEAM Audio. Migrate one gossip operation and one stream provider search independently. Compare with current first-available selection under the same conditions.
-5. **Prove group operations.** Add neighbour and protocol selectors, group algebra and immutable snapshots. Use explicit area assignments first. Run the silent cinema case with indirect members, a missing speaker, duplicated replies and a changing route. Support mixed versions explicitly. Only then extend calibration planning and execution.
+5. **Prove shared work.** Do it through [cheap Sessions](#cheap-sessions-design-not-started),
+   not group algebra. Run the silent cinema case with a missing speaker,
+   duplicated replies and a changing route, and support mixed versions
+   explicitly. Only then extend calibration planning and execution.
 6. **Add spatial selection and visualization.** Start with a local 2D floor plan, explicit speaker assignments and position uncertainty. Evaluate Voronoi cells for coverage previews and Delaunay edges for nearby candidates. Expose points, polygons and edges in the same coordinate frame to the UI. Draw measured connectivity and actual stream routes separately. Keep manual assignments authoritative. Geometry alone cannot determine acoustic coverage or link quality.
 7. **Scale Reception when evidence warrants it.** First restore the correct mailbox after owner restart, distinguish lookup and setup failover, and bound lookup and presence work. Compare NATS for inter-worker signalling only when splitting a single busy swarm across workers. Keep direct peer traffic independent.
 8. **Prove independent use.** Swarm is a separate OTP application inside BEAM-Audio. Check that the warehouse example can use discovery and request/reply without audio, AVOIN or an external broker. Preserve the two-repository build. Retire compatibility wrappers only after all callers have moved.
@@ -359,34 +361,14 @@ experimental spare exchange. A fuller HyParView policy remains open.
 Resume 5d–g with Iroh, broadcast comparison and topic costs, changing one
 component at a time. Keep the existing implementation as control.
 
-## Distributed reporting (deferred)
-
-Keep the current collector. When revisiting proxies, start with the existing
-`ba_delay_watch` and `swarm_fold` mechanisms. No Device should need a Session
-roster or a centrally assigned list of peers.
-
-1. Explore a generic Swarm interface where applications define how to combine
-   observations. A gossiped Watch supplies a return path. Willing neighbours
-   combine fresh replies on the way back, subject to consent and capacity.
-2. Separate observation from inspection. Send bounded playback and health
-   summaries plus a small sample of problems. Keep detailed histories on the
-   originating Devices for authorised reads. Delay distributions could also
-   support majority-focused automatic response time.
-3. Treat counts as estimates. Check duplicate contributions, changing paths,
-   expiry and overload without waiting for absent replies or flooding.
-4. Compare with the current collector at 54, 500 and 1,000 Devices. Measure
-   coverage, freshness, collector and total traffic, memory and playback impact.
-5. Explore sampled graph nodes and edges. Consider a separate BitTorrent-style
-   snapshot of short-lived, immutable pieces only if summaries prove insufficient.
-
 ## Regions (design, not started)
 
 Owner's definitions, 2027-01-02:
 
 - **Region:** a named closed surface in 3D. Geometry only: no members, no sync.
-- **Group:** Devices that guard a shared object ("treasure and guards").
 - **Selection:** speakers and microphones, each a Device and a channel, picked
-  by region, group or property. Parts have positions; a Device only manages them.
+  by region or property. Parts have positions; a Device only manages them.
+- Devices that work together do so in a [Session](#cheap-sessions-design-not-started).
 
 Every position is an estimate: value, source (hand or calibration), grade
 (good, rough, doubtful) and time. Locked only means calibration leaves it. A
@@ -408,9 +390,9 @@ south by default. A big jump from a good position is an error.
 - A part near an edge would flicker in and out. It leaves only when outside by
   more than its uncertainty. An unlocated part is in no region.
 - A carried phone leaves a stale position: age lowers the grade.
-- A region ignores walls. Who hears whom is a group, not a region.
+- A region ignores walls: who hears whom is measured, not drawn.
 
-Region steps, independent of the group work below:
+Steps:
 
 1. Positions carry frame, source, grade and time.
 2. A new calibration keeps the frame: fit to good and locked positions.
@@ -418,72 +400,63 @@ Region steps, independent of the group work below:
    the Speaker layout.
 4. A command addressed to a region, with each Device's usual permission.
 
-## One way to join: Sessions and groups (design, not started)
+## Cheap Sessions (design, not started)
 
-Goal: a group is a Session in miniature. Both are a **scope**: an ID, a rule for
-who belongs, and the records its members sync. The Session is the root scope.
-One implementation runs the steps for both.
+**Principle (owner, 2027-01-02): setting up a swarm (Session) should be as cheap
+and easy as spawning an Erlang process.** Work shared among Devices gets a
+Session of its own, with the admission, neighbours, gossip and cleanup that
+already exist. There is no separate idea of a group or a proxy.
 
-| Step | Session today | Group | One implementation |
-|---|---|---|---|
-| Learn the objective | Invitation link | A card record in the Session: ID, purpose, rule, lease, a few recent members | Same record checks |
-| Find contacts | Reception names up to 8; searches travel a few hops | The card's members, or a search naming the group | `find(Scope)`; Reception is only the root's extra source |
-| Link | `neighbour` request, accepted or full | The same, naming the group; reuse an open link first | `swarm_neighbours`, with a target per scope |
-| Catch up | `digest`, `offer`, `want` | The same over the group's records | `swarm_gossip_river`, filtered by scope |
-| Work | Read the objective and act alone | The same | Gossip owners |
-| Spread | Forward to neighbours | Forward to neighbours in the group | One send, filtered by scope |
-| Stay whole | Search below target; one outside link | The same, outside contacts from the card | Same code |
-| Leave | Stop; records expire | The same | Lease and expiry |
+A **job Session**:
 
-A job group is ready when it holds what one member had when asked. Its card's
-lease is the Watch's lease: when the asker stops renewing, members delete it. A
-region needs no group.
+- is created by a session manager, which invites through the asker's Session,
+  counts who joined and stops inviting at the target;
+- holds its objective as one synced record, which each member works from;
+- shares records between all members, as a Session setting says;
+- has a lease: when the asker stops renewing it, members leave. Closing kicks
+  as well, but does not depend on it;
+- is never shown in the Session list or saved, and what a Device stored under
+  its ID goes with it;
+- plays no audio. Recordings are not synced through gossip.
 
-### Overlay or not
+The asker is a member and reads its own copy, so it needs no read port.
 
-A group is its own overlay only logically: it keeps a few member-to-member
-links so it stays connected. It has no separate machinery: the same links, join
-steps, neighbour selection and repair as the Session, and one existing link
-serves every scope its two ends share.
+### First use: graph collection
 
-### What goes away
+One global network view: the manager invites about 10% of the Session, at least
+one. Each worker asks only the Devices whose ID hashes to its number, so nobody
+needs a roster. Closing the view closes the job. Keep the current single
+collector for comparison; it has coped in the tests so far.
 
-Group delivery has its own repair today (`group_have`, `group_want` in
-`swarm_gossip_group`), beside the Session's. A new link also greets with Session
-records only, so a returning member waits to be picked. Filtering the Session's
-repair by scope removes the first and fixes the second.
+### Work
 
-### What stays different
+1. **Measure.** 55 silent Devices in one Session, then a second Session of 6 of
+   them: time to form, traffic, memory, and what remains after closing. Check
+   that the apps run two live Sessions.
+2. **Make it cheap** where the measurement says: join over the parent Session's
+   links without Reception, one link serving several Sessions, a low neighbour
+   target, no audio processes, no saved state. Aim: formed in under a second.
+3. **Session manager:** create, invite, count, renew, close and forget. Decide
+   who accepts invitations without asking.
+4. **Graph collection** as the first job.
+5. **Calibration results** through a job Session. The round still plays on the
+   parent Session's clock, which its positions and offsets belong to.
+6. **Remove the intermediate group and proxy mechanisms**, once 5 works:
+   - group delivery: the `group_promise` kind, `swarm_gossip_group`, the
+     `group_have` and `group_want` frames, `swarm_gossip:groups` and its two
+     callers in AVOIN;
+   - the unbuilt group expressions (`area`, `near`, `union` and the rest) in
+     [the target interface](SWARM.md#one-addressing-model), `swarm:region` in
+     [DEVICE.md](DEVICE.md#calibration-and-delegated-work), and the proxy
+     mentions in [NEIGHBOURHOODS.md](NEIGHBOURHOODS.md) and
+     [OVERLAYS.md](OVERLAYS.md).
 
-- Admission: holding the link admits to the Session. A group adds no keys; any
-  Session member that meets the card's rule may join, and members trust that.
-- Only the Session has Reception, the shared clock and Device privileges.
+Kept, because they are not groups of this kind: `swarm_group`'s version check
+among neighbours, which calibration uses today (rename it if the name
+misleads), and `swarm_remote_groups`, a local nickname for an invitation link.
 
-### Problems to solve
-
-- Members refuse records from non-members, which needs the member list. Without
-  it, accept a Session member's record from a group neighbour. A calibration
-  round can keep a closed list in its card.
-- A search reaches only a few hops, so a sparse group may not be found. Cards
-  name a few recent members, but refreshing them costs Session-wide traffic.
-- Two halves of a group, both at their target, never find each other. They need
-  the outside link too.
-- Each group adds links and comparisons. Keep a target near 3, link everyone in
-  small groups, and limit how many groups a Device joins.
-- `swarm_neighbours` runs inside the Session owner with one state. Giving it
-  scopes is the largest change and the riskiest to ordinary joining.
-- Builds differ on repair frames, so all Devices are updated together or the old
-  frames stay for a while.
-
-### Steps, each useful alone
-
-1. Repair takes a scope; group records use it; remove the separate group repair.
-2. A new link greets for every shared scope.
-3. Card records; a Device remembers its groups and rejoins.
-4. Neighbour requests and targets per scope.
-5. Graph collection and calibration rounds use it.
-
-Stop after 2 until a group outgrows members that are already neighbours.
+Open: whether invitations sent as gossip, readable by the whole parent Session,
+are acceptable; and how many job Sessions one Device takes part in.
 
 ## Before the next scale test
 
