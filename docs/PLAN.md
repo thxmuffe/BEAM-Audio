@@ -379,7 +379,7 @@ roster or a centrally assigned list of peers.
 5. Explore sampled graph nodes and edges. Consider a separate BitTorrent-style
    snapshot of short-lived, immutable pieces only if summaries prove insufficient.
 
-## Regions and groups (design, not started)
+## Regions (design, not started)
 
 Owner's definitions, 2027-01-02:
 
@@ -410,29 +410,80 @@ south by default. A big jump from a good position is an error.
 - A carried phone leaves a stale position: age lowers the grade.
 - A region ignores walls. Who hears whom is a group, not a region.
 
-### Use what the swarm has
-
-| Need | Existing mechanism |
-|---|---|
-| Treasure synced among guards | [Group delivery](SWARM.md#group-delivery): members pass records on and repair by fingerprint; a late or restarted member catches up |
-| A job that lives as long as its asker | A Watch: renewed lease, answers folded on the way back |
-| A region's definition | A Session setting record, newest wins, saved by every Device |
-| Selecting by region | One pure function over positions; `area` in the [target interface](SWARM.md#one-addressing-model) |
-
-So no group manager, membership protocol, task claims or failover. Add them
-when a use fails without them: a round has a starter and can be run again.
-
-Limits of group delivery to settle before a group outlives a round: members
-must be connected through each other, large groups converge slowly, and if
-every member restarts only each one's own records return.
-
-### Steps
+Region steps, independent of the group work below:
 
 1. Positions carry frame, source, grade and time.
 2. A new calibration keeps the frame: fit to good and locked positions.
 3. Regions (a floor outline with bottom and top) and selection; draw them in
    the Speaker layout.
 4. A command addressed to a region, with each Device's usual permission.
+
+## One way to join: Sessions and groups (design, not started)
+
+Goal: a group is a Session in miniature. Both are a **scope**: an ID, a rule for
+who belongs, and the records its members sync. The Session is the root scope.
+One implementation runs the steps for both.
+
+| Step | Session today | Group | One implementation |
+|---|---|---|---|
+| Learn the objective | Invitation link | A card record in the Session: ID, purpose, rule, lease, a few recent members | Same record checks |
+| Find contacts | Reception names up to 8; searches travel a few hops | The card's members, or a search naming the group | `find(Scope)`; Reception is only the root's extra source |
+| Link | `neighbour` request, accepted or full | The same, naming the group; reuse an open link first | `swarm_neighbours`, with a target per scope |
+| Catch up | `digest`, `offer`, `want` | The same over the group's records | `swarm_gossip_river`, filtered by scope |
+| Work | Read the objective and act alone | The same | Gossip owners |
+| Spread | Forward to neighbours | Forward to neighbours in the group | One send, filtered by scope |
+| Stay whole | Search below target; one outside link | The same, outside contacts from the card | Same code |
+| Leave | Stop; records expire | The same | Lease and expiry |
+
+A job group is ready when it holds what one member had when asked. Its card's
+lease is the Watch's lease: when the asker stops renewing, members delete it. A
+region needs no group.
+
+### Overlay or not
+
+A group is its own overlay only logically: it keeps a few member-to-member
+links so it stays connected. It has no separate machinery: the same links, join
+steps, neighbour selection and repair as the Session, and one existing link
+serves every scope its two ends share.
+
+### What goes away
+
+Group delivery has its own repair today (`group_have`, `group_want` in
+`swarm_gossip_group`), beside the Session's. A new link also greets with Session
+records only, so a returning member waits to be picked. Filtering the Session's
+repair by scope removes the first and fixes the second.
+
+### What stays different
+
+- Admission: holding the link admits to the Session. A group adds no keys; any
+  Session member that meets the card's rule may join, and members trust that.
+- Only the Session has Reception, the shared clock and Device privileges.
+
+### Problems to solve
+
+- Members refuse records from non-members, which needs the member list. Without
+  it, accept a Session member's record from a group neighbour. A calibration
+  round can keep a closed list in its card.
+- A search reaches only a few hops, so a sparse group may not be found. Cards
+  name a few recent members, but refreshing them costs Session-wide traffic.
+- Two halves of a group, both at their target, never find each other. They need
+  the outside link too.
+- Each group adds links and comparisons. Keep a target near 3, link everyone in
+  small groups, and limit how many groups a Device joins.
+- `swarm_neighbours` runs inside the Session owner with one state. Giving it
+  scopes is the largest change and the riskiest to ordinary joining.
+- Builds differ on repair frames, so all Devices are updated together or the old
+  frames stay for a while.
+
+### Steps, each useful alone
+
+1. Repair takes a scope; group records use it; remove the separate group repair.
+2. A new link greets for every shared scope.
+3. Card records; a Device remembers its groups and rejoins.
+4. Neighbour requests and targets per scope.
+5. Graph collection and calibration rounds use it.
+
+Stop after 2 until a group outgrows members that are already neighbours.
 
 ## Before the next scale test
 
