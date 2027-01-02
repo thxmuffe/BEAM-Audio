@@ -116,6 +116,9 @@ init(Device) ->
     Now=erlang:system_time(second),
     Jobs=maps:from_list([{Job,arm(Job,Held#{role => worker,beat => 0})}
                          || {Job,#{expires := E}=Held} <- maps:to_list(swarm_settings:get(jobs,#{})),E>Now]),
+    %% Whatever a job left behind goes first, also of one that is returned to.
+    Open=[Id || #{id := Id} <- swarm_sessions:all_tabs()],
+    [swarm_sessions:discard(Job) || Job <- swarm_device_store:temporary(),not lists:member(Job,Open)],
     [self() ! {return,Link} || #{link := Link} <- maps:values(Jobs)],
     {ok,save(Jobs)}.
 handle_call({hold,Job,Held},_,Jobs) ->
@@ -160,14 +163,11 @@ arm(Job,Held,Ms) ->
     case Held of #{timer := Old} -> _=erlang:cancel_timer(Old);_ -> ok end,
     Left=max(0,maps:get(expires,Held)*1000-erlang:system_time(millisecond)),
     Held#{timer => erlang:start_timer(min(Ms,Left),self(),{job,Job})}.
-%% Leaving takes a moment, so it runs aside. Nothing of the Session is kept.
+%% Leaving takes a moment, so it runs aside. Closing a system Session removes
+%% everything it left (swarm_sessions).
 close(Job,#{timer := Timer},Jobs) ->
     _=erlang:cancel_timer(Timer),
-    _=swarm_session_scope:spawn(fun() ->
-        ask(#{<<"method">> => <<"close_session">>,<<"session">> => Job}),
-        _=swarm_saved_sessions:forget_session(Job),
-        swarm_sessions:forget(Job)
-    end),
+    _=swarm_session_scope:spawn(fun() -> ask(#{<<"method">> => <<"close_session">>,<<"session">> => Job}) end),
     save(maps:remove(Job,Jobs)).
 save(Jobs) ->
     ok=swarm_settings:put(jobs,maps:filtermap(fun(_,#{role := worker}=Held) -> {true,maps:with([link,expires],Held)};

@@ -434,6 +434,8 @@ The asker is a member and reads its own copy, so it needs no read port.
 - The invitation goes to the chosen Devices only, not through the whole parent
   Session, and connections are made through the parent, without Reception.
 - A job Session is bare: links, gossip and a work supervisor. No audio or chat.
+- A job Session runs no clock of its own; it uses the parent Session's, so it
+  cannot disturb it.
 - The work is one record a joiner receives first. Each worker picks its share
   from its ID. Work items name task types the Device already has, never code.
 - One supervisor and one temporary folder per job hold everything it makes.
@@ -442,8 +444,14 @@ The asker is a member and reads its own copy, so it needs no read port.
 - Measure messages and time per join before and after each change.
 
 Known gaps in the built manager: it names every job "Job"; invitations are
-gossiped Session-wide; load is not checked; only some of a job's files are
-deleted, and none for a job that expired while the Device was off.
+gossiped Session-wide; load is not checked; a job Session starts everything an
+ordinary one does, its clock and audio workers included.
+
+Built 2027-01-02: a job's files are in one marked folder, removed when it closes
+and, after a restart, before anything is resumed. Measured then, on silent
+Devices on one Mac with a job of 6 in a Session of 21: linked in 1.3-2.8 s, and
+joining sends about 1,300-1,400 gossip envelopes, 600-620 KB, above the quiet
+Session. Ending sends about 30-70.
 
 ### Joining a job Session (owner, 2027-01-02)
 
@@ -475,6 +483,20 @@ measurement. Audio never passes through Erlang. A Device offers a recording,
 which may hold voices, only if its owner allows it. Copies are temporary and go
 with the job Session. No way to transfer a finished recording was found in the
 engine, so this is new native code on each platform, after the first job works.
+
+Whoever uses a recording sees one reader (owner, 2027-01-02): `open(recording
+ID)` and then `read`, the same whether the bytes are in a local file or come in
+pieces from another Device.
+
+Names are agreed in advance (owner, 2027-01-02): each step of a calibration's
+declared instructions says who records and under which name, for example
+`{round}/{step}/{device}-{mic}`, so that anyone can ask for it. A checksum
+confirms a fetched copy.
+
+The engine also records the audio packets it sends to a stream, exactly as sent,
+under our header with their time on the shared clock, and stamps microphone
+recordings the same way, so the two line up. That shows what was sent and when;
+when a speaker played it still comes from the microphone.
 
 ### First use: graph collection
 

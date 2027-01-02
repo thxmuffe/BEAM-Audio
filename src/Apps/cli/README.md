@@ -802,6 +802,11 @@ invitation carries an expiry at most 30 minutes ahead that cannot be edited
 without naming another Session. A person cannot join one by pasting its link. A
 member that restarts returns to the job if it is still alive.
 
+Everything a job writes on a Device is in that job's own folder, which is removed
+when the job closes there, or at the next start if the Device was stopped.
+`tests/Swarm/control/job-session-measure.py` measures the time and gossip a job
+costs.
+
 ## Stop Session audio
 
 With the on_air privilege, run

@@ -4,7 +4,7 @@
 %% exists so commands always have a local scope to run in.
 -module(swarm_sessions).
 -behaviour(gen_server).
--export([start_link/1,request/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1,tabs/0,all_tabs/0,ended/1,cancellable_collection/1]).
+-export([start_link/1,request/1,discard/1,forget/1,disconnect_all/0,remember_peer/2,forget_peer/2,connected_peers/1,tabs/0,all_tabs/0,ended/1,cancellable_collection/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,terminate/2]).
 %% Api is the module whose request/1 answers a command inside a tab's scope.
 start_link(Api) -> swarm_device_scope:start_link(?MODULE,Api).
@@ -131,7 +131,8 @@ handle_call({request,#{<<"method">> := <<"new_session">>}=Command},From,S) ->
     end,
     Job=#{kind => new,ids => [Id],id => Id,from => From,command => Command,create => Create},
     Trees=swarm_device_scope:where(swarm_session_trees_sup),
-    {noreply,work(Job,fun() -> new_session(maps:get(api,S),Trees,Id,Create,Nonce) end,S)};
+    Temporary=maps:get(<<"system">>,Command,false)=:=true,
+    {noreply,work(Job,fun() -> new_session(maps:get(api,S),Trees,Id,Create,Nonce,Temporary) end,S)};
 handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=Command},_,#{tabs := Tabs}=S) ->
     case lists:any(fun(D) -> maps:get(id,D)=:=Id end,Tabs) andalso not busy(Id,S) of
         false -> {reply,metadata(null,#{<<"error">> => <<"Unknown Session.">>},S,Command),S};
@@ -139,8 +140,10 @@ handle_call({request,#{<<"method">> := <<"close_session">>,<<"session">> := Id}=
             %% The tab goes at once; leaving and stopping its workers can take
             %% seconds, so they run outside this process (Nothing waits).
             Trees=swarm_device_scope:where(swarm_session_trees_sup),
+            Temporary=is_system(Id,Tabs),
             Closing=work(#{kind => close,ids => [Id]},fun() ->
-                try in(Id,fun swarm_join:leave/0) catch exit:_ -> ok end,stop(Trees,Id)
+                try in(Id,fun swarm_join:leave/0) catch exit:_ -> ok end,stop(Trees,Id),
+                Temporary andalso discard(Id)
             end,S),
             Next=at_least_one(Closing#{tabs := [D || D <- Tabs,maps:get(id,D)=/=Id]}),
             {reply,metadata(null,#{},Next,Command),Next}
@@ -158,7 +161,12 @@ handle_call({request,Command},From,#{tabs := Tabs}=S) ->
                     Job=#{kind => replace,ids => [Id,Selected],id => Selected,old => Id,start => Start,
                           from => From,command => Rewritten},
                     Trees=swarm_device_scope:where(swarm_session_trees_sup),Closing=closing(Selected,S),
-                    {noreply,work(Job,fun() -> finished(Closing),replace_session(Trees,Id,Selected,Start) end,S)}
+                    Temporary=is_system(Id,Tabs),
+                    {noreply,work(Job,fun() ->
+                        finished(Closing),Temporary andalso Start andalso swarm_device_store:mark_temporary(Selected),
+                        Replaced=replace_session(Trees,Id,Selected,Start),
+                        Temporary andalso discard(Id),Replaced
+                    end,S)}
             end
     end;
 handle_call(_,_,S) -> {reply,{error,unsupported},S}.
@@ -202,7 +210,8 @@ terminate(_,#{jobs := Jobs}) ->
     [exit(Pid,kill) || #{pid := Pid} <- maps:values(Jobs)],
     [receive {'DOWN',Ref,process,_,_} -> ok end || Ref <- maps:keys(Jobs)],ok.
 
-new_session(Api,Trees,Id,Create,Nonce) ->
+new_session(Api,Trees,Id,Create,Nonce,Temporary) ->
+    Temporary andalso swarm_device_store:mark_temporary(Id),
     case start(Trees,Id) of
         ok when Create ->
             Reply=try in(Id,fun() -> Api:request(#{<<"method">> => <<"create_session">>,
@@ -328,6 +337,11 @@ prepare(Id,#{<<"method">> := <<"create_session">>}=Command,#{tabs := Tabs}) ->
             end
     end;
 prepare(Id,_,_) -> {ready,Id}.
+is_system(Id,Tabs) -> lists:any(fun(D) -> maps:get(id,D)=:=Id andalso maps:get(system,D,false) end,Tabs).
+%% What a system Session left on this Device, once its workers have stopped.
+discard(Id) ->
+    ok=swarm_device_store:erase_temporary(Id),
+    gen_server:cast(swarm_device_scope:ref(?MODULE),{forget_connections,Id}),false.
 blank(Id,Tabs) -> lists:any(fun(D) -> maps:get(id,D)=:=Id andalso maps:get(session,D,null)=:=null end,Tabs).
 dispatch(Api,#{<<"method">> := <<"join_session">>,<<"invitation">> := Link}=Command) ->
     {_,I}=swarm_invitation:parse_invitation(Link),

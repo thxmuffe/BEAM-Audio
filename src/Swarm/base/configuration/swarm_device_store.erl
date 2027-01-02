@@ -4,6 +4,7 @@
 -include_lib("kernel/include/file.hrl").
 -export([private_dir/1,identity/1]).
 -export([load/2, save/2,forget_session/1,write_json/2,replace_json/2]).
+-export([mark_temporary/1,erase_temporary/1,temporary/0]).
 
 load(Name, Default) ->
     case transient(Name) of
@@ -80,6 +81,35 @@ forget_session(Session) ->
     case load(session_connection,undefined) of
         #{session := Session} -> save(session_connection,undefined);
         _ -> ok
+    end.
+
+%% A temporary Session (a job's) keeps everything under its own folder, marked,
+%% so that it can be removed whole: when it closes, or at the next start.
+-define(MARK,"temporary").
+mark_temporary(Session) ->
+    case folder(Session) of
+        false -> ok;
+        Folder -> Mark=filename:join(Folder,?MARK),ok=filelib:ensure_dir(Mark),ok=file:write_file(Mark,<<>>)
+    end.
+%% Only once nothing of the Session runs, or it would write its files again.
+erase_temporary(Session) ->
+    [swarm_settings:update(Key,fun(All) -> maps:remove(Session,All) end,#{}) ||
+        Key <- [output_delays,avoided_neighbours],is_map_key(Session,swarm_settings:get(Key,#{}))],
+    case folder(Session) of
+        false -> ok;
+        Folder -> case file:del_dir_r(Folder) of ok -> ok;{error,enoent} -> ok end
+    end.
+%% The temporary Sessions whose folders are still there.
+temporary() ->
+    case swarm_settings:env("BA_STATE_DIR") of
+        false -> [];
+        Root -> [list_to_binary(filename:basename(filename:dirname(Mark)))
+                 || Mark <- filelib:wildcard(filename:join([Root,"sessions","*",?MARK]))]
+    end.
+folder(Session) ->
+    case swarm_settings:env("BA_STATE_DIR") of
+        false -> false;
+        Root -> filename:join([Root,"sessions",binary_to_list(Session)])
     end.
 
 path(Name) ->

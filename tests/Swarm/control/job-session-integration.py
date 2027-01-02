@@ -31,6 +31,9 @@ def main():
         def members(started):
             return [n for n in names[1:] if ids[n] in started["invited"]]
 
+        def folders(job):
+            return list(Path(cli.home).rglob(job))
+
         def formed(started):
             begun = time.monotonic()
             workers = members(started)
@@ -66,10 +69,13 @@ def main():
         assert all(jobs(n) for n in workers), "the lease lapsed while the asker renewed it"
         assert cli.api("asker", "end_job", job="0" * 32)["error"]
         cli.call("asker", "end_job", job=started["job"])
+        assert folders(started["job"]), "the job kept no folder to check"
         gone(workers, 15)
         cli.wait("the asker kept the job", 10, lambda: (jobs("asker"), tabs("asker")), lambda s: s == ([], 1))
+        cli.wait("files were left", 15, lambda: folders(started["job"]), lambda f: f == [])
 
-        workers = formed(cli.call("asker", "start_job", workers=3))
+        second = cli.call("asker", "start_job", workers=3)
+        workers = formed(second)
         # A worker that restarts returns to its job.
         cli.run("kill", "device", "--devicename", workers[0])
         cli.run("new", "device", "--devicename", workers[0], "--reception", cli.url, "--timeout", "60s")
@@ -80,6 +86,9 @@ def main():
         begun = time.monotonic()
         cli.wait("the lease never lapsed", 60, lambda: [jobs(n) for n in workers], lambda s: all(j == [] for j in s))
         print("lapsed after %.1f s" % (time.monotonic() - begun))
+        # The killed asker keeps its folder until it starts again.
+        cli.run("new", "device", "--devicename", "asker", "--reception", cli.url, "--timeout", "60s")
+        cli.wait("files were left", 20, lambda: folders(second["job"]), lambda f: f == [])
         print("PASS: job Sessions form, end and lapse")
 
 
