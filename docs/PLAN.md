@@ -421,6 +421,14 @@ A **job Session**:
 
 The asker is a member and reads its own copy, so it needs no read port.
 
+### Syncing by gossip (owner, 2027-01-02)
+
+A job Session is small, so its members may know and reach each other and hold
+identical copies of everything, synced by ordinary gossip: no custom sharing
+among workers. Large graph data is split into record-sized pieces; recordings
+stay out. Workers still have to collect from the Devices outside the job, so
+the collection code does not all go.
+
 ### First use: graph collection
 
 One global network view: the manager invites about 10% of the Session, at least
