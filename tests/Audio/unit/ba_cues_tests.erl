@@ -43,3 +43,11 @@ chime_gains_test() ->
     ?assertEqual([],ba_cues:chime_gains(1,[[0,1,0,0,0,0]],Path)),
     %% A computer's built-in speakers, beside the ones it plays on.
     ?assertMatch([{1,_},{2,_},{3,_}],ba_cues:chime_gains(0,[[0,3,0,0,0,65]|Speakers],Path)).
+%% The levels a view shows are the ones each member's engine gets.
+moving_levels_test() ->
+    Self=binary:copy(<<"A">>,64),Peer=binary:copy(<<"B">>,64),
+    Speaker=fun(D,X) -> #{<<"device">> => D,<<"channel">> => 1,<<"position">> => [X,0,0]} end,
+    Levels=ba_cues:moving_levels(Self,[Peer],[Speaker(Self,-2),Speaker(Peer,2),Speaker(<<"elsewhere">>,0)],[[-2,0,0],[2,0,0]]),
+    ?assertEqual([Self,Self,Peer,Peer],[D || #{device := D} <- Levels]),
+    [#{gains := [Near,Far]}|_]=Levels,
+    ?assert(Near>0.9 andalso Far<0.1).

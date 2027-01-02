@@ -9,7 +9,7 @@
 %% turns/3: Devices take turns playing quieter, later or with a test sound.
 %% moving_sound/7: bells or hiss that move along a path between the speakers.
 -module(ba_cues).
--export([turns/3,moving_sound/7,heard/2]).
+-export([turns/3,moving_sound/7,moving_levels/4,heard/2]).
 -ifdef(TEST).
 -export([own_turns/2,default_turns/1,chime_gains/3,prefix/1,turn/2,speaker/2]).
 -endif.
@@ -103,20 +103,32 @@ own_turns(Index,Turns) ->
 %% Path: positions in metres, evenly spaced over Ms. Notes: [at ms, Hz], 0 Hz a
 %% hiss. After: how much later than usual it starts, to follow another.
 moving_sound(Self,Peers,Speakers,Path,Notes,Ms,After) ->
-    Members=lists:sublist([Self|Peers--[Self]],8),
-    Cm=fun(P) -> [max(-32000,min(32000,round(X*100))) || X <- P] end,
+    Members=members(Self,Peers),
     try
-        Rows=lists:sublist([[I,C|Cm(P)]++[max(-1000,min(1000,round(maps:get(<<"late_ms">>,S,0))))]
-                            || #{<<"device">> := D,<<"channel">> := C,<<"position">> := P}=S <- Speakers,
-                               C>=1,C=<8,{I,M} <- lists:enumerate(0,Members),M=:=D],20),
+        Rows=placed(Members,Speakers),
         {_,Start}=send(?CHIME_LEAD_MS+After,Members,#{<<"ms">> => Ms,
-            <<"path">> => << <<X:16/signed,Y:16/signed,Z:16/signed>> || P <- Path,[X,Y,Z] <- [Cm(P)] >>,
+            <<"path">> => << <<X:16/signed,Y:16/signed,Z:16/signed>> || P <- Path,[X,Y,Z] <- [cm(P)] >>,
             <<"notes">> => << <<At:16,Hz:16>> || [At,Hz] <- Notes >>,
             <<"speakers">> => << <<(speaker(I,Row))/binary>> || [I|Row] <- Rows >>}),
         {ok,#{start_ms => Start,ms => Ms,speakers => length(Rows)}}
     catch
         error:_ -> {error,<<"A sound needs speakers (device, channel, position), a path of 2 to 32 positions, 1 to 64 notes and 1 to 30 s.">>}
     end.
+%% What moving_sound/7 would have each speaker play, without playing it: its
+%% loudness at every place of the path, as its Device works it out.
+moving_levels(Self,Peers,Speakers,Path) ->
+    Members=members(Self,Peers),
+    Rows=placed(Members,Speakers),
+    Points=[cm(P) || P <- Path],
+    [#{device => M,channel => C,gains => [round(G*100)/100 || G <- Gains]}
+     || {I,M} <- lists:enumerate(0,Members),{C,Gains} <- chime_gains(I,Rows,Points)].
+members(Self,Peers) -> lists:sublist([Self|Peers--[Self]],8).
+cm(P) -> [max(-32000,min(32000,round(X*100))) || X <- P].
+%% The speakers of these members, as rows of a moving sound.
+placed(Members,Speakers) ->
+    lists:sublist([[I,C|cm(P)]++[max(-1000,min(1000,round(maps:get(<<"late_ms">>,S,0))))]
+                   || #{<<"device">> := D,<<"channel">> := C,<<"position">> := P}=S <- Speakers,
+                      C>=1,C=<8,{I,M} <- lists:enumerate(0,Members),M=:=D],20).
 %% Along the path, each of this member's channels' share of all the speakers'
 %% loudness, which falls steeply with distance so the ear can follow the sound:
 %% the total stays even wherever it is. A stereo pair with one channel placed
