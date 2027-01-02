@@ -574,6 +574,32 @@ misleads), and `swarm_remote_groups`, a local nickname for an invitation link.
 Open: whether invitations sent as gossip, readable by the whole parent Session,
 are acceptable; and how many job Sessions one Device takes part in.
 
+## Audio-regions (stand-in, 2027-01-02, not built)
+
+The owner's model, to implement from until discussed further. It is narrower than
+"Regions" above where the two differ: an audio-region is matched by ID, not by
+measured hearing.
+
+- An audio-region is Devices that can work acoustically together: at least one
+  can play and at least one can record. It has a global ID and optionally a
+  readable name; matching uses the ID only.
+- Every Session has the default audio-region **all**. A Device with a microphone
+  or speaker that meets the other requirements gets it from the Session.
+- A Session has at most 200 audio-regions. A Device stores at most 10,000 IDs in
+  its own config and reuses them; many Sessions may use one ID.
+- The spatial view lists them in a dropdown.
+- A calibration job selects its members by audio-region.
+
+To settle when discussed:
+
+- A reused ID lets unrelated Sessions recognise that a Device has been in the
+  same place. Proposed: a Device reveals an ID only to a Session that already
+  lists that region.
+- A Device carried elsewhere keeps its old regions. Proposed: record when
+  calibration last confirmed each membership by sound.
+- **all** can be a whole large Session, so a calibration takes a bounded part of
+  it and never needs the full list.
+
 ## Before the next scale test
 
 1. **Validate the current changes in a small real Session.** Use freshly built

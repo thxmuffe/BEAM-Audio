@@ -85,12 +85,16 @@ Today Calibrate does all of this inside the Session.
 
 ### Regions and audio-regions (not built)
 
+The current stand-in for implementation; to be discussed further
+([plan](PLAN.md#audio-regions-stand-in-2027-01-02-not-built)).
+
 An **audio-region** is Devices that can work acoustically together: at least one
-can play and at least one can record, not necessarily the same one. A plain
-**region** is a separate idea. The intent is that each Device knows which
-audio-regions it is in, so a selector or a record can be addressed to one, and
-that neighbour selection finds them, so a calibration job invites without asking
-again. A Device may still refuse, for instance with `/play` or `/share` off.
+can play and at least one can record, not necessarily the same one. It has a
+global ID and may have a readable name such as "surround left"; only the ID
+matches. A plain **region**, a boundary on a map, is a separate idea.
+
+Every Session has the default audio-region **all**. A Device with a microphone or
+speaker that meets the other requirements is in it without being told.
 
 Today no Device has a region, gossip cannot be addressed to one, and neighbour
 selection knows a peer's health, availability and route, not its speaker,
