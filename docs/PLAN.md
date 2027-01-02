@@ -429,6 +429,20 @@ among workers. Large graph data is split into record-sized pieces; recordings
 stay out. Workers still have to collect from the Devices outside the job, so
 the collection code does not all go.
 
+### Recording transfer (owner, 2027-01-02)
+
+Gossip carries the pointer, native code carries the audio. A record in the job
+Session names a recording: ID, size, format, checksum and who holds it. A asks
+a holder for X, their audio engines connect directly, and A pulls numbered
+pieces, asking again for missing ones and resuming from any holder. After the
+checksum matches, A is a holder too.
+
+Pulled, not streamed: a live stream may drop packets, which spoils a
+measurement. Audio never passes through Erlang. A Device offers a recording,
+which may hold voices, only if its owner allows it. Copies are temporary and go
+with the job Session. No way to transfer a finished recording was found in the
+engine, so this is new native code on each platform, after the first job works.
+
 ### First use: graph collection
 
 One global network view: the manager invites about 10% of the Session, at least
