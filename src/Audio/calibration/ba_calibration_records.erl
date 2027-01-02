@@ -114,6 +114,8 @@ valid_record(#{<<"members">> := [First|_],<<"reference">> := First,<<"sound">> :
         when map_size(V)=:=3 -> valid_record(maps:remove(<<"reference">>,V));
 %% A round's members apply what it measured only when they are told to.
 valid_record(#{<<"apply">> := true}=V) when map_size(V)=:=1 -> ok;
+%% check: it plays with the delays applied, to hear what is left over.
+valid_record(#{<<"check">> := true,<<"apply">> := false}=V) -> valid_record(maps:remove(<<"check">>,V));
 %% apply false: a round that only measures. Builds before 2026-12-28 apply every
 %% round and refuse this record, so they stay out of one that must change nothing.
 valid_record(#{<<"members">> := _,<<"apply">> := false}=V) when map_size(V)=:=2 -> valid_record(maps:remove(<<"apply">>,V));

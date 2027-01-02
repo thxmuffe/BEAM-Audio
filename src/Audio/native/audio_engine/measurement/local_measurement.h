@@ -25,6 +25,7 @@ class LocalMeasurement {
     // Over music: while other sound makes room for this Device's own runs.
     std::atomic<uint64_t> duck_from_{0}, duck_until_{0};
     std::vector<unsigned> starts_ms_;
+    std::vector<float> gains_, advances_;  // per channel; set before armed_
     size_t own_ = 0;
     std::atomic<bool> over_music_{false};
     size_t falls_from_ = SIZE_MAX;  // the first slot of a round that plays its sound backwards
@@ -35,6 +36,8 @@ class LocalMeasurement {
         unsigned base = 0, channels = 0;
         uint32_t rate = 0;
         uint64_t position = 0, expected = 0;
+        bool running = false;  // the scheduled runs, whose next frame is next
+        int64_t next = 0;
         std::vector<float> clip;
         bool gap = false;
         // The first jump: how far the callback's host time was from where the
@@ -57,7 +60,8 @@ class LocalMeasurement {
     // When this channel starts, in frames after the Device's first one.
     int64_t start_of(unsigned channel, uint32_t rate) const {
         const size_t slot = own_ + channel + (switch_after_ && channel >= switch_after_ ? 1 : 0);
-        return int64_t(starts_ms_[slot] - starts_ms_[own_]) * rate / 1000;
+        const float advance = channel < advances_.size() ? advances_[channel] : 0;
+        return int64_t(starts_ms_[slot] - starts_ms_[own_]) * rate / 1000 - std::llround(advance * 1e-3 * rate);
     }
     uint32_t onboard_ = 0;  // bit per output: next to this Device's microphone
     uint32_t bluetooth_ = 0;  // bit per output: a Bluetooth speaker
@@ -176,6 +180,14 @@ class LocalMeasurement {
         const int ms = c.value("ms", 0);
         const float gain = c.value("gain", 1.0f);  // of the scheduled runs
         if (!(gain > 0 && gain * signals::Amplitude <= 1)) fail("invalid gain");
+        // Per channel of the scheduled runs: how much louder or quieter than
+        // the rest, and how much earlier than its slot (to hear an offset).
+        gains_ = c.value("gains", std::vector<float>{});
+        advances_ = c.value("advances_ms", std::vector<float>{});
+        for (float g : gains_)
+            if (!(g > 0 && gain * g * signals::Amplitude <= 1)) fail("invalid gain");
+        for (float a : advances_)
+            if (!(std::abs(a) <= 900)) fail("invalid advance");
         scheduled_ = 0;
         playing_ = std::min<unsigned>(c.value("channels", outputs_), outputs_);
         switch_after_ = c.value("switch_after", 0u);
@@ -219,7 +231,7 @@ class LocalMeasurement {
                 fail("incomplete local clip");
         }
         starts_.fill(0);
-        for (Group &g : groups_) g.position = g.expected = 0, g.gap = false, g.jump_ns = 0, g.jump_frames = 0, g.jump_position = 0;
+        for (Group &g : groups_) g.position = g.expected = 0, g.running = false, g.next = 0, g.gap = false, g.jump_ns = 0, g.jump_frames = 0, g.jump_position = 0;
         hearing_ = inputs_list_.empty();
         const std::string path = c.at("path");
         for (size_t i = 0; i < inputs_list_.size(); ++i) {
@@ -371,7 +383,7 @@ class LocalMeasurement {
             // overlapping tails. Never move a missed sweep into a later slot.
             // Use host time only to find the first frame. Callback jitter
             // must not skip or duplicate samples within a sweep.
-            const int64_t first = g.position ? int64_t(g.position) :
+            const int64_t first = g.running ? g.next :
                 std::llround((int64_t(host) - int64_t(scheduled_)) * 1e-9 * g.rate);
             for (unsigned c = 0; c < g.channels; ++c) {
                 const unsigned ch = g.base + c;
@@ -380,10 +392,13 @@ class LocalMeasurement {
                 const bool falls = own_ + ch + (switch_after_ && ch >= switch_after_) >= falls_from_;
                 for (int64_t i = std::max<int64_t>(0, -offset); i < frames && offset + i < size; ++i) {
                     if (offset + i == 0) starts_[ch] = host + i * 1000000000 / g.rate;
-                    out[i * Channels + c] += g.clip[falls ? size - 1 - offset - i : offset + i];
+                    const float level = ch < gains_.size() ? gains_[ch] : 1.0f;
+                    out[i * Channels + c] += level * g.clip[falls ? size - 1 - offset - i : offset + i];
                 }
             }
-            g.position = std::max<int64_t>(0, first + frames);
+            // An advanced run can begin before this Device's own slot does.
+            g.next = first + frames, g.running = g.next > -int64_t(g.rate);
+            g.position = std::max<int64_t>(0, g.next);
             return;
         }
         const uint64_t slot = g.clip.size() + g.rate;

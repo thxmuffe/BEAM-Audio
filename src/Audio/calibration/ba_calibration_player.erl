@@ -198,6 +198,15 @@ volume(Id,Starter) ->
         #{value := #{<<"round">> := Id,<<"volume">> := V}} -> V;
         _ -> volume()
     end.
+%% What the product sets for each channel in turn: trim_db, louder or quieter
+%% than the others, never past full scale; advance_ms, how much early.
+per_channel(Turn,#{gain := Gain}=Play) ->
+    Trimmed=case Turn of
+        #{trim_db := Db} -> Play#{gains => [min(math:pow(10,D/20),1/Gain) || D <- Db]};
+        _ -> Play
+    end,
+    case Turn of #{advance_ms := Ms} -> Trimmed#{advances_ms => Ms};_ -> Trimmed end.
+
 %% The system volume of each output channel, in percent; null when unknown.
 volumes(Format) ->
     lists:append([lists:duplicate(N,case V>=0 of true -> round(V*100); false -> null end)
@@ -205,14 +214,14 @@ volumes(Format) ->
 
 %% Plays the turn. The caller gets switch when the outputs should change and
 %% stop when the whole round is over. Path: where microphones, if open, record.
-play(E,#{sound := Sound,starts := Starts,falls_from := Falls,first_host_ns := First,remaining := Remaining,offset := Offset,channels := K,switch_after := W},Id,Starter,Path) ->
+play(E,Turn=#{sound := Sound,starts := Starts,falls_from := Falls,first_host_ns := First,remaining := Remaining,offset := Offset,channels := K,switch_after := W},Id,Starter,Path) ->
     Volume=volume(Id,Starter),
     Backwards=case Sound of solfeggio -> #{falls_from => Falls};sweep -> #{} end,
     Play=Backwards#{op => local_play,path => unicode:characters_to_binary(Path),
            first_host_ns => First,starts_ms => Starts,own_slot => Offset,
            channels => K,%% Squared, like a stream's.
            switch_after => W,gain => ?LEVEL(Sound)*Volume*Volume/10000},
-    case ba_audio_engine:command(E,Play) of
+    case ba_audio_engine:command(E,per_channel(Turn,Play)) of
         {ok,_} ->
             %% The last slot's analysis window ends the sound's length after the slot.
             erlang:send_after(Remaining+lists:last(Starts)+?LENGTH(Sound)+500,self(),stop),

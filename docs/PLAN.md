@@ -5,7 +5,9 @@
 A Device remembers how loud each of its speakers measured, and gives the quiet
 and loud ones their own gain in the next round so that all sweep at about the
 same level (owner, 2027-01-02). The gain applies to calibration sweeps only,
-never to music or the Session volume. Not built.
+never to music or the Session volume. Built: the levels are saved as
+`calibration_trims` in the Device's settings file; not yet tried on real
+Devices.
 
 ## Show which Devices an AI drives
 
