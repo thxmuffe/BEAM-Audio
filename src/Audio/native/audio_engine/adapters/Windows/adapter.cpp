@@ -751,6 +751,13 @@ uint64_t ba::host_now_ns() { return platform_now_ns(); }
 int main(int argc, const char **argv) {
     if (argc == 2 && std::string(argv[1]) == "--system-audio-route") return route_guardian();
     if (argc == 3 && std::string(argv[1]) == "--system-audio-route") return route_guardian(argv[2]);
+    // Windows slows a process whose window is not in front and coarsens its
+    // timers, which breaks up sound: opt out of both. An older Windows refuses
+    // a setting it does not know, so each is set on its own.
+    for (const ULONG setting : {ULONG(PROCESS_POWER_THROTTLING_EXECUTION_SPEED), ULONG(0x4) /* IGNORE_TIMER_RESOLUTION */}) {
+        PROCESS_POWER_THROTTLING_STATE full{PROCESS_POWER_THROTTLING_CURRENT_VERSION, setting, 0};
+        SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &full, sizeof full);
+    }
     WindowsAdapter adapter;
     return ba::run(adapter, argc, argv);
 }
