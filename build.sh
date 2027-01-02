@@ -14,6 +14,9 @@ cli_settings() {
   mkdir -p "$ROOT/builds/Audio"
   bash "$ROOT/scripts/device-settings.sh" "$ROOT/builds/Apps/CLI/system.device.config"
 }
+# rebar3 can leave the compiled copy of a renamed or removed module behind, and
+# packaging ships whatever it finds: our own applications are compiled afresh.
+drop_compiled() { rm -rf "$ROOT"/builds/intermediates/control/default/lib/{ba_device,swarm}/ebin; }
 case "$PLATFORM" in
   MINGW*|MSYS*|CYGWIN*)
     case "$TARGET" in
@@ -27,6 +30,7 @@ case "$PLATFORM" in
     OTP="$ROOT/builds/intermediates/Windows/otp"
     TOOLS="$ROOT/builds/intermediates/tools"
     export PATH="$ROOT/scripts/build-tools:$OTP/bin:$TOOLS/elixir/bin:$PATH" REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache" MIX_HOME="$TOOLS/mix" HEX_HOME="$TOOLS/hex"
+    drop_compiled
     (cd "$ROOT" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
     (cd "$ROOT/src/Apps/webapp" && "$OTP/bin/escript.exe" "$ROOT/builds/intermediates/tools/rebar3" compile)
     mkdir -p "$ROOT/builds/Apps/webapp"
@@ -75,6 +79,7 @@ fi
 before=$(python3 "$state" begin)
 export REBAR_CACHE_DIR="$ROOT/builds/intermediates/rebar-cache"
 export PATH="$ROOT/scripts/build-tools:$PATH"
+drop_compiled
 (cd "$ROOT" && rebar3 compile)
 python3 "$ROOT/scripts/place-elixir-runtime.py"
 if [ "$TARGET" = android ] || { [ "$TARGET" = all ] && [ -n "${ANDROID_HOME:-}" ] && command -v gradle >/dev/null; }; then
