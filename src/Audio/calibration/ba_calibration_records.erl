@@ -27,8 +27,12 @@ gossip_topic(<<"speaker_places">>) -> {speaker_places,neighbour_promise,infinity
 gossip_topic(<<"place_speakers">>) -> {place_speakers,command,10000,fun valid_places/1};
 gossip_topic(_) -> undefined.
 
+%% A round run for a job says its records there, and plays in the parent Session.
 gossip_event({delivered,#{author := A,topic := <<"calibrate:",Id/binary>>,value := V}}) ->
-    ba_calibration:event({record,A,Id,V});
+    case swarm_jobs:info(swarm_scope:current()) of
+        #{parent := Parent} -> swarm_scope:run(Parent,fun() -> ba_calibration:event({record,A,Id,V}) end);
+        none -> ba_calibration:event({record,A,Id,V})
+    end;
 gossip_event({delivered,#{topic := <<"loudness">>,value := #{<<"group">> := Id}}}) ->
     ba_calibration:event({loudness,Id});
 gossip_event({delivered,#{author := A,topic := <<"calibration_volume">>,value := #{<<"round">> := Id},revision := At}}) ->

@@ -3,7 +3,7 @@
 %% plan. The round's process calls these functions: ba_calibration_playback,
 %% which only plays, or a controller's, which also plans, records and analyses.
 -module(ba_calibration_player).
--export([can_play/0,invited/2,join/3,decline/3,acquire/2,patience/1,forward/3]).
+-export([can_play/0,permitted/1,invited/2,join/3,decline/3,acquire/2,patience/1,forward/3]).
 -export([invitation/3,sound/1,open/3,tell_entry/3,missing_hardware/2,slots/1,starts/2,schedule/6,play/5,switch/1,stop/1,close/1]).
 -export([hush/1,publish/2,played/2,failed/3,notice/2,problem/2,event/3,brief/1,volume/0,volumes/1]).
 -ifdef(TEST).
@@ -62,7 +62,7 @@ join(Module,Role,#{id := Id,self := Self,members := [Starter|_]}=S) ->
         ok ?= check(can_play(),<<"This Device has no speaker to calibrate.">>),
         ok ?= check(swarm_scope:whereis(ba_local_calibration)=:=undefined,<<"Calibration is already running.">>),
         ok ?= check(Role=/=skip,<<"Calibration is disabled.">>),
-        ok ?= check([]=:=[R || K <- permissions(Role),{error,R} <- [swarm_requests:approve(K,From)]],
+        ok ?= check(approved(Role,From),
                     <<"Check calibration permissions in Notifications and Settings, then calibrate again.">>),
         {started,{ok,_}} ?= {started,ba_audio_sup:start_analysis(Id,Module,[S#{role => Role}])},
         ok
@@ -70,6 +70,11 @@ join(Module,Role,#{id := Id,self := Self,members := [Starter|_]}=S) ->
         {started,_} -> {error,<<"Cannot start calibration.">>};
         Error -> Error
     end.
+%% Whether this Device would join a round that Asker starts, as things are now.
+permitted(Asker) ->
+    Role=ba_audio_policy:calibration_role(),
+    can_play() andalso Role=/=skip andalso approved(Role,Asker).
+approved(Role,From) -> []=:=[R || K <- permissions(Role),{error,R} <- [swarm_requests:approve(K,From)]].
 permissions(speaker) -> [calibrate_speaker];
 permissions(measure) -> [calibrate_speaker,calibrate_microphone].
 
@@ -241,7 +246,15 @@ hush_ms(#{<<"start_ms">> := Start,<<"stack">> := Stack}) ->
     end;
 hush_ms(_) -> none.
 
-publish(Id,Value) -> hush(Value),swarm_gossip:promise(<<"calibrate:",Id/binary>>,Value).
+%% A round whose ID is a job's is that job's: its records travel there, among its
+%% members only. Sound and clock stay with the Session calling.
+publish(Id,Value) ->
+    hush(Value),
+    Say=fun() -> swarm_gossip:promise(<<"calibrate:",Id/binary>>,Value) end,
+    case swarm_jobs:info(Id) of
+        none -> Say();
+        _ -> swarm_scope:run(Id,Say)
+    end.
 %% The end of a round without recording: an empty result.
 played(Id,Self) ->
     publish(Id,#{<<"detected">> => 0,<<"total">> => 0,<<"clipped">> => 0,<<"arrivals">> => []}),

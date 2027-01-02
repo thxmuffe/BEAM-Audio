@@ -10,7 +10,13 @@
 
 default_target() -> 7.
 
-target() -> ?POLICY:target(swarm_settings:app(neighbour_target,default_target())).
+%% A job's members are all each other's neighbours, whatever the Session's
+%% setting: what one says reaches every other.
+target() ->
+    ?POLICY:target(case swarm_jobs:contacts() of
+        {ok,_} -> swarm_jobs:max_devices();
+        none -> swarm_settings:app(neighbour_target,default_target())
+    end).
 
 initial() ->
     (?POLICY:initial(target()))#{outside => swarm_outside_link:initial()}.

@@ -11,7 +11,7 @@
 -module(swarm_jobs).
 -behaviour(gen_server).
 -behaviour(swarm_gossip_owners).
--export([info/1,start_link/0,start/1,start/2,share/3,stop/1,list/0,held/1,setup/3,contacts/0,gossip_topic/1,gossip_event/1]).
+-export([max_devices/0,info/1,start_link/0,start/1,start/2,share/3,stop/1,list/0,held/1,setup/3,contacts/0,gossip_topic/1,gossip_event/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 -define(INVITE_MS,30000).
@@ -31,6 +31,8 @@
 -define(SKEW_S,60).
 
 start_link() -> swarm_device_scope:start_link(?MODULE).
+%% The asker and its workers.
+max_devices() -> ?MAX_WORKERS+1.
 
 %% In the parent Session: create a job and invite up to Workers Devices, taken
 %% from those this Device is linked to or knows a way to. No list of the
