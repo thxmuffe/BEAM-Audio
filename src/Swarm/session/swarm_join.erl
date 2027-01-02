@@ -7,7 +7,7 @@
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2,format_status/1]).
 -export([disconnect/1,forget_session/1,forget_local/1,published/0]).
 -ifdef(TEST).
--export([remote_control_refused/1]).
+-export([remote_control_refused/1,system/1]).
 -endif.
 start_link() -> gen_server:start_link(swarm_scope:registration(?SERVER),?MODULE,[],[]).
 %% A scoped Session's ID is derived from this Device's key and the scope's nonce.
@@ -206,18 +206,21 @@ stop(S,Reason) ->
     supervisor:delete_child(swarm_scope:ref(swarm_sup),swarm_runtime_sup),
     _=try swarm_gossip_store:flush() catch exit:_ -> ok end,
     swarm_reception:reset(),(maps:with([remembered],S))#{state => idle,connection_state => unavailable}.
+%% A system Session: the creator holds its seed, a joiner only its invitation.
+system(#{invitation := Link}) -> swarm_invitation:is_system(Link);
+system(Config) -> is_map_key(seed,Config).
 activate(Config,S) ->
     publish(S#{state := starting}),
     swarm_scope:set_env(session_membership,Config),
     Result=supervisor:start_child(swarm_scope:ref(swarm_sup),#{id => swarm_runtime_sup,
-        start => {swarm_runtime_sup,start_link,[is_map_key(seed,Config)]},restart => temporary,
+        start => {swarm_runtime_sup,start_link,[system(Config)]},restart => temporary,
         type => supervisor,shutdown => infinity}),
     swarm_scope:unset_env(session_membership),
     case Result of
         {ok,Pid} ->
             Policy=swarm_settings:component(session_policy),
             %% A system Session has no audio to consent to.
-            Consent=case is_map_key(seed,Config) of true -> #{};false -> Policy:join_consent() end,
+            Consent=case system(Config) of true -> #{};false -> Policy:join_consent() end,
             {ok,apply_consent(Consent,S#{state := active,pid => Pid,monitor => monitor(process,Pid),
             membership => swarm_scope:whereis(swarm_membership),connection_state := rejoining})};
         {error,_} -> swarm_join_history:ended(failed),swarm_reception:reset(),

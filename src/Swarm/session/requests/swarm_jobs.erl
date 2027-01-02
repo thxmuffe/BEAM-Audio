@@ -11,7 +11,7 @@
 -module(swarm_jobs).
 -behaviour(gen_server).
 -behaviour(swarm_gossip_owners).
--export([start_link/0,start/1,start/2,share/3,stop/1,list/0,held/1,setup/3,contacts/0,gossip_topic/1,gossip_event/1]).
+-export([info/1,start_link/0,start/1,start/2,share/3,stop/1,list/0,held/1,setup/3,contacts/0,gossip_topic/1,gossip_event/1]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 
 -define(INVITE_MS,30000).
@@ -56,6 +56,9 @@ list() ->
     {ok,[#{job => Job,role => Role,task => Task,members => Members,
            linked => length(swarm_scope:run(Job,fun swarm_direct_path:connected/0))}
          || {Job,Role,Task,Members} <- gen_server:call(ref(),list)]}.
+
+%% What a task needs to know about a job this Device is in.
+info(Job) -> of_job(info,Job).
 
 %% The Devices that fall to Member, at most Max of them. Nobody divides or
 %% agrees: each Device goes to the member with the highest hash of the pair, so a
@@ -134,10 +137,9 @@ gossip_event({delivered,#{author := Author,topic := <<"job_setup">>,
                           value := #{<<"job">> := Job,<<"search">> := Search,<<"setup">> := Setup,<<"proof">> := Proof}}}) ->
     gen_server:cast(ref(),{setup,Job,{Author,Search,Setup,Proof},?SETUP_TRIES});
 gossip_event({delivered,#{author := Author,topic := <<"job_objective">>,value := Objective}}) ->
-    case from_holder(Author) of
-        true -> gen_server:cast(ref(),{objective,swarm_scope:current(),Author,Objective});
-        false -> ok
-    end;
+    %% Taken only from the Device that invited this one (below): it may arrive
+    %% before the job's own record of who can give rights there.
+    gen_server:cast(ref(),{objective,swarm_scope:current(),Author,Objective});
 %% Only a member can say this: it takes the job's link to speak here.
 gossip_event({delivered,#{author := Author,topic := <<"job_member">>}}) ->
     gen_server:cast(ref(),{member,swarm_scope:current(),Author});
@@ -201,7 +203,7 @@ join(Parent,Asker,Members,Link) ->
         true -> ok;
         false ->
             %% Held before joining, so a job that never answers still lapses.
-            ok=gen_server:call(ref(),{hold,Job,#{role => worker,parent => Parent,members => lists:usort([Asker|Members]),
+            ok=gen_server:call(ref(),{hold,Job,#{role => worker,parent => Parent,asker => Asker,members => lists:usort([Asker|Members]),
                                                   link => Link,expires => Expires}}),
             enter(Link)
     end.
@@ -228,6 +230,20 @@ init(Device) ->
     {ok,save(Jobs)}.
 handle_call({hold,Job,Held},_,Jobs) ->
     {reply,ok,save(Jobs#{Job => arm(Job,Held#{beat => 0})})};
+handle_call({info,Job},_,Jobs) ->
+    Info=case Jobs of
+        #{Job := #{role := Role,parent := Parent}=Held} ->
+            %% The asker hands out no steps and takes no share.
+            Present=alive(Held,erlang:monotonic_time(millisecond)),
+            Workers=case Role of
+                asker -> Present;
+                _ -> lists:usort([swarm_authentication:device_id()|Present])--[maps:get(asker,Held,none)]
+            end,
+            #{role => Role,parent => Parent,workers => Workers,
+              task => maps:get(task,Held,null),settings => maps:get(settings,Held,#{})};
+        _ -> none
+    end,
+    {reply,Info,Jobs};
 handle_call({held,Job},_,Jobs) -> {reply,is_map_key(Job,Jobs),Jobs};
 handle_call({ready,Job,Link,Objective},_,Jobs) ->
     #{Job := #{members := [_|Invitees]}=Held}=Jobs,
@@ -268,11 +284,11 @@ handle_cast({lease,Job,End},Jobs) ->
     end;
 handle_cast({setup,Job,Setup,Tries},Jobs) -> {noreply,hand_over(Job,Setup,Tries,Jobs)};
 %% A member says it is here as soon as it knows what for.
-handle_cast({objective,Job,Asker,#{<<"task">> := Task}},Jobs) ->
+handle_cast({objective,Job,Asker,#{<<"task">> := Task,<<"settings">> := Settings}},Jobs) ->
     case Jobs of
-        #{Job := #{role := worker}=Held} ->
+        #{Job := #{role := worker,asker := Asker}=Held} ->
             present(Job,0),
-            {noreply,Jobs#{Job := seen(Asker,Held#{task => Task})}};
+            {noreply,Jobs#{Job := seen(Asker,Held#{task => Task,settings => Settings})}};
         _ -> {noreply,Jobs}
     end;
 handle_cast({member,Job,Device},Jobs) ->
@@ -344,6 +360,6 @@ close(Job,#{timer := Timer},Jobs) ->
     _=swarm_scope:spawn(fun() -> ask(#{<<"method">> => <<"close_session">>,<<"session">> => Job}) end),
     save(maps:remove(Job,Jobs)).
 save(Jobs) ->
-    ok=swarm_settings:put(jobs,maps:filtermap(fun(_,#{role := worker}=Held) -> {true,maps:with([link,expires,parent,members],Held)};
+    ok=swarm_settings:put(jobs,maps:filtermap(fun(_,#{role := worker}=Held) -> {true,maps:with([link,expires,parent,members,asker],Held)};
                                                  (_,_) -> false end,Jobs)),
     Jobs.

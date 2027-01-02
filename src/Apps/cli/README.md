@@ -799,8 +799,20 @@ nothing, so another is asked. Members leave and forget the job when it ends, or
 30 s after the asker stops renewing it.
 
 `start_job` also takes `task` and `settings`, the objective every member receives
-as it joins; `jobs` shows the task and how many members are present. No task does
-any work yet.
+as it joins; `jobs` shows the task and how many members are present.
+
+The one task is `graph`: each member watches its share of the Session's Devices,
+at most 50, every `interval_ms` of the settings (10 s by default), and
+`job_graphs` on the asker fetches what they hold, `limit` graphs at most. It
+answers within 3 s with what has arrived.
+
+```bash
+beamaudio call device --devicename NAME --request '{"method":"start_job","workers":3,"task":"graph"}'
+```
+
+```bash
+beamaudio call device --devicename NAME --request '{"method":"job_graphs","job":"ID"}'
+```
 
 A job is a bare [swarm](../../../docs/SESSIONS.md): no name, audio, clock or
 chat, and its links are set up through the Session it was made from.

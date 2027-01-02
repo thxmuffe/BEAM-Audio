@@ -469,9 +469,17 @@ contacting only the asker never linked them all.
 
 Built next: the asker says the objective (task and settings) in the job, each
 member says it is there, and `swarm_jobs:share/3` gives each member its Devices by
-hashing. No task does any work yet. On real Devices (ThinkPad, two iPhones, Mac):
+hashing. Graph collection is the first task: workers ask their share of the parent
+Session's Devices, and the asker fetches the graphs from them when it wants
+(`job_graphs`). On real Devices (ThinkPad, two iPhones, Mac):
 one job had three of four linked after 19 s, the next all four, the last after
 19.5 s, so joining is far slower there than on one machine, cause unknown.
+
+Those runs, and the measurements before them, had a fault: a joining member ran
+the whole application runtime in the job, clocks included, since only the asker's
+was bare. Fixed, and measured again on one machine, three jobs of 6 in a Session
+of 21: first neighbour 1.3-1.7 s, all linked 2.3-4.3 s (before 2.3-15 s), 730-1150
+gossip envelopes. Not yet run on real Devices.
 
 ### Joining a job Session (owner, 2027-01-02)
 

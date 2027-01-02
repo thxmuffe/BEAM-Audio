@@ -22,6 +22,8 @@ init(Bare) ->
          ++ maps:get(after_watch,Children,[]) ++
          [#{id => swarm_direct_path,start => {swarm_direct_path,start_link,[]}}]
          ++ maps:get(after_paths,Children,[]) ++
+         %% A job's tasks run under its runtime, and so stop with it.
+         [#{id => swarm_job_graph,start => {swarm_job_graph,start_link,[]}} || Bare] ++
          [Child || not Bare,Child <- [#{id => swarm_clock_sup,start => {swarm_clock_sup,start_link,[]},type => supervisor,shutdown => infinity},
           %% Last, so nothing restarts with it: chat only keeps and shows lines.
           #{id => swarm_chat,start => {swarm_chat,start_link,[]}}]]}}.

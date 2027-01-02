@@ -3,7 +3,7 @@
 -module(swarm_collection).
 -behaviour(gen_server).
 -export([start_link/0,collect/3,collect/4,partial/0,max_ms/0,request/4,report/4,decode_kind/1,answer/3,valid_request/1,valid_answer/1]).
--export([graph_block/4,valid_graph_block/1,complete_report/3]).
+-export([graph_blocks/0,graph_block/4,valid_graph_block/1,complete_report/3]).
 -export([init/1,handle_call/3,handle_cast/2,handle_info/2]).
 -export_type([kind/0]).
 -callback answer(monitor | monitor_graph) -> map().
@@ -86,6 +86,9 @@ send_answer(To,monitor_graph,Id,Snapshot,Expires) ->
     end;
 send_answer(To,_,Id,Value,Expires) ->
     swarm_gossip:observe(To,<<"collect_answer:",Id/binary>>,Value#{<<"expires_ms">> => Expires}).
+
+%% This Device's own graph, encoded and cut to fit datagrams.
+graph_blocks() -> split((reports()):encode(local_value(monitor_graph))).
 
 split(Bin) when byte_size(Bin)=< ?GRAPH_BLOCK -> [Bin];
 split(<<Block:?GRAPH_BLOCK/binary,Rest/binary>>) -> [Block|split(Rest)].

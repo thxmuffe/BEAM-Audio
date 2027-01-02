@@ -43,7 +43,7 @@ What task code may do, and nothing else:
 | --- | --- | --- |
 | `start(task, settings, members)` | Make the swarm, invite, state the objective | `start_job` with `task` and `settings` |
 | `objective()` | What to do. A joiner receives it first | said in the job; `jobs` shows its task |
-| `share()` | My part. No member list and no assigning | `swarm_jobs:share/3`; nothing uses it yet |
+| `share()` | My part. No member list and no assigning | `swarm_jobs:share/3`, used by graph collection |
 | `publish(name, value)` | Say a result to the job | gossip records |
 | `watch(name)` | Hear results as they arrive | gossip records |
 | `open(recording)`, `read` | The same reader for a local or a remote file | not built |
@@ -67,6 +67,34 @@ A member accepts or reports that it cannot. One that cannot, or stops
 performing, is removed and replaced where taking part is voluntary. Where it is
 mandatory there is no substitute, so the job reports who is missing and what
 that spoils.
+
+A job also declares **who may join**: what a Device must be able to do and
+currently allow. Graph collection asks for nothing beyond processing.
+Calibration names a selector, `audio-region`.
+
+### Calibration in a job (not built)
+
+1. The user presses Calibrate, and their Device starts a calibration job.
+2. The Devices of the audio-region are invited; taking part is mandatory.
+3. The sequence runs, and results are analysed as they arrive.
+4. Each Device gets its result out to the parent Session and decides whether to
+   apply it. This comes first, since ending the job deletes everything in it.
+5. The job ends.
+
+Today Calibrate does all of this inside the Session.
+
+### Regions and audio-regions (not built)
+
+An **audio-region** is Devices that can work acoustically together: at least one
+can play and at least one can record, not necessarily the same one. A plain
+**region** is a separate idea. The intent is that each Device knows which
+audio-regions it is in, so a selector or a record can be addressed to one, and
+that neighbour selection finds them, so a calibration job invites without asking
+again. A Device may still refuse, for instance with `/play` or `/share` off.
+
+Today no Device has a region, gossip cannot be addressed to one, and neighbour
+selection knows a peer's health, availability and route, not its speaker,
+microphone or permissions.
 
 ## Sharing the work
 

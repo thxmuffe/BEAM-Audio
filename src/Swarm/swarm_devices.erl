@@ -46,7 +46,7 @@ components() ->
       gossip_lanes => [{swarm_gossip,none,[swarm_requests]},
                        {swarm_chat_lane,none,[swarm_chat]},
                        {swarm_session_lane,none,[swarm_session_records,swarm_privileges,swarm_jobs]},
-                       {swarm_graph_lane,none,[swarm_graph_gossip]}]}.
+                       {swarm_graph_lane,none,[swarm_graph_gossip,swarm_job_graph]}]}.
 
 %% The dedicated host keeps one rest_for_one chain. Its two pg scopes
 %% follow settings, and the VM monitor follows Sessions. A second supervisor

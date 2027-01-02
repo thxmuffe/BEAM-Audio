@@ -53,6 +53,8 @@ commands() -> [
          {<<"task">>,<<"string">>,optional,<<"What the members are to do, named in their software.">>},
          {<<"settings">>,<<"object">>,optional,<<"The task's settings.">>}]},
     {end_job,window,action,<<"End a job this Device started.">>,[{<<"job">>,<<"string">>,required,<<"Its ID.">>}]},
+    {job_graphs,window,read,<<"Fetch the graphs a graph job of this Device has collected.">>,
+        [{<<"job">>,<<"string">>,required,<<"Its ID.">>},{<<"limit">>,<<"integer">>,optional,<<"The most graphs to take, 50 by default.">>}]},
     {jobs,window,read,<<"The job Sessions this Device is in.">>,[]},
     {invitation,window,read,<<"The Session's invitation link: anyone who has it can join.">>,[]},
     {join_session,window,action,<<"Join a Session with an invitation link.">>,
@@ -188,6 +190,7 @@ command(start_job,#{<<"workers">> := Workers,<<"task">> := Task}=R) when is_bina
 command(start_job,#{<<"workers">> := Workers}) -> swarm_jobs:start(Workers);
 command(end_job,#{<<"job">> := Job}) -> swarm_jobs:stop(Job);
 command(jobs,_) -> swarm_jobs:list();
+command(job_graphs,#{<<"job">> := Job}=R) -> swarm_job_graph:fetch(Job,maps:get(<<"limit">>,R,50));
 command(leave_session,_) -> swarm_join:leave();
 %% Groups (AVOIN plan, 2026-12-31): a local name for one Session's link, so a
 %% later command can name the Session instead of repeating its invitation.

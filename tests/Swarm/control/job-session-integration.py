@@ -61,6 +61,13 @@ def main():
         # A member learns what for from the job itself, and who else is in it.
         cli.wait("the objective or the members never arrived", 30, lambda: [jobs(n)[0] for n in workers + ["asker"]],
                  lambda seen: all(j["task"] == "graph" and j["members"] == 4 for j in seen))
+        # The workers watch the parent's five Devices between them; the asker fetches when it wants.
+        def graphs(limit=50):
+            return cli.call("asker", "job_graphs", job=started["job"], limit=limit)
+        got = cli.wait("the graphs never came", 40, graphs, lambda r: len(r["graphs"]) == 5)
+        assert {g["id"] for g in got["graphs"]} == set(ids.values()) and got["answered"] == got["workers"] == 3
+        assert all(g["snapshot"]["device"] == g["id"] for g in got["graphs"])
+        assert len(graphs(2)["graphs"]) == 2, "the fetch took more than asked for"
         # A system link is not for people: an uninvited Device cannot paste it.
         [outsider]=[n for n in names[1:] if n not in workers]
         link=cli.api("asker", "invitation", session=started["job"])["result"]

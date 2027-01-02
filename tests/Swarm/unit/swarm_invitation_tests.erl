@@ -15,6 +15,9 @@ system_link_test() ->
     ?assertEqual(swarm_invitation:system_nonce(Seed,2000000000),Nonce),
     ?assertEqual(swarm_invitation:session_id(A,Nonce),Session),
     ?assert(swarm_invitation:is_system(Link)),
+    %% Whoever joins by the link runs it as bare as its creator does.
+    ?assert(swarm_join:system(#{mode => join,invitation => Link})),
+    ?assert(swarm_join:system(#{seed => Seed})),
     %% The link rebuilds from its own parsed parts.
     ?assertEqual(Link,swarm_invitation:link(element(2,swarm_invitation:parse_invitation(Link)))),
     %% A later expiry written into the link names another Session.
